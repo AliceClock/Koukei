@@ -1,0 +1,30 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // 使用 IntelliSense 找出 C# 调试存在哪些属性
+            // 将悬停用于现有属性的说明
+            // 有关详细信息，请访问 https://github.com/dotnet/vscode-csharp/blob/main/debugger-launchjson.md
+            "name": "Koukei (WinUI x64)",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build (unpackaged debug)",
+            // 如果已更改目标框架，请确保更新程序路径。
+            "program": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net8.0-windows10.0.19041.0/win-x64/Koukei.UI.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net8.0-windows10.0.19041.0/win-x64",
+            "env": {
+                "KOUKEI_USER_DATA_HOME": "${workspaceFolder}/.benchmark/unpackaged-debug-data",
+                "KOUKEI_UI_STARTUP_DIAGNOSTICS": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net8.0-windows10.0.19041.0/win-x64/startup.log"
+            },
+            // 有关“控制台”字段的详细信息，请参阅 https://aka.ms/VSCode-CS-LaunchJson-Console
+            "console": "internalConsole",
+            "stopAtEntry": false
+        },
+        {
+            "name": ".NET Core Attach",
+            "type": "coreclr",
+            "request": "attach"
+        }
+    ]
+}

@@ -4,5 +4,5 @@ namespace Koukei.Data.Entities.Image.Comic;
 
 public class ComicSeries : Folder<Comic>
 {
-    public override BaseItemKind Kind => BaseItemKind.ComicSeries;
+    public override MediaItemKind Kind => MediaItemKind.ComicSeries;
 }

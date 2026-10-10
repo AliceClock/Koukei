@@ -15,7 +15,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260209005" />
     <PackageReference Include="FlaUI.UIA3" Version="5.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.8.1" />
     <PackageReference Include="coverlet.collector" Version="10.0.1">
       <PrivateAssets>all</PrivateAssets>
@@ -29,9 +31,34 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Koukei.Audio\Koukei.Audio.csproj" />
+    <ProjectReference Include="..\..\Koukei.Application\Koukei.Application.csproj" />
     <ProjectReference Include="..\..\Koukei.UI\Koukei.UI.csproj"
                       ReferenceOutputAssembly="false"
-                      SetPlatform="Platform=x64"
-                      AdditionalProperties="WindowsPackageType=None;WindowsAppSDKSelfContained=true" />
+                      SetPlatform="Platform=x64" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Koukei.UI\Services\CollectionPlaybackLoader.cs" Link="ProductionSources\CollectionPlaybackLoader.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\AudioLyricsPreferenceStore.cs" Link="ProductionSources\AudioLyricsPreferenceStore.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\AudioPlayerPageModel.cs" Link="ProductionSources\AudioPlayerPageModel.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\StorageLocationEditor.cs" Link="ProductionSources\StorageLocationEditor.cs" />
+    <Compile Include="..\..\Koukei.UI\Helpers\DataLocationHelper.cs" Link="ProductionSources\DataLocationHelper.cs" />
+    <Compile Include="..\..\Koukei.UI\Helpers\DataLocationSettings.cs" Link="ProductionSources\DataLocationSettings.cs" />
+    <Compile Include="..\..\Koukei.UI\Helpers\MediaCreditAssociationDraft.cs" Link="ProductionSources\MediaCreditAssociationDraft.cs" />
+    <Compile Include="..\..\Koukei.UI\Helpers\MediaCreditWorkNavigation.cs" Link="ProductionSources\MediaCreditWorkNavigation.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\InfoBarFeedbackState.cs" Link="ProductionSources\InfoBarFeedbackState.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\UnassignedFilesModel.cs" Link="ProductionSources\UnassignedFilesModel.cs" />
+
+
+
+
+
+
+<Compile Include="..\..\Koukei.UI\Helpers\AdaptiveGridLayout.cs"
+             Link="ProductionSources\AdaptiveGridLayout.cs" />
+</ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

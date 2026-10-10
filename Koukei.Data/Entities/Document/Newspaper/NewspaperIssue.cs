@@ -4,7 +4,7 @@ namespace Koukei.Data.Entities.Document.Newspaper;
 
 public class NewspaperIssue : SerialIssue
 {
-    public override BaseItemKind Kind => BaseItemKind.NewspaperIssue;
+    public override MediaItemKind Kind => MediaItemKind.NewspaperIssue;
 
     public int? Day { get; set; }
 
@@ -12,7 +12,4 @@ public class NewspaperIssue : SerialIssue
 
     public int? Year { get; set; }
 
-    public Guid? NewspaperId { get; set; }
-
-    public Newspaper? Newspaper { get; set; }
 }

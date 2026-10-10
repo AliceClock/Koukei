@@ -1,10 +1,10 @@
-﻿using Koukei.Data.Enums;
+using Koukei.Data.Enums;
 
 namespace Koukei.Data.Entities.Image.Comic;
 
 public class Comic : Folder<Image>
 {
-    public override BaseItemKind Kind => BaseItemKind.Comic;
+    public override MediaItemKind Kind => MediaItemKind.Comic;
 
     public bool IsBook { get; set; }
 

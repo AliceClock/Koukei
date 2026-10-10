@@ -1,0 +1,30 @@
+﻿<Project>
+  <PropertyGroup>
+    <KoukeiMpvVersion>v0.41.0-827-g3f1b23abd</KoukeiMpvVersion>
+    <KoukeiMpvSha256>AB8399C816E1436FC0054423746EBE6CD59CCD323533F83A8E52830A96934925</KoukeiMpvSha256>
+    <KoukeiFfmpegVersion>20251118.1.0</KoukeiFfmpegVersion>
+    <KoukeiFfmpegHome>$(NuGetPackageRoot)ffmpeg.lgpl\$(KoukeiFfmpegVersion)\runtimes\win-x64\native</KoukeiFfmpegHome>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(KoukeiMpvHome)\libmpv-2.dll')">
+    <KoukeiMpvAsset Include="$(KoukeiMpvHome)\libmpv-2.dll" />
+  </ItemGroup>
+  <ItemGroup>
+    <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\avcodec-62.dll" ExpectedSha256="6F4810FA4BA1959C12A8403B3E5314DDDA7132DFDA20080A8980B5C25210EEFE" />
+    <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\avdevice-62.dll" ExpectedSha256="7640382D56A1BDA654A4C7A9AB58D6B1B3A12AEF0D3233DF7ADCFA572B4A0CD7" />
+    <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\avfilter-11.dll" ExpectedSha256="3164687CCFC4C408C59F1507662B2E38B7267999B8F6BB38EEF66D9F44C479FE" />
+    <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\avformat-62.dll" ExpectedSha256="2895796DFCB3D35257893978E60F5352A7D9898F795E56BFF8F490C1795C338B" />
+    <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\avutil-60.dll" ExpectedSha256="6EA44E99453F0D4EEAA52A8AACB90A14147A403FDEFDB3300BB529EF08B43BA7" />
+    <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\swresample-6.dll" ExpectedSha256="252AF36368D2E4D15FA7E57C31BF45A7919176413C48BE625E7768AC503F653A" />
+    <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\swscale-9.dll" ExpectedSha256="293F8F449DFD7FC11DA831C0E301E53C92030EF63F15F3DB0B6FCA94F3FB30E3" />
+  </ItemGroup>
+  <Target Name="ValidateMpvAsset" BeforeTargets="PrepareForPublish" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(KoukeiMpvHome)\libmpv-2.dll')" Text="The pinned win-x64 libmpv runtime is missing." />
+    <GetFileHash Files="$(KoukeiMpvHome)\libmpv-2.dll" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="MpvHash" /></GetFileHash>
+    <Error Condition="'%(MpvHash.FileHash)' != '$(KoukeiMpvSha256)'" Text="libmpv SHA256 does not match the pinned native runtime." />
+  </Target>
+  <Target Name="ValidateFfmpegAssets" BeforeTargets="PrepareForPublish" Condition="'$(KoukeiValidateFfmpegAssets)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('%(KoukeiFfmpegAsset.Identity)')" Text="Pinned FFmpeg asset is missing: %(KoukeiFfmpegAsset.Filename)" />
+    <GetFileHash Files="@(KoukeiFfmpegAsset)" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="FfmpegHash" /></GetFileHash>
+    <Error Condition="'%(FfmpegHash.FileHash)' != '%(FfmpegHash.ExpectedSha256)'" Text="FFmpeg SHA256 does not match: %(FfmpegHash.Filename)" />
+  </Target>
+</Project>

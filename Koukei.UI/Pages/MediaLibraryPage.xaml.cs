@@ -1,9 +1,12 @@
 using Koukei.Audio;
-using Koukei.Bus.Models;
-using Koukei.Bus.Services;
+using Koukei.Application.Models;
+using Koukei.Application.Services;
+using Koukei.UI.Controls;
 using Koukei.Ffmpeg;
 using Koukei.Video;
+using Koukei.UI.Dialogs;
 using Koukei.UI.Helpers;
+using Koukei.UI.Navigation;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Text;
@@ -22,10 +25,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -40,6 +42,37 @@ using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority
 
 namespace Koukei.UI.Pages;
 
+public sealed class MediaStructureCreatedEventArgs : EventArgs
+{
+    public MediaStructureCreatedEventArgs(
+        Guid structureId,
+        MediaCollectionKind kind)
+    {
+        if (structureId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "A created structure id must be non-empty.",
+                nameof(structureId));
+        }
+
+        StructureId = structureId;
+        Kind = kind;
+    }
+
+    public Guid StructureId { get; }
+
+    public MediaCollectionKind Kind { get; }
+}
+
+public sealed class MediaItemDetailsRequestedEventArgs(Guid itemId, MediaLibraryCategory category) : EventArgs
+{
+    public Guid ItemId { get; } = itemId != Guid.Empty
+        ? itemId
+        : throw new ArgumentException("A media item id is required.", nameof(itemId));
+
+    public MediaLibraryCategory Category { get; } = category;
+}
+
 /// <summary>
 /// Media library page.
 /// </summary>
@@ -49,24 +82,34 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         MediaLibraryItem Item,
         long FileSize,
         DateTimeOffset? ObservedLastModified,
-        string? LinkedFilePath);
-    private sealed record PendingMetadataUpdate(
+        string? PreferredAttachmentPath);
+    private sealed record PendingFileProbeUpdate(
         MediaItemViewModel Item,
-        MediaLibraryMetadataUpdate Update);
+        MediaFileProbeUpdate Update);
     private sealed record StorageImportCandidate(StorageFile File, string FilePath, string FileName);
     private sealed record PathImportCandidate(string FilePath, string FileName);
-    private readonly record struct ImportCounts(int Added, int Skipped, int Failed)
+    private readonly record struct ImportCounts(
+        int Added,
+        int Skipped,
+        int Failed,
+        bool Cancelled = false,
+        int AutoOrganized = 0,
+        int NeedsAttention = 0)
     {
         public ImportCounts Add(ImportCounts other) => new(
             Added + other.Added,
             Skipped + other.Skipped,
-            Failed + other.Failed);
+            Failed + other.Failed,
+            Cancelled || other.Cancelled,
+            AutoOrganized + other.AutoOrganized,
+            NeedsAttention + other.NeedsAttention);
     }
     private sealed record PropertyDetail(string Label, string Value, bool Wrap = false);
     private sealed record PropertySection(
         string Title,
         string Glyph,
         IReadOnlyList<PropertyDetail> Details);
+    private sealed record MediaLibraryFilterFacet(string Name, int Count);
 
     private enum MediaLibraryShortcutCommand
     {
@@ -82,15 +125,22 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
     }
 
     private const uint ThumbnailSize = 320;
-    private const string ThumbnailCacheFolderName = "MediaThumbnails";
-    private const double GridItemMinWidth = 260;
-    private const double GridItemFixedHeight = 196;
+    private const double GridItemMinimumWidth = 184;
+    private const double GridItemPreferredWidth = 220;
+    private const double GridItemMaximumWidth = 240;
+    private const double PosterGridItemMinimumWidth = 160;
+    private const double PosterGridItemPreferredWidth = 188;
+    private const double PosterGridItemMaximumWidth = 192;
+    private const double GridItemChromeHeight = 36;
     private const double GridItemScaledTextHeight = 60;
     private const double GridItemHorizontalSpacing = 12;
     private const double GridItemVerticalSpacing = 12;
     private const double GridItemLayoutWidthReduction = 2;
+    private const double CategoryCardMinimumWidth = 184;
+    private const double CategoryCardPreferredWidth = 220;
+    private const double CategoryCardMaximumWidth = 240;
+    private const double CategoryCardHeight = 240;
     private const int MediaPageSize = 60;
-    private const int FolderImportBatchSize = 32;
     private const int FolderImportQueueCapacity = 128;
     private const int MetadataRefreshBatchSize = 8;
     private const int IncrementalLoadTriggerItemCount = 12;
@@ -115,6 +165,8 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         VideoSubtitleSidecar.SupportedExtensions;
 
     private readonly List<MediaItemViewModel> _allItems = [];
+    private readonly ObservableCollection<MediaCategoryCardViewModel> _categoryCards = [];
+    private readonly HashSet<string> _tagNames = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _metadataRefreshGate = new(1, 1);
     private readonly List<MediaItemViewModel> _selectedItems = [];
     private Queue<MediaItemViewModel> _thumbnailQueue = [];
@@ -122,13 +174,16 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
     private static readonly ResourceLoader StaticResourceLoader = new();
     private readonly ResourceLoader _resourceLoader = new();
     private readonly UISettings _uiSettings = new();
+    private readonly MediaContentChangeNotifier _contentChangeNotifier;
     private ObservableCollection<MediaItemViewModel> _mediaItems = [];
     private bool _hasMoreMediaItems;
     private bool _hasCompletedInitialLoad;
+    private bool _hasLoadedCategorySummaries;
     private bool _isDeletingItems;
     private bool _isAddingToPlaybackQueue;
     private bool _isAddingToSavedPlaylist;
     private bool _isLoading;
+    private bool _isLoadingCategorySummaries;
     private bool _isLoadingNextPage;
     private bool _isIncrementalLoadSuspended;
     private bool _isPageActive;
@@ -140,18 +195,33 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
     private bool _isThumbnailWorkerRunning;
     private bool _isTextScaleSubscribed;
     private bool _isSelectionActionBarVisible;
+    private bool _isCategoryOverview = true;
+    private bool _isNavigationRouteFixed;
+    private bool _suppressHeaderSelectionChanged;
+    private bool _suppressFacetSelectionChanged;
     private MediaLibraryItemKind _libraryKind = MediaLibraryItemKind.Video;
+    private MediaLibraryCategory? _activeCategory;
+    private MediaLibraryFilterTab _activeFilterTab = MediaLibraryFilterTab.All;
+    private string? _genreName;
+    private Guid? _preferredCollectionId;
+    private Guid? _preferredSeasonId;
+    private long _observedLibraryContentRevision;
     private int _nextMediaItemOffset;
+    private string? _nextMediaCursor;
     private string _sortField = "AddedTime";
     private int _totalMediaItemCount;
     private string? _importStatusText;
+    private string? _categorySummaryError;
     private string? _loadErrorMessage;
+    private UiBreakpoint? _commandBreakpoint;
     private UiBreakpoint _currentBreakpoint = UiBreakpoint.Expanded;
     private CancellationTokenSource? _loadMediaItemsCts;
+    private CancellationTokenSource? _categorySummaryCts;
     private CancellationTokenSource? _importCts;
     private CancellationTokenSource? _manualMetadataRefreshCts;
     private CancellationTokenSource? _playbackQueueBuildCts;
     private CancellationTokenSource? _searchRefreshCts;
+    private CancellationTokenSource? _filterFacetCts;
     private CancellationTokenSource? _thumbnailGenerationCts;
     private CancellationTokenSource? _initialEntranceMotionCancellation;
     private CancellationTokenSource? _libraryStateMotionCancellation;
@@ -159,6 +229,15 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
     private long _playbackQueueRequestId;
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public event EventHandler<MediaStructureCreatedEventArgs>? StructureCreated;
+
+    public event EventHandler<MediaItemDetailsRequestedEventArgs>? ItemDetailsRequested;
+
+    public event EventHandler<PosterMediaDetailsRequestedEventArgs>? PosterDetailsRequested;
+
+    public MediaLibraryViewKind ActiveViewKind { get; private set; } =
+        MediaLibraryViewKind.Tile;
 
     public ObservableCollection<MediaItemViewModel> MediaItems
     {
@@ -176,11 +255,28 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
     }
 
+    public ObservableCollection<MediaCategoryCardViewModel> CategoryCards => _categoryCards;
+
+    public ObservableCollection<MediaLibraryFacetFilterOption> FacetOptions { get; } = [];
+
     public Visibility HasSelection => _selectedItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility IsEmpty => !_isLoading && MediaItems.Count == 0
         ? Visibility.Visible
         : Visibility.Collapsed;
+
+    public Visibility CategoryOverviewVisibility => _isCategoryOverview
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public Visibility CategoryBrowserVisibility => _isCategoryOverview
+        ? Visibility.Collapsed
+        : Visibility.Visible;
+
+    public Visibility CategoryBackNavigationVisibility =>
+        !_isNavigationRouteFixed && !_isCategoryOverview
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     public MediaLibraryItemKind LibraryKind
     {
@@ -196,32 +292,47 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             }
 
             _libraryKind = normalizedKind;
+            _activeCategory = null;
+            _isCategoryOverview = true;
+            _hasLoadedCategorySummaries = false;
+            InitializeCategoryCards();
             UpdateLibraryTitle();
+            OnPropertyChanged(nameof(CategoryOverviewVisibility));
+            OnPropertyChanged(nameof(CategoryBrowserVisibility));
             OnPropertyChanged(nameof(IsGridView));
             OnPropertyChanged(nameof(IsListView));
 
             if (_isPageActive)
             {
                 ClearSelection();
-                _ = LoadMediaItemsAsync();
+                _ = RefreshCurrentLibraryViewAsync();
             }
         }
     }
 
-    public Visibility IsGridView => _libraryKind == MediaLibraryItemKind.Video
+    public Visibility IsGridView => !_isCategoryOverview && ActiveViewKind is
+        MediaLibraryViewKind.Album or
+        MediaLibraryViewKind.Bookshelf or
+        MediaLibraryViewKind.Tile
         ? Visibility.Visible
         : Visibility.Collapsed;
 
-    public Visibility IsListView => _libraryKind == MediaLibraryItemKind.Audio
+    public Visibility IsListView => !_isCategoryOverview && ActiveViewKind == MediaLibraryViewKind.List
         ? Visibility.Visible
         : Visibility.Collapsed;
 
     public MediaLibraryPage()
     {
         InitializeComponent();
+        RegisterLibraryViews();
+        _contentChangeNotifier = App.Services?.GetRequiredService<MediaContentChangeNotifier>() ??
+            new MediaContentChangeNotifier();
         DataContext = this;
+        InitializeCategoryCards();
         UpdateLibraryTitle();
         UpdateSortState();
+        UpdateFacetFilterPresentation(MediaLibraryFilterTab.Tags);
+        UpdateTagPickerSummary(_tagNames);
         UpdateSelectionBar();
         MotionHelper.SetVisibleInstant(InitialLoadingOverlay, isVisible: false);
         MotionHelper.SetVisibleInstant(EmptyStatePanel, isVisible: false);
@@ -229,31 +340,277 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         MotionHelper.SetVisibleInstant(InitialErrorPanel, isVisible: false);
         MediaGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(MediaView_PointerPressed), true);
         MediaList.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(MediaView_PointerPressed), true);
+        PosterLibraryView.DetailsRequested += PosterLibraryView_DetailsRequested;
+        PosterLibraryView.ImportRequested += PosterLibraryView_ImportRequested;
+        PosterLibraryView.ResultSummaryChanged += PosterLibraryView_ResultSummaryChanged;
         Loaded += MediaLibraryPage_Loaded;
         Unloaded += MediaLibraryPage_Unloaded;
     }
 
-    private void RootLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+    /// <summary>
+    /// Configures the media-library view host for a category route. Movie and TV
+    /// destinations default to the poster view unless the caller needs the shared
+    /// selectable surface, such as collection editing.
+    /// </summary>
+    public void ConfigureCategoryNavigationRoute(
+        MediaLibraryNavigationRoute route,
+        bool allowPosterView = true)
     {
-        _currentBreakpoint = ResponsiveLayout.Resolve(e.NewSize.Width);
-        var stackCommands = _currentBreakpoint is UiBreakpoint.Compact or UiBreakpoint.Medium;
-        var padding = ResponsiveLayout.GetPagePadding(_currentBreakpoint);
+        ArgumentNullException.ThrowIfNull(route);
+        var viewKind = MediaLibraryViewCatalog.Resolve(
+            route.Family,
+            route.Category,
+            allowPosterView);
 
-        Grid.SetRow(SearchAndSortPanel, stackCommands ? 1 : 0);
-        Grid.SetColumn(SearchAndSortPanel, stackCommands ? 0 : 1);
-        Grid.SetColumnSpan(SearchAndSortPanel, stackCommands ? 2 : 1);
-        SearchAndSortPanel.Margin = stackCommands ? new Thickness(0, 12, 0, 0) : new Thickness(16, 0, 0, 0);
-        SearchBox.Width = stackCommands ? double.NaN : _currentBreakpoint == UiBreakpoint.Wide ? 320 : 240;
-        SearchBox.HorizontalAlignment = HorizontalAlignment.Stretch;
-        SortButtonLabel.Visibility = _currentBreakpoint == UiBreakpoint.Compact
+        if (viewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album)
+        {
+            ConfigurePosterNavigationRoute(route);
+            SetActiveViewKind(viewKind);
+            PosterLibraryView.Configure(route);
+            return;
+        }
+
+        ConfigureNavigationRoute(route.Family, route.Category);
+    }
+
+    /// <summary>
+    /// The page's tabs, add and manage commands live in the shell bar above the content card
+    /// (<see cref="Controls.LibraryFamilyBar"/>); drop the in-page title and those buttons.
+    /// </summary>
+    public void UseShellBar()
+    {
+        RootLayout.TitleContent = null;
+        AddMediaButton.Visibility = Visibility.Collapsed;
+        ManageMediaButton.Visibility = Visibility.Collapsed;
+        var hint = GetResourceString("LibraryBar_EmptyHint", "Use the add button at the top right to choose a folder.");
+        EmptyStatePanel.PrimaryAction = null;
+        EmptyStatePanel.Description = hint;
+        PosterLibraryView.ShellBarEmptyHint = hint;
+    }
+
+    public void RequestImport() => _ = ImportMediaAsync(MediaImportWindowStartMode.None);
+
+    public void RequestManage() => ManageMediaButton_Click(this, new RoutedEventArgs());
+
+    public void Deactivate()
+    {
+        _filterFacetCts?.Cancel();
+        PosterLibraryView.Deactivate();
+    }
+
+    internal void SetHostResponsiveWidth(double availableWidth)
+    {
+        if (!double.IsFinite(availableWidth) || availableWidth <= 0)
+        {
+            return;
+        }
+
+        var commandBreakpoint = ResponsiveLayout.Resolve(availableWidth);
+        RootLayout.SetBreakpointOverride(commandBreakpoint);
+    }
+
+    private void RegisterLibraryViews()
+    {
+        LibraryViewHost.RegisterView(MediaLibraryViewKind.Poster, PosterLibraryView);
+        LibraryViewHost.RegisterView(MediaLibraryViewKind.Album, PosterLibraryView);
+        LibraryViewHost.RegisterView(MediaLibraryViewKind.Bookshelf, ContentRegion);
+        LibraryViewHost.RegisterView(MediaLibraryViewKind.Tile, ContentRegion);
+        LibraryViewHost.RegisterView(MediaLibraryViewKind.List, ContentRegion);
+        LibraryViewHost.ActivateView(ActiveViewKind);
+    }
+
+    private void SetActiveViewKind(MediaLibraryViewKind viewKind)
+    {
+        ActiveViewKind = viewKind;
+        LibraryViewHost.ActivateView(viewKind);
+        var isPosterView = viewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album;
+        if (!isPosterView)
+        {
+            PosterLibraryView.Deactivate();
+        }
+
+        SortYearItem.Visibility = isPosterView
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        SortDurationItem.Visibility = isPosterView
             ? Visibility.Collapsed
             : Visibility.Visible;
+        SortFileSizeItem.Visibility = isPosterView
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        AutomationProperties.SetAutomationId(
+            SearchBox,
+            isPosterView ? "CinematicMediaSearchBox" : "LibrarySearchBox");
+        AutomationProperties.SetAutomationId(
+            SortButton,
+            isPosterView ? "CinematicMediaSortButton" : "MediaLibrarySortButton");
 
-        LibraryHeader.Padding = new Thickness(padding.Left, 20, padding.Right, 0);
-        ContentRegion.Padding = new Thickness(padding.Left, 0, padding.Right, 16);
-        StatisticsPanel.Orientation = _currentBreakpoint is UiBreakpoint.Compact or UiBreakpoint.Medium
-            ? Orientation.Vertical
-            : Orientation.Horizontal;
+        foreach (var item in _allItems)
+        {
+            item.SetViewKind(viewKind);
+        }
+
+        OnPropertyChanged(nameof(ActiveViewKind));
+        OnPropertyChanged(nameof(IsGridView));
+        OnPropertyChanged(nameof(IsListView));
+        UpdateLibraryTitle();
+        UpdateSortState();
+        UpdateGridItemSize();
+    }
+
+    private void ConfigurePosterNavigationRoute(MediaLibraryNavigationRoute route)
+    {
+        if (route.Category is not (MediaLibraryCategory.Movie or MediaLibraryCategory.TvEpisode or MediaLibraryCategory.Music))
+        {
+            throw new ArgumentException(
+                "The poster presentation is available only for movie and TV routes.",
+                nameof(route));
+        }
+
+        _loadMediaItemsCts?.Cancel();
+        _searchRefreshCts?.Cancel();
+        ClearSelection();
+        _isNavigationRouteFixed = true;
+        _preferredCollectionId = null;
+        _preferredSeasonId = null;
+        _libraryKind = route.Family;
+        _activeCategory = route.Category;
+        _isCategoryOverview = false;
+        _hasCompletedInitialLoad = true;
+        _loadErrorMessage = null;
+        _sortField = "Title";
+        _isSortDescending = false;
+        ResetFilterState();
+        SearchBox.Text = string.Empty;
+        OnPropertyChanged(nameof(CategoryOverviewVisibility));
+        OnPropertyChanged(nameof(CategoryBrowserVisibility));
+        OnPropertyChanged(nameof(CategoryBackNavigationVisibility));
+        OnPropertyChanged(nameof(IsGridView));
+        OnPropertyChanged(nameof(IsListView));
+    }
+
+    private void PosterLibraryView_DetailsRequested(
+        object? sender,
+        PosterMediaDetailsRequestedEventArgs e)
+    {
+        PosterDetailsRequested?.Invoke(this, e);
+    }
+
+    private void PosterLibraryView_ImportRequested(object? sender, EventArgs e) =>
+        _ = ImportMediaAsync(MediaImportWindowStartMode.None);
+
+    private void PosterLibraryView_ResultSummaryChanged(
+        object? sender,
+        PosterMediaResultSummaryChangedEventArgs e)
+    {
+        if ((ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album))
+        {
+            SetMediaStatistics(e.TotalCount);
+        }
+    }
+
+    /// <summary>
+    /// Configures this control as a root-frame destination for one fixed family/category.
+    /// </summary>
+    public void ConfigureNavigationRoute(
+        MediaLibraryItemKind family,
+        MediaLibraryCategory? category)
+    {
+        if (family is not (MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video))
+        {
+            throw new ArgumentOutOfRangeException(nameof(family));
+        }
+
+        if (category is { } concreteCategory &&
+            !MediaLibraryCategoryCatalog.BelongsToFamily(concreteCategory, family))
+        {
+            throw new ArgumentException(
+                $"Category '{concreteCategory}' does not belong to the '{family}' family.",
+                nameof(category));
+        }
+
+        SetActiveViewKind(MediaLibraryViewCatalog.Resolve(
+            family,
+            category,
+            allowPosterView: false));
+        _isNavigationRouteFixed = true;
+        _preferredCollectionId = null;
+        _preferredSeasonId = null;
+        LibraryKind = family;
+        ShowCategoryBrowser(category);
+        OnPropertyChanged(nameof(CategoryBackNavigationVisibility));
+    }
+
+    public void ConfigurePreferredCollectionTarget(
+        Guid? collectionId,
+        Guid? seasonId = null)
+    {
+        if (collectionId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "A preferred collection id must be non-empty when supplied.",
+                nameof(collectionId));
+        }
+
+        if (seasonId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "A preferred season id must be non-empty when supplied.",
+                nameof(seasonId));
+        }
+
+        if (seasonId is not null && collectionId is null)
+        {
+            throw new ArgumentException(
+                "A preferred season requires its parent series.",
+                nameof(seasonId));
+        }
+
+        _preferredCollectionId = collectionId;
+        _preferredSeasonId = seasonId;
+    }
+
+    private void RootLayout_ResponsiveLayoutChanged(
+        object? sender,
+        ResponsiveLayoutChangedEventArgs e)
+    {
+        ApplyResponsiveLayout(RootLayout.ActualWidth, e.Breakpoint);
+    }
+
+    private void SearchFieldHost_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // MaxWidth alone does not expand a right-aligned, auto-sized control.
+        // The star-column host supplies a width independent of the search field.
+        var width = Math.Min(SearchBox.MaxWidth, Math.Max(0, e.NewSize.Width));
+        if (SearchBox.Width != width) SearchBox.Width = width;
+    }
+
+    private void ApplyResponsiveLayout(
+        double availableWidth,
+        UiBreakpoint commandBreakpoint)
+    {
+        if (_commandBreakpoint != commandBreakpoint)
+        {
+            _commandBreakpoint = commandBreakpoint;
+            var headerCommands = ResponsiveLayout.GetHeaderCommandLayout(commandBreakpoint);
+            SortButtonLabel.Visibility = headerCommands.ShowSortLabel
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            AddMediaButtonLabel.Visibility = headerCommands.ShowImportLabel
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            ManageMediaButtonLabel.Visibility = commandBreakpoint == UiBreakpoint.Compact
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
+        var contentBreakpoint = ResponsiveLayout.ResolveMediaContent(availableWidth);
+        if (_currentBreakpoint == contentBreakpoint)
+        {
+            return;
+        }
+
+        _currentBreakpoint = contentBreakpoint;
 
         foreach (var item in _allItems)
         {
@@ -261,6 +618,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
 
         UpdateGridItemSize();
+        UpdateCategoryCardSize();
     }
 
     private void UpdateLibraryTitle()
@@ -270,14 +628,288 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             return;
         }
 
-        LibraryTitleText.Text = _libraryKind == MediaLibraryItemKind.Audio
+        var libraryTitle = _libraryKind == MediaLibraryItemKind.Audio
             ? GetResourceString("LibraryPage_AudioTitle", "Audio library")
             : GetResourceString("LibraryPage_VideoTitle", "Video library");
+        LibraryTitleText.Text = !_isCategoryOverview && _activeCategory is { } category
+            ? (ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album)
+                ? category == MediaLibraryCategory.Music
+                    ? GetResourceString("Album_Title", "Albums")
+                    : category == MediaLibraryCategory.Movie
+                    ? GetResourceString("Cinematic_TitleMovie", "Movies")
+                    : GetResourceString("Cinematic_TitleTv", "TV shows")
+                : GetCategoryTitle(category)
+            : !_isCategoryOverview
+                ? GetResourceString("LibraryPage_CategoryAll", "All media")
+                : libraryTitle;
+        BackToCategoriesText.Text = string.Format(
+            GetResourceString("LibraryPage_BackToCategories", "{0} categories"),
+            libraryTitle);
         AutomationProperties.SetAutomationId(
             LibraryTitleText,
-            _libraryKind == MediaLibraryItemKind.Audio
+            (ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album)
+                ? "TitleText"
+                : _libraryKind == MediaLibraryItemKind.Audio
                 ? "PageAudioLibrary"
                 : "PageVideoLibrary");
+        EmptyStateIcon.Glyph = _libraryKind == MediaLibraryItemKind.Audio
+            ? "\uE8D6"
+            : "\uE8B2";
+    }
+
+    private void InitializeCategoryCards()
+    {
+        _categoryCards.Clear();
+        _categoryCards.Add(new MediaCategoryCardViewModel(
+            category: null,
+            GetResourceString("LibraryPage_CategoryAll", "All media"),
+            _libraryKind == MediaLibraryItemKind.Audio ? "\uE8D6" : "\uE714"));
+
+        foreach (var category in MediaLibraryCategoryCatalog.GetCategories(_libraryKind))
+        {
+            _categoryCards.Add(new MediaCategoryCardViewModel(
+                category,
+                GetCategoryTitle(category),
+                GetCategoryGlyph(category)));
+        }
+    }
+
+    private string GetCategoryTitle(MediaLibraryCategory category) => category switch
+    {
+        MediaLibraryCategory.Music => GetResourceString("LibraryPage_CategoryMusic", "Music"),
+        MediaLibraryCategory.AudioBook => GetResourceString("LibraryPage_CategoryAudioBook", "Audiobooks"),
+        MediaLibraryCategory.RadioEpisode => GetResourceString("LibraryPage_CategoryRadioEpisode", "Radio shows"),
+        MediaLibraryCategory.AudioRecording => GetResourceString("LibraryPage_CategoryAudioRecording", "Recordings"),
+        MediaLibraryCategory.OtherAudio => GetResourceString("LibraryPage_CategoryOtherAudio", "Other audio"),
+        MediaLibraryCategory.Movie => GetResourceString("LibraryPage_CategoryMovie", "Movies"),
+        MediaLibraryCategory.TvEpisode => GetResourceString("LibraryPage_CategoryTvEpisode", "TV episodes"),
+        MediaLibraryCategory.MusicVideo => GetResourceString("LibraryPage_CategoryMusicVideo", "Music videos"),
+        MediaLibraryCategory.VideoRecording => GetResourceString("LibraryPage_CategoryVideoRecording", "Recordings"),
+        MediaLibraryCategory.OtherVideo => GetResourceString("LibraryPage_CategoryOtherVideo", "Other video"),
+        _ => GetResourceString("LibraryPage_CategoryAll", "All media")
+    };
+
+    private static string GetCategoryGlyph(MediaLibraryCategory category) => category switch
+    {
+        MediaLibraryCategory.Music => "\uE8D6",
+        MediaLibraryCategory.AudioBook => "\uE82D",
+        MediaLibraryCategory.RadioEpisode => "\uE720",
+        MediaLibraryCategory.AudioRecording => "\uE8C6",
+        MediaLibraryCategory.Movie => "\uE8B2",
+        MediaLibraryCategory.TvEpisode => "\uE7F4",
+        MediaLibraryCategory.MusicVideo => "\uE8D6",
+        MediaLibraryCategory.VideoRecording => "\uE714",
+        MediaLibraryCategory.OtherAudio => "\uE8D6",
+        _ => "\uE714"
+    };
+
+    private async Task LoadCategorySummariesAsync()
+    {
+        if (App.DataInitializationException is not null || App.Services is null)
+        {
+            _categorySummaryError = App.DataInitializationException?.Message ??
+                GetResourceString("LibraryPage_ServiceUnavailable", "The media library is not available.");
+            UpdateCategoryOverviewState();
+            return;
+        }
+
+        var previousLoad = _categorySummaryCts;
+        previousLoad?.Cancel();
+        previousLoad?.Dispose();
+        var summaryCts = new CancellationTokenSource();
+        _categorySummaryCts = summaryCts;
+
+        try
+        {
+            _isLoadingCategorySummaries = true;
+            _categorySummaryError = null;
+            UpdateCategoryOverviewState();
+
+            using var scope = App.Services.CreateScope();
+            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+            var summaries = await library.GetCategorySummariesAsync(
+                _libraryKind,
+                summaryCts.Token);
+            summaryCts.Token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(_categorySummaryCts, summaryCts))
+            {
+                return;
+            }
+
+            var summaryByCategory = summaries.ToDictionary(summary => summary.Category);
+            foreach (var card in _categoryCards.Where(card => card.Category is not null))
+            {
+                if (summaryByCategory.TryGetValue(card.Category!.Value, out var summary))
+                {
+                    card.Update(summary.ItemCount, summary.ThumbnailPaths);
+                }
+                else
+                {
+                    card.Update(0, []);
+                }
+            }
+
+            var totalCount = summaries.Sum(summary => summary.ItemCount);
+            var allThumbnailPaths = summaries
+                .SelectMany(summary => summary.ThumbnailPaths)
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(4)
+                .ToArray();
+            _categoryCards[0].Update(totalCount, allThumbnailPaths);
+            _hasLoadedCategorySummaries = true;
+            if (_isCategoryOverview)
+            {
+                SetMediaStatistics(totalCount);
+            }
+        }
+        catch (OperationCanceledException) when (summaryCts.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(_categorySummaryCts, summaryCts))
+            {
+                _categorySummaryError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_categorySummaryCts, summaryCts))
+            {
+                _isLoadingCategorySummaries = false;
+                UpdateCategoryOverviewState();
+            }
+        }
+    }
+
+    private void UpdateCategoryOverviewState()
+    {
+        if (CategoryLoadingRing is null)
+        {
+            return;
+        }
+
+        CategoryLoadingRing.IsActive = _isLoadingCategorySummaries;
+        CategoryLoadingRing.Visibility = _isLoadingCategorySummaries
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CategoryOverviewErrorInfoBar.Message = _categorySummaryError ?? string.Empty;
+        Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(CategoryOverviewErrorInfoBar, _isCategoryOverview && !string.IsNullOrWhiteSpace(_categorySummaryError));
+        RefreshButton.IsEnabled = !_isLoading && !_isLoadingCategorySummaries;
+    }
+
+    private void ShowCategoryBrowser(MediaLibraryCategory? category)
+    {
+        _loadMediaItemsCts?.Cancel();
+        _searchRefreshCts?.Cancel();
+        ClearSelection();
+        ClearLoadedMediaItemsForCategoryChange();
+        _activeCategory = category;
+        _isCategoryOverview = false;
+        ResetFilterState();
+        _hasCompletedInitialLoad = false;
+        _loadErrorMessage = null;
+        OnPropertyChanged(nameof(CategoryOverviewVisibility));
+        OnPropertyChanged(nameof(CategoryBrowserVisibility));
+        OnPropertyChanged(nameof(CategoryBackNavigationVisibility));
+        OnPropertyChanged(nameof(IsGridView));
+        OnPropertyChanged(nameof(IsListView));
+        UpdateLibraryTitle();
+        UpdateContentState();
+        _ = LoadMediaItemsAsync();
+    }
+
+    private void ShowCategoryOverview()
+    {
+        _loadMediaItemsCts?.Cancel();
+        _searchRefreshCts?.Cancel();
+        _isLoading = false;
+        SetLoadingProgressVisible(isVisible: false);
+        SetInitialLoadingIndicator(isVisible: false);
+        ClearSelection();
+        SearchBox.Text = string.Empty;
+        ResetFilterState();
+        _activeCategory = null;
+        _isCategoryOverview = true;
+        OnPropertyChanged(nameof(CategoryOverviewVisibility));
+        OnPropertyChanged(nameof(CategoryBrowserVisibility));
+        OnPropertyChanged(nameof(CategoryBackNavigationVisibility));
+        OnPropertyChanged(nameof(IsGridView));
+        OnPropertyChanged(nameof(IsListView));
+        UpdateLibraryTitle();
+        UpdateContentState();
+        _ = RefreshCurrentLibraryViewAsync();
+    }
+
+    private void ClearLoadedMediaItemsForCategoryChange()
+    {
+        ResetThumbnailGeneration();
+        foreach (var item in _allItems)
+        {
+            item.PropertyChanged -= MediaItem_PropertyChanged;
+            item.ReleaseThumbnailSource();
+        }
+
+        _allItems.Clear();
+        ReconcileMediaItems([]);
+        _totalMediaItemCount = 0;
+        _nextMediaItemOffset = 0;
+        _nextMediaCursor = null;
+        _hasMoreMediaItems = false;
+        UpdateFooterSummary();
+    }
+
+    private void CategoryCardButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: MediaCategoryCardViewModel card })
+        {
+            ShowCategoryBrowser(card.Category);
+        }
+    }
+
+    private void BackToCategoriesButton_Click(object sender, RoutedEventArgs e)
+    {
+        ShowCategoryOverview();
+    }
+
+    private void CategoryGrid_Loaded(object sender, RoutedEventArgs e)
+    {
+        UpdateCategoryCardSize();
+    }
+
+    private void CategoryGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateCategoryCardSize(e.NewSize.Width);
+    }
+
+    private void UpdateCategoryCardSize(double? availableWidth = null)
+    {
+        if (CategoryGrid?.ItemsPanelRoot is not ItemsWrapGrid itemsPanel)
+        {
+            return;
+        }
+
+        var width = availableWidth is > 0 and var currentWidth && !double.IsNaN(currentWidth)
+            ? currentWidth
+            : CategoryGrid.ActualWidth;
+        if (width <= 0 || double.IsNaN(width))
+        {
+            return;
+        }
+
+        var metrics = AdaptiveGridLayout.Calculate(
+            width,
+            preferredItemWidth: CategoryCardPreferredWidth,
+            minimumItemWidth: CategoryCardMinimumWidth,
+            maximumItemWidth: CategoryCardMaximumWidth,
+            minimumSpacing: GridItemHorizontalSpacing);
+        itemsPanel.ItemWidth = metrics.SlotWidth;
+        itemsPanel.ItemHeight = CategoryCardHeight;
+        foreach (var card in _categoryCards)
+        {
+            card.SetCardWidth(metrics.ItemWidth);
+        }
     }
 
     private void UpdateSortState()
@@ -290,12 +922,423 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         SortButtonLabel.Text = _sortField switch
         {
             "Title" => GetResourceString("LibraryPage_SortCurrent_Title", "Title"),
+            "Year" => GetResourceString("Cinematic_SortYear.Text", "Year"),
             "Duration" => GetResourceString("LibraryPage_SortCurrent_Duration", "Duration"),
             "FileSize" => GetResourceString("LibraryPage_SortCurrent_FileSize", "File size"),
             _ => GetResourceString("LibraryPage_SortCurrent_AddedTime", "Added")
         };
         SortDirectionIcon.Glyph = _isSortDescending ? "\uE70D" : "\uE70E";
+        SortTitleItem.IsChecked = _sortField == "Title";
+        SortAddedTimeItem.IsChecked = _sortField == "AddedTime";
+        SortYearItem.IsChecked = _sortField == "Year";
+        SortDurationItem.IsChecked = _sortField == "Duration";
+        SortFileSizeItem.IsChecked = _sortField == "FileSize";
+        SortAscendingItem.IsChecked = !_isSortDescending;
+        SortDescendingItem.IsChecked = _isSortDescending;
     }
+
+    private void ResetFilterState()
+    {
+        _suppressHeaderSelectionChanged = true;
+        _suppressFacetSelectionChanged = true;
+        try
+        {
+            _activeFilterTab = MediaLibraryFilterTab.All;
+            UpdateFilterButton();
+            _tagNames.Clear();
+            _genreName = null;
+            HeaderTabs.SelectedItem = AllTab;
+            TagPicker.SelectedItems.Clear();
+            StylePicker.SelectedItem = null;
+            FacetOptions.Clear();
+            FacetFilterSurface.Visibility = Visibility.Collapsed;
+            Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(FacetErrorInfoBar, false);
+            FacetErrorInfoBar.Visibility = Visibility.Collapsed;
+            UpdateTagPickerSummary(_tagNames);
+        }
+        finally
+        {
+            _suppressFacetSelectionChanged = false;
+            _suppressHeaderSelectionChanged = false;
+        }
+    }
+
+    private void HeaderTabs_SelectionChanged(
+        SelectorBar sender,
+        SelectorBarSelectionChangedEventArgs args)
+    {
+        if (_suppressHeaderSelectionChanged || _isCategoryOverview)
+        {
+            return;
+        }
+
+        var selectedItem = sender.SelectedItem;
+        if (selectedItem is null)
+        {
+            _suppressHeaderSelectionChanged = true;
+            try
+            {
+                sender.SelectedItem = AllTab;
+                selectedItem = AllTab;
+            }
+            finally
+            {
+                _suppressHeaderSelectionChanged = false;
+            }
+        }
+
+        var nextTab = ReferenceEquals(selectedItem, AllTab)
+            ? MediaLibraryFilterTab.All
+            : ReferenceEquals(selectedItem, FavoritesTab)
+                ? MediaLibraryFilterTab.Favorites
+                : ReferenceEquals(selectedItem, StylesTab)
+                    ? MediaLibraryFilterTab.Styles
+                    : ReferenceEquals(selectedItem, TagsTab)
+                        ? MediaLibraryFilterTab.Tags
+                        : _activeFilterTab;
+        if (nextTab == _activeFilterTab)
+        {
+            return;
+        }
+
+        _activeFilterTab = nextTab;
+        UpdateFilterButton();
+        _tagNames.Clear();
+        _genreName = null;
+        Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(FacetErrorInfoBar, false);
+        FacetErrorInfoBar.Visibility = Visibility.Collapsed;
+        FacetFilterSurface.Visibility = IsFacetFilterTab(nextTab)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (IsFacetFilterTab(nextTab))
+        {
+            ApplyFacetOptions(nextTab, [], [], null);
+            _ = LoadFacetOptionsAsync();
+        }
+        else
+        {
+            _filterFacetCts?.Cancel();
+        }
+
+        RefreshFilteredContent();
+    }
+
+    private void FilterMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        HeaderTabs.SelectedItem = ReferenceEquals(sender, FilterFavoritesItem) ? FavoritesTab
+            : ReferenceEquals(sender, FilterStylesItem) ? StylesTab
+            : ReferenceEquals(sender, FilterTagsItem) ? TagsTab
+            : AllTab;
+    }
+
+    /// <summary>Mirrors the hidden filter tabs on the 筛选 button: its checked item and its label.</summary>
+    private void UpdateFilterButton()
+    {
+        FilterAllItem.IsChecked = _activeFilterTab == MediaLibraryFilterTab.All;
+        FilterFavoritesItem.IsChecked = _activeFilterTab == MediaLibraryFilterTab.Favorites;
+        FilterStylesItem.IsChecked = _activeFilterTab == MediaLibraryFilterTab.Styles;
+        FilterTagsItem.IsChecked = _activeFilterTab == MediaLibraryFilterTab.Tags;
+        FilterButtonLabel.Text = _activeFilterTab switch
+        {
+            MediaLibraryFilterTab.Favorites => FilterFavoritesItem.Text,
+            MediaLibraryFilterTab.Styles => FilterStylesItem.Text,
+            MediaLibraryFilterTab.Tags => FilterTagsItem.Text,
+            _ => GetResourceString("LibraryPage_FilterButtonLabel/Text", "Filter")
+        };
+    }
+
+    private void StylePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressFacetSelectionChanged ||
+            _activeFilterTab != MediaLibraryFilterTab.Styles ||
+            StylePicker.SelectedItem is not MediaLibraryFacetFilterOption option ||
+            string.Equals(_genreName, option.Name, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _genreName = option.Name;
+        RefreshFilteredContent();
+    }
+
+    private void TagPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressFacetSelectionChanged ||
+            _activeFilterTab != MediaLibraryFilterTab.Tags)
+        {
+            return;
+        }
+
+        _tagNames.Clear();
+        foreach (var option in TagPicker.SelectedItems.OfType<MediaLibraryFacetFilterOption>())
+        {
+            if (!string.IsNullOrWhiteSpace(option.Name))
+            {
+                _tagNames.Add(option.Name);
+            }
+        }
+
+        UpdateTagPickerSummary(_tagNames);
+        RefreshFilteredContent();
+    }
+
+    private void ClearTagsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_tagNames.Count == 0)
+        {
+            return;
+        }
+
+        _suppressFacetSelectionChanged = true;
+        try
+        {
+            TagPicker.SelectedItems.Clear();
+            _tagNames.Clear();
+            UpdateTagPickerSummary(_tagNames);
+        }
+        finally
+        {
+            _suppressFacetSelectionChanged = false;
+        }
+
+        RefreshFilteredContent();
+    }
+
+    private void RefreshFilteredContent()
+    {
+        if ((ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album))
+        {
+            PosterLibraryView.SetFilter(_activeFilterTab, _tagNames, _genreName);
+        }
+        else if (!_isCategoryOverview)
+        {
+            _ = LoadMediaItemsAsync();
+        }
+    }
+
+    private async Task LoadFacetOptionsAsync()
+    {
+        if (!IsFacetFilterTab(_activeFilterTab) ||
+            _isCategoryOverview ||
+            App.DataInitializationException is not null ||
+            App.Services is null)
+        {
+            return;
+        }
+
+        var previousLoad = _filterFacetCts;
+        previousLoad?.Cancel();
+        previousLoad?.Dispose();
+        var loadCts = new CancellationTokenSource();
+        _filterFacetCts = loadCts;
+        var requestedTab = _activeFilterTab;
+        Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(FacetErrorInfoBar, false);
+        FacetErrorInfoBar.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            var facets = await QueryFacetOptionsAsync(requestedTab, loadCts.Token);
+            loadCts.Token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(_filterFacetCts, loadCts) || requestedTab != _activeFilterTab)
+            {
+                return;
+            }
+
+            ApplyFacetOptions(requestedTab, facets, _tagNames, _genreName);
+        }
+        catch (OperationCanceledException) when (loadCts.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(_filterFacetCts, loadCts))
+            {
+                FacetErrorInfoBar.Title = GetResourceString(
+                    "Cinematic_LoadErrorTitle",
+                    "Couldn’t load the media filters");
+                FacetErrorInfoBar.Message = ex.Message;
+                FacetErrorInfoBar.Visibility = Visibility.Visible;
+                Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(FacetErrorInfoBar, true);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_filterFacetCts, loadCts))
+            {
+                _filterFacetCts = null;
+            }
+
+            loadCts.Dispose();
+        }
+    }
+
+    private async Task<IReadOnlyList<MediaLibraryFilterFacet>> QueryFacetOptionsAsync(
+        MediaLibraryFilterTab tab,
+        CancellationToken cancellationToken)
+    {
+        using var scope = App.Services!.CreateScope();
+        var searchText = SearchBox.Text?.Trim();
+        if ((ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album) &&
+            _activeCategory is MediaLibraryCategory.TvEpisode or MediaLibraryCategory.Music)
+        {
+            var collections = scope.ServiceProvider.GetRequiredService<IMediaCollectionBus>();
+            var query = new MediaCollectionQuery
+            {
+                Kind = _activeCategory == MediaLibraryCategory.Music ? MediaCollectionKind.MusicAlbum : MediaCollectionKind.TvSeries,
+                SearchText = string.IsNullOrWhiteSpace(searchText) ? null : searchText
+            };
+            return tab == MediaLibraryFilterTab.Tags
+                ? (await collections.GetTagFacetsAsync(query, cancellationToken))
+                    .Select(facet => new MediaLibraryFilterFacet(facet.Name, facet.Count))
+                    .ToArray()
+                : (await collections.GetGenreFacetsAsync(query, cancellationToken))
+                    .Select(facet => new MediaLibraryFilterFacet(facet.Name, facet.Count))
+                    .ToArray();
+        }
+
+        var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+        var mediaQuery = new MediaLibraryQuery
+        {
+            Kind = _libraryKind,
+            Category = _activeCategory,
+            TopLevelOnly = (ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album),
+            RelatedVideoScope = _libraryKind == MediaLibraryItemKind.Video
+                ? MediaRelatedVideoScope.UnrelatedOnly
+                : MediaRelatedVideoScope.All,
+            SearchText = string.IsNullOrWhiteSpace(searchText) ? null : searchText
+        };
+        return tab == MediaLibraryFilterTab.Tags
+            ? (await library.GetTagFacetsAsync(mediaQuery, cancellationToken))
+                .Select(facet => new MediaLibraryFilterFacet(facet.Name, facet.Count))
+                .ToArray()
+            : (await library.GetGenreFacetsAsync(mediaQuery, cancellationToken))
+                .Select(facet => new MediaLibraryFilterFacet(facet.Name, facet.Count))
+                .ToArray();
+    }
+
+    private void ApplyFacetOptions(
+        MediaLibraryFilterTab tab,
+        IReadOnlyList<MediaLibraryFilterFacet> facets,
+        IReadOnlyCollection<string> selectedTags,
+        string? selectedStyle)
+    {
+        _suppressFacetSelectionChanged = true;
+        try
+        {
+            UpdateFacetFilterPresentation(tab);
+            TagPicker.SelectedItems.Clear();
+            StylePicker.SelectedItem = null;
+            FacetOptions.Clear();
+
+            if (tab == MediaLibraryFilterTab.Tags)
+            {
+                foreach (var selectedTag in selectedTags.Where(selectedTag =>
+                             !facets.Any(facet => string.Equals(
+                                 facet.Name,
+                                 selectedTag,
+                                 StringComparison.Ordinal))))
+                {
+                    FacetOptions.Add(CreateFacetOption(selectedTag, 0));
+                }
+
+                foreach (var facet in facets)
+                {
+                    FacetOptions.Add(CreateFacetOption(facet.Name, facet.Count));
+                }
+
+                foreach (var option in FacetOptions.Where(option =>
+                             option.Name is not null && selectedTags.Contains(option.Name)))
+                {
+                    TagPicker.SelectedItems.Add(option);
+                }
+
+                UpdateTagPickerSummary(selectedTags);
+                return;
+            }
+
+            FacetOptions.Add(new MediaLibraryFacetFilterOption(
+                null,
+                GetResourceString("Cinematic_AllStyles", "All styles")));
+            if (!string.IsNullOrWhiteSpace(selectedStyle) &&
+                !facets.Any(facet => string.Equals(facet.Name, selectedStyle, StringComparison.Ordinal)))
+            {
+                FacetOptions.Add(CreateFacetOption(selectedStyle, 0));
+            }
+
+            foreach (var facet in facets)
+            {
+                FacetOptions.Add(CreateFacetOption(facet.Name, facet.Count));
+            }
+
+            StylePicker.SelectedItem = FacetOptions.First(option =>
+                string.Equals(option.Name, selectedStyle, StringComparison.Ordinal));
+        }
+        finally
+        {
+            _suppressFacetSelectionChanged = false;
+        }
+    }
+
+    private MediaLibraryFacetFilterOption CreateFacetOption(string name, int count) => new(
+        name,
+        string.Format(
+            CultureInfo.CurrentCulture,
+            GetResourceString("Cinematic_FacetOptionFormat", "{0} ({1:N0})"),
+            name,
+            count));
+
+    private void UpdateFacetFilterPresentation(MediaLibraryFilterTab tab)
+    {
+        var isTagFilter = tab == MediaLibraryFilterTab.Tags;
+        TagPickerButton.Visibility = isTagFilter ? Visibility.Visible : Visibility.Collapsed;
+        StylePicker.Visibility = isTagFilter ? Visibility.Collapsed : Visibility.Visible;
+        FacetFilterIcon.Glyph = isTagFilter ? "\uE8EC" : "\uE790";
+        FacetFilterTitle.Text = GetResourceString(
+            isTagFilter ? "Cinematic_TagFilterTitle/Text" : "Cinematic_StyleFilterTitle/Text",
+            isTagFilter ? "Filter by tag" : "Filter by style");
+        FacetFilterDescription.Text = GetResourceString(
+            isTagFilter ? "Cinematic_TagFilterDescription/Text" : "Cinematic_StyleFilterDescription/Text",
+            isTagFilter
+                ? "Choose one or more tags. Media matching any selected tag is shown."
+                : "Choose one style to narrow the current view.");
+        if (isTagFilter)
+        {
+            UpdateTagPickerSummary(_tagNames);
+        }
+        else
+        {
+            var pickerName = GetResourceString("Cinematic_StylePickerName", "Style filter");
+            AutomationProperties.SetName(StylePicker, pickerName);
+            ToolTipService.SetToolTip(StylePicker, pickerName);
+        }
+    }
+
+    private void UpdateTagPickerSummary(IReadOnlyCollection<string> selectedTags)
+    {
+        var summary = selectedTags.Count switch
+        {
+            0 => GetResourceString("Cinematic_AllTags", "All tags"),
+            1 => selectedTags.First(),
+            _ => string.Format(
+                CultureInfo.CurrentCulture,
+                GetResourceString("Cinematic_SelectedTagsFormat", "{0:N0} tags selected"),
+                selectedTags.Count)
+        };
+        TagPickerSummary.Text = summary;
+        AutomationProperties.SetName(TagPickerButton, summary);
+        ToolTipService.SetToolTip(TagPickerButton, summary);
+        ClearTagsButton.IsEnabled = selectedTags.Count > 0;
+    }
+
+    private static bool IsFacetFilterTab(MediaLibraryFilterTab tab) =>
+        tab is MediaLibraryFilterTab.Tags or MediaLibraryFilterTab.Styles;
+
+    private void ManageMediaButton_Click(object sender, RoutedEventArgs e) =>
+        MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute(
+            family: _libraryKind,
+            category: _activeCategory,
+            preferredCollectionId: _preferredCollectionId,
+            preferredSeasonId: _preferredSeasonId));
 
     private void ResumeCachedMediaPage()
     {
@@ -328,6 +1371,11 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private void MediaLibraryPage_Loaded(object sender, RoutedEventArgs e)
     {
+        if ((ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album))
+        {
+            return;
+        }
+
         if (!_isTextScaleSubscribed)
         {
             _uiSettings.TextScaleFactorChanged += UiSettings_TextScaleFactorChanged;
@@ -337,7 +1385,28 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         if (!_isPageActive)
         {
             _isPageActive = true;
-            if (_importCts is not null || _hasCompletedInitialLoad)
+            var hasStaleCachedContent = _observedLibraryContentRevision <
+                _contentChangeNotifier.Revision;
+            if (_isCategoryOverview)
+            {
+                UpdateContentState();
+                if ((hasStaleCachedContent || !_hasLoadedCategorySummaries) &&
+                    !_isLoadingCategorySummaries)
+                {
+                    _ = RefreshCurrentLibraryViewAsync();
+                }
+                else
+                {
+                    UpdateCategoryOverviewState();
+                    var totalCount = _categoryCards.FirstOrDefault()?.ItemCount ?? 0;
+                    SetMediaStatistics(totalCount);
+                }
+            }
+            else if (hasStaleCachedContent && _importCts is null)
+            {
+                _ = RefreshCurrentLibraryViewAsync();
+            }
+            else if (_importCts is not null || _hasCompletedInitialLoad)
             {
                 ResumeCachedMediaPage();
             }
@@ -349,14 +1418,23 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
         if (App.DataInitializationException is { } exception)
         {
-            _loadErrorMessage = exception.Message;
+            if (_isCategoryOverview)
+            {
+                _categorySummaryError = exception.Message;
+                UpdateCategoryOverviewState();
+            }
+            else
+            {
+                _loadErrorMessage = exception.Message;
+            }
             UpdateContentState();
         }
 
-        if (!_isLoading)
+        if (!_isLoading && !_isCategoryOverview)
         {
             UpdateLoadStatus();
         }
+
     }
 
     private async Task LoadMediaItemsAsync()
@@ -405,9 +1483,10 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
             using var scope = App.Services.CreateScope();
             var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+            var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
             var page = await library.SearchAsync(CreateMediaLibraryQuery(skip: 0), loadCts.Token);
             var preparedItems = await PrepareMediaItemsAsync(page.Items, loadCts.Token);
-            await PersistDiscoveredLinkedFilesAsync(library, preparedItems, loadCts.Token);
+            await PersistDiscoveredLinkedFilesAsync(files, preparedItems, loadCts.Token);
             loadCts.Token.ThrowIfCancellationRequested();
 
             if (!ReferenceEquals(_loadMediaItemsCts, loadCts) ||
@@ -421,7 +1500,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     item.Item,
                     item.FileSize,
                     item.ObservedLastModified,
-                    item.LinkedFilePath))
+                    item.PreferredAttachmentPath))
                 .ToList();
             var selectedIds = _selectedItems.Select(item => item.Id).ToHashSet();
             var existingItemsById = _allItems.ToDictionary(item => item.Id);
@@ -473,10 +1552,10 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
             _totalMediaItemCount = page.TotalCount;
             _nextMediaItemOffset = page.Items.Count;
-            _hasMoreMediaItems = page.Items.Count > 0 && _nextMediaItemOffset < page.TotalCount;
+            _nextMediaCursor = page.NextCursor;
+            _hasMoreMediaItems = page.NextCursor is not null;
             _hasCompletedInitialLoad = true;
             _ = PopulateMediaMetadataSafelyAsync(loadedItems, loadCts);
-            UpdateStatistics();
             UpdateLoadStatus();
             DispatcherQueue.TryEnqueue(
                 DispatcherQueuePriority.Low,
@@ -570,6 +1649,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private void MediaLibraryPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        PosterLibraryView.Deactivate();
         _isPageActive = false;
         if (_isTextScaleSubscribed)
         {
@@ -581,6 +1661,10 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             _loadMediaItemsCts?.Cancel();
             _isLoading = false;
         }
+
+        _categorySummaryCts?.Cancel();
+        _filterFacetCts?.Cancel();
+        _isLoadingCategorySummaries = false;
 
         _isLoadingNextPage = false;
         _manualMetadataRefreshCts?.Cancel();
@@ -616,28 +1700,32 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         var isInitialLoading = _isLoading && !hasItems;
         var isInitialError = !_isLoading && !hasItems && !string.IsNullOrWhiteSpace(_loadErrorMessage);
 
-        UIElement? targetStateSurface = isInitialLoading
-            ? InitialLoadingOverlay
-            : isInitialError
-                ? InitialErrorPanel
-                : !hasItems && !hasSearch
-                    ? EmptyStatePanel
-                    : !hasItems && hasSearch
-                        ? NoResultsPanel
-                        : null;
+        UIElement? targetStateSurface = _isCategoryOverview
+            ? null
+            : isInitialLoading
+                ? InitialLoadingOverlay
+                : isInitialError
+                    ? InitialErrorPanel
+                    : !hasItems && !hasSearch
+                        ? EmptyStatePanel
+                        : !hasItems && hasSearch
+                            ? NoResultsPanel
+                            : null;
         SetLibraryStateSurface(targetStateSurface, animate: _isPageActive);
-        InitialErrorTitle.Text = GetResourceString(
+        InitialErrorPanel.Title = GetResourceString(
             "LibraryPage_FailedToLoadDialog_Title",
             "Failed to load library");
-        InitialErrorDescription.Text = _loadErrorMessage ?? string.Empty;
+        InitialErrorPanel.Description = _loadErrorMessage ?? string.Empty;
 
         var showRefreshError = !_isLoading && hasItems && !string.IsNullOrWhiteSpace(_loadErrorMessage);
         RefreshErrorInfoBar.Title = GetResourceString(
             "LibraryPage_RefreshFailed",
             "Could not refresh the library");
         RefreshErrorInfoBar.Message = _loadErrorMessage ?? string.Empty;
-        RefreshErrorInfoBar.IsOpen = showRefreshError;
-        RefreshButton.IsEnabled = !_isLoading;
+        SetInfoBarOpen(
+            RefreshErrorInfoBar,
+            !_isCategoryOverview && showRefreshError);
+        RefreshButton.IsEnabled = !_isLoading && !_isLoadingCategorySummaries;
         SearchBox.IsEnabled = !isInitialLoading;
         SortButton.IsEnabled = !isInitialLoading;
     }
@@ -657,24 +1745,30 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 distance: 0);
     }
 
+    private static void SetInfoBarOpen(InfoBar infoBar, bool isOpen) =>
+        Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(infoBar, isOpen);
+
+    private void InfoBar_Closed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        sender.Visibility = Visibility.Collapsed;
+    }
+
     private void ShowImportStatus(string text)
     {
         _importStatusText = text;
         FooterStatusBar.ShowBusy(text);
         ImportStatusTextBlock.Text = text;
         ImportProgressRing.IsActive = true;
-        ImportInfoBar.IsOpen = true;
-        AddFilesButton.IsEnabled = false;
-        AddFolderButton.IsEnabled = false;
+        SetInfoBarOpen(ImportInfoBar, isOpen: true);
+        AddMediaButton.IsEnabled = false;
     }
 
     private void HideImportStatus()
     {
         _importStatusText = null;
         ImportProgressRing.IsActive = false;
-        ImportInfoBar.IsOpen = false;
-        AddFilesButton.IsEnabled = true;
-        AddFolderButton.IsEnabled = true;
+        SetInfoBarOpen(ImportInfoBar, isOpen: false);
+        AddMediaButton.IsEnabled = true;
     }
 
     private void SetLibraryStateSurface(UIElement? target, bool animate)
@@ -739,11 +1833,12 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         {
             using var scope = App.Services.CreateScope();
             var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+            var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
             var page = await library.SearchAsync(
                 CreateMediaLibraryQuery(_nextMediaItemOffset),
                 loadCts.Token);
             var preparedItems = await PrepareMediaItemsAsync(page.Items, loadCts.Token);
-            await PersistDiscoveredLinkedFilesAsync(library, preparedItems, loadCts.Token);
+            await PersistDiscoveredLinkedFilesAsync(files, preparedItems, loadCts.Token);
 
             loadCts.Token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(_loadMediaItemsCts, loadCts) || !_isPageActive)
@@ -756,22 +1851,21 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     item.Item,
                     item.FileSize,
                     item.ObservedLastModified,
-                    item.LinkedFilePath))
+                    item.PreferredAttachmentPath))
                 .ToList();
             await AppendLoadedMediaItemsAsync(loadedItems, loadCts.Token);
             _ = PopulateMediaMetadataSafelyAsync(loadedItems, loadCts);
 
             _totalMediaItemCount = page.TotalCount;
             _nextMediaItemOffset += page.Items.Count;
-            _hasMoreMediaItems = page.Items.Count > 0 &&
-                _nextMediaItemOffset < page.TotalCount;
+            _nextMediaCursor = page.NextCursor;
+            _hasMoreMediaItems = page.NextCursor is not null;
             _isIncrementalLoadSuspended = false;
             if (isInitialLoad)
             {
                 _hasCompletedInitialLoad = true;
             }
 
-            UpdateStatistics();
             UpdateContentState();
             if (!suppressFeedback)
             {
@@ -829,7 +1923,9 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         await _metadataRefreshGate.WaitAsync(cancellationToken);
         try
         {
-            var pendingUpdates = new List<PendingMetadataUpdate>(MetadataRefreshBatchSize);
+            var pendingUpdates = new List<PendingFileProbeUpdate>(MetadataRefreshBatchSize);
+            using var probeScope = App.Services.CreateScope();
+            var fileBus = probeScope.ServiceProvider.GetRequiredService<IMediaFileBus>();
             var updatedCount = 0;
             var failedCount = 0;
             foreach (var item in items)
@@ -842,6 +1938,8 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
                 try
                 {
+                    var fileId = item.MediaFileId ?? throw new InvalidOperationException("The media item has no file identity to probe.");
+                    var confirmation = await fileBus.ReadProbeConfirmationAsync(fileId, item.Id, cancellationToken: cancellationToken);
                     var mediaInfo = await TryGetVideoMediaInfoAsync(item.FilePath, cancellationToken)
                         ?? throw new InvalidDataException(
                             $"FFmpeg could not read media information from '{item.FilePath}'.");
@@ -849,9 +1947,9 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                         ? await TryGetAudioMetadataAsync(item.FilePath, cancellationToken)
                         : null;
                     cancellationToken.ThrowIfCancellationRequested();
-                    pendingUpdates.Add(new PendingMetadataUpdate(
+                    pendingUpdates.Add(new PendingFileProbeUpdate(
                         item,
-                        CreateMediaLibraryMetadataUpdate(item, mediaInfo, audioMetadata)));
+                        CreateMediaFileProbeUpdate(item, mediaInfo, audioMetadata, confirmation)));
 
                     if (pendingUpdates.Count >= MetadataRefreshBatchSize)
                     {
@@ -891,42 +1989,33 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
     }
 
-    private static MediaLibraryMetadataUpdate CreateMediaLibraryMetadataUpdate(
+    private static MediaFileProbeUpdate CreateMediaFileProbeUpdate(
         MediaItemViewModel item,
         VideoMediaInfo mediaInfo,
-        AudioFileMetadata? audioMetadata)
+        AudioFileMetadata? audioMetadata,
+        ProbeTargetConfirmation confirmation)
     {
-        var resolvedTitle = FirstNonEmptyOrNull(
-                audioMetadata?.Title,
-                mediaInfo.Title,
-                item.Title,
-                Path.GetFileNameWithoutExtension(item.FilePath))
-            ?? Path.GetFileNameWithoutExtension(item.FilePath);
-        return new MediaLibraryMetadataUpdate
+        return new MediaFileProbeUpdate
         {
-            Id = item.Id,
-            Metadata = new NewMediaLibraryItem
+            OriginalConfirmation = confirmation,
+            MediaItemId = item.Id,
+            ProbeResult = new MediaFileProbeResult
             {
-                Name = resolvedTitle,
                 Path = item.FilePath,
                 Extension = item.Extension,
                 ContainerFormat = audioMetadata?.FormatName ?? mediaInfo.ContainerFormat,
                 FileSize = mediaInfo.FileSize,
-                DateCreated = item.DateAdded,
                 LastModified = TryGetLastModified(item.FilePath),
                 Duration = audioMetadata?.Duration ?? mediaInfo.Duration,
                 Width = mediaInfo.Video?.Width,
                 Height = mediaInfo.Video?.Height,
-                Kind = item.Kind,
-                Artist = audioMetadata?.Artist,
-                Album = audioMetadata?.Album,
                 Streams = CreateImportedStreams(mediaInfo, audioMetadata)
             }
         };
     }
 
     private static async Task<int> PersistMetadataUpdatesAsync(
-        IReadOnlyList<PendingMetadataUpdate> pendingUpdates,
+        IReadOnlyList<PendingFileProbeUpdate> pendingUpdates,
         CancellationToken cancellationToken)
     {
         if (pendingUpdates.Count == 0 || App.Services is null)
@@ -935,33 +2024,21 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
 
         using var scope = App.Services.CreateScope();
-        var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-        await library.UpdateMetadataAsync(
+        var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
+        await files.RefreshFileFactsAsync(
             pendingUpdates.Select(pending => pending.Update).ToList(),
             cancellationToken);
         var refreshedAt = DateTimeOffset.UtcNow;
         foreach (var pending in pendingUpdates)
         {
-            pending.Item.ApplyPersistedMetadata(pending.Update.Metadata, refreshedAt);
+            pending.Item.ApplyPersistedFileFacts(pending.Update.ProbeResult, refreshedAt);
         }
-
-        scope.ServiceProvider
-            .GetRequiredService<PlaybackCoordinator>()
-            .UpdateQueueItemMetadata(
-                pendingUpdates
-                    .Select(pending => new PlaybackQueueMetadataUpdate(
-                        pending.Update.Metadata.Path,
-                        pending.Update.Metadata.Name,
-                        pending.Update.Metadata.Artist,
-                        pending.Update.Metadata.Album,
-                        pending.Item.ThumbnailPath))
-                    .ToList());
 
         return pendingUpdates.Count;
     }
 
     private static async Task<ImportCounts> TryPersistMetadataUpdatesAsync(
-        IReadOnlyList<PendingMetadataUpdate> pendingUpdates,
+        IReadOnlyList<PendingFileProbeUpdate> pendingUpdates,
         CancellationToken cancellationToken)
     {
         try
@@ -993,13 +2070,15 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var observedLastModified = TryGetLastModified(item.Path);
-                var linkedFilePath = item.LinkedFilePath ??
-                    FindMatchingLinkedFilePath(item.Path, item.Kind);
+                var preferredAttachmentPath = MediaAttachmentSelector.FindPreferredPath(
+                        item.Attachments,
+                        item.Kind) ??
+                    FindMatchingAttachmentPath(item.Path, item.Kind);
                 preparedItems.Add(new PreparedMediaItem(
                     item,
                     item.FileSize is >= 0 ? item.FileSize.Value : TryGetFileSize(item.Path),
                     observedLastModified,
-                    linkedFilePath));
+                    preferredAttachmentPath));
             }
 
             return preparedItems;
@@ -1007,25 +2086,31 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
     }
 
     private static async Task PersistDiscoveredLinkedFilesAsync(
-        IMediaLibraryBus library,
+        IMediaFileBus files,
         IReadOnlyList<PreparedMediaItem> preparedItems,
         CancellationToken cancellationToken)
     {
         foreach (var preparedItem in preparedItems)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!string.IsNullOrWhiteSpace(preparedItem.Item.LinkedFilePath) ||
-                string.IsNullOrWhiteSpace(preparedItem.LinkedFilePath))
+            if (preparedItem.Item.Attachments.Count > 0 ||
+                string.IsNullOrWhiteSpace(preparedItem.PreferredAttachmentPath))
             {
                 continue;
             }
 
             try
             {
-                await library.SetLinkedFilePathAsync(
+                var original = await files.ReadFileRegistrationConfirmationAsync(
                     preparedItem.Item.Id,
-                    preparedItem.LinkedFilePath,
-                    cancellationToken);
+                    preparedItem.Item.Revision,
+                    preparedItem.PreferredAttachmentPath,
+                    Path.GetExtension(preparedItem.PreferredAttachmentPath).Equals(".lrc", StringComparison.OrdinalIgnoreCase)
+                        ? Koukei.Application.Models.MediaFileRole.Lyrics
+                        : Koukei.Application.Models.MediaFileRole.Subtitle,
+                    parentFileId: preparedItem.Item.MediaFileId,
+                    cancellationToken: cancellationToken);
+                await files.RegisterFileAsync(original, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -1046,7 +2131,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             return false;
         }
 
-        if (item.MetadataRefreshedAt is null || item.LastModified is null)
+        if (item.FileProbedAt is null || item.LastModified is null)
         {
             return true;
         }
@@ -1075,8 +2160,17 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         return new MediaLibraryQuery
         {
             SearchText = !string.IsNullOrWhiteSpace(keyword) ? keyword : null,
-            Kind = _libraryKind,
-            Skip = skip,
+            Kind = _libraryKind is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video
+                ? _libraryKind
+                : null,
+            Category = _activeCategory,
+            OnlyFavorite = _activeFilterTab == MediaLibraryFilterTab.Favorites,
+            GenreName = _genreName,
+            TagNames = _tagNames.Order(StringComparer.CurrentCultureIgnoreCase).ToArray(),
+            RelatedVideoScope = _libraryKind == MediaLibraryItemKind.Video
+                ? MediaRelatedVideoScope.UnrelatedOnly
+                : MediaRelatedVideoScope.All,
+            Cursor = skip == 0 ? null : _nextMediaCursor,
             Take = MediaPageSize,
             SortField = _sortField switch
             {
@@ -1107,7 +2201,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private bool ShouldResumeMediaBackgroundWorkAfterImport()
     {
-        return _isPageActive &&
+        return _isPageActive && !_isCategoryOverview &&
             (_loadMediaItemsCts?.IsCancellationRequested ?? false);
     }
 
@@ -1151,7 +2245,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             }
 
             using var scope = App.Services.CreateScope();
-            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+            var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
             var playbackCoordinator = App.Services.GetRequiredService<PlaybackCoordinator>();
 
             while (thumbnailQueue.TryDequeue(out var item))
@@ -1160,7 +2254,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 try
                 {
                     var needsThumbnail = await Task.Run(
-                        () => NeedsThumbnailGeneration(item),
+                        () => NeedsThumbnailGenerationAsync(item, cancellationToken),
                         cancellationToken);
                     if (!needsThumbnail)
                     {
@@ -1174,11 +2268,11 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                             !string.IsNullOrWhiteSpace(item.ThumbnailPath) &&
                             !string.Equals(
                                 item.ThumbnailPath,
-                                GetVideoThumbnailCachePath(item.FilePath),
+                                await GetVideoThumbnailCachePathAsync(item.FilePath, cancellationToken),
                                 StringComparison.OrdinalIgnoreCase))
                         {
                             item.ThumbnailPath = null;
-                            await library.SetThumbnailAsync(item.Id, null, cancellationToken);
+                            await files.SetThumbnailFileAsync(item.Id, null, cancellationToken);
                             playbackCoordinator.UpdateQueueItemThumbnail(
                                 item.Id,
                                 item.FilePath,
@@ -1187,10 +2281,10 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
                         if (item.Kind == MediaLibraryItemKind.Audio &&
                             !string.IsNullOrWhiteSpace(item.ThumbnailPath) &&
-                            File.Exists(GetAudioThumbnailMissingMarkerPath(item.FilePath)))
+                            File.Exists(await GetAudioThumbnailMissingMarkerPathAsync(item.FilePath, cancellationToken)))
                         {
                             item.ThumbnailPath = null;
-                            await library.SetThumbnailAsync(item.Id, null, cancellationToken);
+                            await files.SetThumbnailFileAsync(item.Id, null, cancellationToken);
                             playbackCoordinator.UpdateQueueItemThumbnail(
                                 item.Id,
                                 item.FilePath,
@@ -1201,11 +2295,17 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     }
 
                     item.ThumbnailPath = thumbnailPath;
-                    await library.SetThumbnailAsync(item.Id, thumbnailPath, cancellationToken);
+                    await files.SetThumbnailFileAsync(item.Id, thumbnailPath, cancellationToken);
                     playbackCoordinator.UpdateQueueItemThumbnail(
                         item.Id,
                         item.FilePath,
                         thumbnailPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A source can disappear or become inaccessible while the library is scrolling.
+                    // Keep processing the remaining items; the missing item retains its placeholder.
+                    Debug.WriteLine($"Thumbnail source unavailable: {ex.Message}");
                 }
                 finally
                 {
@@ -1239,82 +2339,36 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
     }
 
-    private void AddFilesButton_Click(object sender, RoutedEventArgs e)
-    {
-        _ = AddFilesButtonClickAsync();
-    }
+    private async void AddMediaButton_Click(object sender, RoutedEventArgs e) =>
+        await ImportMediaAsync(MediaImportWindowStartMode.None);
 
-    private async Task AddFilesButtonClickAsync()
+    private Task AddFilesButtonClickAsync() => ImportMediaAsync(MediaImportWindowStartMode.Files);
+
+    private Task AddFolderButtonClickAsync() => ImportMediaAsync(MediaImportWindowStartMode.Folder);
+
+    private async Task ImportMediaAsync(MediaImportWindowStartMode startMode)
     {
         try
         {
-            var picker = new FileOpenPicker
+            // 添加视频 / 添加音频 belong to the family, not to the open tab: items can go to any category of the family.
+            var importer = App.Services.GetRequiredService<MediaImportDialogService>();
+            var result = await (startMode switch
             {
-                ViewMode = PickerViewMode.Thumbnail,
-                SuggestedStartLocation = _libraryKind == MediaLibraryItemKind.Audio
-                    ? PickerLocationId.MusicLibrary
-                    : PickerLocationId.VideosLibrary
-            };
-
-            foreach (var extension in GetCurrentMediaExtensions().OrderBy(static extension => extension))
+                MediaImportWindowStartMode.Files => importer.ImportFilesAsync(XamlRoot, _libraryKind),
+                MediaImportWindowStartMode.Folder => importer.ImportFolderAsync(XamlRoot, _libraryKind),
+                _ => importer.OpenAsync(XamlRoot, _libraryKind)
+            });
+            if (result.HasChanges)
             {
-                picker.FileTypeFilter.Add(extension);
-            }
-
-            if (!TryInitializePickerWithMainWindow(picker, out var pickerError))
-            {
-                await ShowErrorDialog(
-                    GetResourceString("LibraryPage_FailedToAddFilesDialog_Title", "Failed to add files"),
-                    pickerError);
-                return;
-            }
-
-            var files = await picker.PickMultipleFilesAsync();
-            if (files is { Count: > 0 })
-            {
-                await AddMediaItemsAsync(files);
+                await RefreshCurrentLibraryViewAsync();
             }
         }
         catch (Exception ex)
         {
-            await ShowErrorDialog(GetResourceString("LibraryPage_FailedToAddFilesDialog_Title", "Failed to add files"), ex.Message);
-        }
-    }
-
-    private void AddFolderButton_Click(object sender, RoutedEventArgs e)
-    {
-        _ = AddFolderButtonClickAsync();
-    }
-
-    private async Task AddFolderButtonClickAsync()
-    {
-        try
-        {
-            var picker = new FolderPicker
-            {
-                SuggestedStartLocation = _libraryKind == MediaLibraryItemKind.Audio
-                    ? PickerLocationId.MusicLibrary
-                    : PickerLocationId.VideosLibrary
-            };
-            picker.FileTypeFilter.Add("*");
-
-            if (!TryInitializePickerWithMainWindow(picker, out var pickerError))
-            {
-                await ShowErrorDialog(
-                    GetResourceString("LibraryPage_FailedToAddFolderDialog_Title", "Failed to add folder"),
-                    pickerError);
-                return;
-            }
-
-            var folder = await picker.PickSingleFolderAsync();
-            if (folder is not null)
-            {
-                await ScanFolderAsync(folder.Path);
-            }
-        }
-        catch (Exception ex)
-        {
-            await ShowErrorDialog(GetResourceString("LibraryPage_FailedToAddFolderDialog_Title", "Failed to add folder"), ex.Message);
+            var title = startMode == MediaImportWindowStartMode.Folder
+                ? GetResourceString("LibraryPage_FailedToAddFolderDialog_Title", "Failed to add folder")
+                : GetResourceString("LibraryPage_FailedToAddFilesDialog_Title", "Failed to add files");
+            await ShowErrorDialog(title, ex.Message);
         }
     }
 
@@ -1347,37 +2401,16 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 extensions,
                 channel.Writer,
                 cancellationToken);
-            var batch = new List<string>(FolderImportBatchSize);
-            var counts = new ImportCounts();
-            var foundCount = 0;
+            var mediaPaths = new List<string>();
 
             await foreach (var mediaPath in channel.Reader.ReadAllAsync(cancellationToken))
             {
-                foundCount++;
-                batch.Add(mediaPath);
-                if (batch.Count < FolderImportBatchSize)
-                {
-                    continue;
-                }
-
-                counts = counts.Add(await ImportMediaPathBatchAsync(
-                    batch,
-                    foundCount - batch.Count,
-                    importCts));
-                batch.Clear();
+                mediaPaths.Add(mediaPath);
             }
 
             await producer;
-            if (batch.Count > 0)
-            {
-                counts = counts.Add(await ImportMediaPathBatchAsync(
-                    batch,
-                    foundCount - batch.Count,
-                    importCts));
-            }
-
             cancellationToken.ThrowIfCancellationRequested();
-            if (foundCount == 0)
+            if (mediaPaths.Count == 0)
             {
                 await ShowInfoDialog(
                     GetResourceString("LibraryPage_NoFilesDialog_Title", "No media items"),
@@ -1386,14 +2419,20 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 return;
             }
 
-            await LoadMediaItemsAsync();
-            FooterStatusBar.ShowTransient(string.Format(
-                counts.Failed == 0
-                    ? GetResourceString("LibraryPage_Status_Added", "Added {0} files, skipped {1} duplicates")
-                    : GetResourceString("LibraryPage_Status_AddedWithFailures", "Added {0} files, skipped {1} duplicates, failed {2}"),
-                counts.Added,
-                counts.Skipped,
-                counts.Failed));
+            var counts = await ImportMediaPathBatchAsync(
+                mediaPaths,
+                processedBeforeBatch: 0,
+                importCts);
+            if (counts.Cancelled)
+            {
+                FooterStatusBar.ShowTransient(GetResourceString(
+                    "LibraryPage_Status_ImportCancelled",
+                    "Import cancelled"));
+                return;
+            }
+
+            await RefreshAfterLibraryMutationAsync();
+            FooterStatusBar.ShowTransient(FormatImportSummary(counts));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1433,7 +2472,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             importCts.Dispose();
             if (shouldResumeBackgroundWork)
             {
-                _ = LoadMediaItemsAsync();
+                _ = RefreshAfterLibraryMutationAsync();
             }
         }
     }
@@ -1488,26 +2527,11 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             SetLoadingProgressVisible(isVisible: true);
 
             var candidates = new List<StorageImportCandidate>(files.Count);
-            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var skippedCount = 0;
-            var failedCount = 0;
             foreach (var file in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var fileName = GetStorageFileName(file);
                 var filePath = GetStorageFilePath(file);
-                if (string.IsNullOrWhiteSpace(filePath))
-                {
-                    failedCount++;
-                    continue;
-                }
-
-                if (!seenPaths.Add(filePath) || IsDuplicate(filePath, fileName))
-                {
-                    skippedCount++;
-                    continue;
-                }
-
                 candidates.Add(new StorageImportCandidate(file, filePath, fileName));
             }
 
@@ -1523,18 +2547,20 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 importCts,
                 progressOffset: 0,
                 progressTotal: files.Count,
-                initialSkipped: skippedCount,
-                initialFailed: failedCount);
+                initialSkipped: 0,
+                initialFailed: 0);
             cancellationToken.ThrowIfCancellationRequested();
-            await LoadMediaItemsAsync();
+            if (counts.Cancelled)
+            {
+                FooterStatusBar.ShowTransient(GetResourceString(
+                    "LibraryPage_Status_ImportCancelled",
+                    "Import cancelled"));
+                return;
+            }
 
-            FooterStatusBar.ShowTransient(string.Format(
-                counts.Failed == 0
-                    ? GetResourceString("LibraryPage_Status_Added", "Added {0} files, skipped {1} duplicates")
-                    : GetResourceString("LibraryPage_Status_AddedWithFailures", "Added {0} files, skipped {1} duplicates, failed {2}"),
-                counts.Added,
-                counts.Skipped,
-                counts.Failed));
+            await RefreshAfterLibraryMutationAsync();
+
+            FooterStatusBar.ShowTransient(FormatImportSummary(counts));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1561,7 +2587,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             importCts.Dispose();
             if (shouldResumeBackgroundWork)
             {
-                _ = LoadMediaItemsAsync();
+                _ = RefreshAfterLibraryMutationAsync();
             }
         }
     }
@@ -1573,25 +2599,10 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
     {
         var cancellationToken = importCts.Token;
         var candidates = new List<PathImportCandidate>(filePaths.Count);
-        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var skippedCount = 0;
-        var failedCount = 0;
         foreach (var filePath in filePaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var fileName = Path.GetFileName(filePath);
-            if (string.IsNullOrWhiteSpace(filePath))
-            {
-                failedCount++;
-                continue;
-            }
-
-            if (!seenPaths.Add(filePath) || IsDuplicate(filePath, fileName))
-            {
-                skippedCount++;
-                continue;
-            }
-
             candidates.Add(new PathImportCandidate(filePath, fileName));
         }
 
@@ -1603,9 +2614,19 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             importCts,
             progressOffset: processedBeforeBatch,
             progressTotal: processedBeforeBatch + filePaths.Count,
-            initialSkipped: skippedCount,
-            initialFailed: failedCount);
+            initialSkipped: 0,
+            initialFailed: 0);
     }
+
+    private string FormatImportSummary(ImportCounts counts) => string.Format(
+        GetResourceString(
+            "LibraryPage_Status_ImportSummary",
+            "Added {0} · organized {1} · needs attention {2} · skipped {3} · failed {4}"),
+        counts.Added,
+        counts.AutoOrganized,
+        counts.NeedsAttention,
+        counts.Skipped,
+        counts.Failed);
 
     private async Task<ImportCounts> ImportCandidatesAsync<TCandidate>(
         IReadOnlyList<TCandidate> candidates,
@@ -1629,35 +2650,78 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         var skippedCount = initialSkipped;
         var failedCount = initialFailed;
         var processedCount = initialSkipped + initialFailed;
-        var createdItems = new List<MediaItemViewModel>(candidates.Count);
+        var createdItems = new List<(MediaItemViewModel Item, Guid MediaFileId, ProbeTargetConfirmation Confirmation)>(candidates.Count);
+        var seenInputPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         using var scope = services.CreateScope();
-        var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-        var existingPaths = await library.GetExistingPathsAsync(
+        var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
+        var existingPaths = await files.GetImportedPathsAsync(
             candidates.Select(getPath).ToArray(),
             cancellationToken);
 
-        foreach (var candidate in candidates)
+        for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
         {
+            var candidate = candidates[candidateIndex];
             cancellationToken.ThrowIfCancellationRequested();
             var filePath = getPath(candidate);
+            var fileName = getName(candidate);
+            MediaFileSummary? discoveredFile = null;
             try
             {
-                if (existingPaths.Contains(filePath))
+                if (string.IsNullOrWhiteSpace(filePath))
+                {
+                    failedCount++;
+                    continue;
+                }
+
+                if (!seenInputPaths.Add(filePath) || existingPaths.Contains(filePath))
                 {
                     skippedCount++;
                     continue;
                 }
 
+                FileInfo? fileInfo = null;
+                try
+                {
+                    fileInfo = new FileInfo(filePath);
+                    fileInfo.Refresh();
+                }
+                catch
+                {
+                    fileInfo = null;
+                }
+                discoveredFile = await files.RegisterDiscoveredFileAsync(
+                    new MediaFileDiscovery
+                    {
+                        Path = filePath,
+                        FileSize = fileInfo?.Exists == true ? fileInfo.Length : null,
+                        FileCreatedAt = fileInfo?.Exists == true
+                            ? new DateTimeOffset(fileInfo.CreationTimeUtc)
+                            : null,
+                        FileModifiedAt = fileInfo?.Exists == true
+                            ? new DateTimeOffset(fileInfo.LastWriteTimeUtc)
+                            : null
+                    },
+                    cancellationToken);
+                var confirmation = await files.ReadProbeConfirmationAsync(discoveredFile.Id, cancellationToken: cancellationToken);
                 var item = await createItemAsync(candidate, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (item.Kind != libraryKind)
+                var isPlayableFamily = item.Kind is
+                    MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video;
+                var matchesRequestedFamily = libraryKind == MediaLibraryItemKind.Unknown ||
+                    item.Kind == libraryKind;
+                if (!isPlayableFamily || !matchesRequestedFamily)
                 {
-                    skippedCount++;
+                    await files.SetFileProbeStatusAsync(
+                        discoveredFile.Id,
+                        MediaFileProbeStatus.Unsupported,
+                        "The detected media family does not match this view.",
+                        cancellationToken);
+                    failedCount++;
                     continue;
                 }
 
-                createdItems.Add(item);
+                createdItems.Add((item, discoveredFile.Id, confirmation));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -1666,6 +2730,22 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             catch (Exception ex)
             {
                 Debug.WriteLine($"Failed to import '{filePath}': {ex.Message}");
+                if (discoveredFile is not null)
+                {
+                    try
+                    {
+                        await files.SetFileProbeStatusAsync(
+                            discoveredFile.Id,
+                            ex is InvalidDataException
+                                ? MediaFileProbeStatus.Unsupported
+                                : MediaFileProbeStatus.Failed,
+                            ex.Message,
+                            CancellationToken.None);
+                    }
+                    catch
+                    {
+                    }
+                }
                 failedCount++;
             }
             finally
@@ -1676,62 +2756,598 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     progressFormat,
                     progressOffset + processedCount,
                     progressTotal,
-                    getName(candidate));
+                    fileName);
             }
         }
 
         if (createdItems.Count > 0)
         {
-            try
+            ShowImportStatus(GetResourceString(
+                "LibraryPage_Status_SavingImport",
+                "Saving media..."));
+            var addedItems = new List<MediaLibraryItem>(createdItems.Count);
+            foreach (var (item, mediaFileId, confirmation) in createdItems)
             {
-                var result = await library.ImportAsync(
-                    createdItems.Select(CreateNewMediaLibraryItem).ToList(),
-                    cancellationToken);
-                App.Services
-                    .GetRequiredService<PlaybackCoordinator>()
-                    .SynchronizeQueueItems(
-                        result.AddedItems
-                            .Select(item => new PlaybackQueueEntry(
-                                item.Id,
-                                item.Name,
-                                item.Path,
-                                item.Kind,
-                                item.Artist,
-                                item.Album,
-                                item.ThumbnailPath,
-                                item.PlaybackPosition,
-                                item.LinkedFilePath))
-                            .ToArray());
-                var persistedByPath = result.AddedItems.ToDictionary(
-                    item => item.Path,
-                    StringComparer.OrdinalIgnoreCase);
-                foreach (var item in createdItems)
+                try
                 {
-                    if (persistedByPath.TryGetValue(item.FilePath, out var persisted))
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var requestedCategory = _activeCategory is { } category &&
+                        MediaLibraryCategoryCatalog.BelongsToFamily(category, item.Kind)
+                            ? category
+                            : item.Kind == MediaLibraryItemKind.Audio
+                                ? MediaLibraryCategory.OtherAudio
+                                : MediaLibraryCategory.OtherVideo;
+                    item.Category = requestedCategory;
+                    addedItems.Add(await files.CompleteDiscoveredFileAsync(
+                        confirmation,
+                        CreateMediaImportRequest(item),
+                        cancellationToken));
+                    addedCount++;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Failed to persist media import '{item.FilePath}': {ex.Message}");
+                    failedCount++;
+                    try
                     {
-                        item.Id = persisted.Id;
-                        item.ThumbnailPath = persisted.ThumbnailPath ?? item.ThumbnailPath;
-                        addedCount++;
+                        await files.SetFileProbeStatusAsync(
+                            mediaFileId,
+                            ex is InvalidDataException
+                                ? MediaFileProbeStatus.Unsupported
+                                : MediaFileProbeStatus.Failed,
+                            ex.Message,
+                            CancellationToken.None);
                     }
-                    else
+                    catch
                     {
-                        skippedCount++;
                     }
                 }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+            services.GetRequiredService<PlaybackCoordinator>()
+                .SynchronizeQueueItems(addedItems.Select(CreatePlaybackQueueEntry).ToArray());
+            if (addedItems.Count > 0)
             {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Failed to persist media import batch: {ex.Message}");
-                failedCount += createdItems.Count;
+                var organization = await services
+                    .GetRequiredService<IMediaOrganizationSuggestionCoordinator>()
+                    .ProcessNowAsync(
+                        MediaOrganizationSuggestionTrigger.Import,
+                        addedItems.Select(item => item.Id).ToArray(),
+                        cancellationToken);
+                return new ImportCounts(
+                    addedCount,
+                    skippedCount,
+                    failedCount,
+                    AutoOrganized: organization.AppliedCount + organization.KeptIndependentCount,
+                    NeedsAttention: organization.NeedsAttentionCount);
             }
         }
 
         return new ImportCounts(addedCount, skippedCount, failedCount);
     }
+
+    internal static async Task<MediaLibraryImportResult> ImportMediaItemsDirectAsync(
+        IServiceProvider services,
+        IReadOnlyList<MediaItemViewModel> items,
+        IReadOnlyList<FileImportConfirmation> originals,
+        MediaLibraryCategory? preferredCategory,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(originals);
+        if (originals.Count != items.Count) throw new ArgumentException("Each imported item requires its original confirmation.", nameof(originals));
+
+        foreach (var item in items)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var requestedCategory = preferredCategory is { } category &&
+                MediaLibraryCategoryCatalog.BelongsToFamily(category, item.Kind)
+                    ? category
+                    : item.Category;
+            item.Category = MediaLibraryCategoryCatalog.Normalize(
+                requestedCategory,
+                item.Kind);
+        }
+
+        using var scope = services.CreateScope();
+        return await scope.ServiceProvider
+            .GetRequiredService<IMediaLifecycleBus>()
+            .ImportFilesAsync(
+                items.Select((item, index) => new ConfirmedFileImport
+                { Original = originals[index], Request = CreateMediaImportRequest(item), DuplicatePolicy = FileImportDuplicatePolicy.Skip }).ToArray(),
+                cancellationToken);
+    }
+
+    internal static async Task<OrganizationImportCommitOutcome?> CommitOrganizedImportAsync(
+        XamlRoot xamlRoot,
+        IServiceProvider services,
+        IReadOnlyList<MediaItemViewModel> items,
+        Func<string, string, string> getResourceString,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(xamlRoot);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(getResourceString);
+        using var scope = services.CreateScope();
+        var organizationBus = scope.ServiceProvider.GetRequiredService<IMediaOrganizationBus>();
+        var importDraft = await BuildOrganizationImportRequestAsync(
+            organizationBus,
+            services,
+            items,
+            getResourceString,
+            cancellationToken);
+        var effectiveRequest = await MediaOrganizationImportEditorDialog.ShowAsync(
+            xamlRoot,
+            getResourceString,
+            importDraft.Request,
+            importDraft.ItemNames,
+            importDraft.Suggestions,
+            importDraft.Targets);
+        if (effectiveRequest is null)
+        {
+            return null;
+        }
+
+        var preview = await organizationBus.PreviewImportAsync(
+            effectiveRequest,
+            cancellationToken);
+        if (!await ConfirmOrganizationImportPreviewAsync(
+                xamlRoot,
+                getResourceString,
+                preview,
+                importDraft.ItemNames))
+        {
+            return null;
+        }
+
+        var result = await scope.ServiceProvider.GetRequiredService<IMediaLifecycleBus>().CreateOrganizedMediaAsync(
+            new MediaOrganizationImportCommitRequest
+            {
+                PreviewToken = preview.PreviewToken,
+                PreviewRequest = effectiveRequest
+            },
+            cancellationToken);
+        var conflictIds = result.Conflicts.Select(conflict => conflict.ItemId).ToHashSet();
+        return new OrganizationImportCommitOutcome(
+            result,
+            items.Where(item => !conflictIds.Contains(item.Id)).ToArray());
+    }
+
+    private static async Task<OrganizationImportDraft> BuildOrganizationImportRequestAsync(
+        IMediaOrganizationBus organizationBus,
+        IServiceProvider services,
+        IReadOnlyList<MediaItemViewModel> items,
+        Func<string, string, string> getResourceString,
+        CancellationToken cancellationToken)
+    {
+        foreach (var item in items)
+        {
+            if (item.Id == Guid.Empty)
+            {
+                item.Id = Guid.NewGuid();
+            }
+        }
+
+        var targets = new List<MediaOrganizationTarget>();
+        string? targetCursor = null;
+        while (true)
+        {
+            var targetPage = await organizationBus.GetTargetsAsync(
+                new MediaOrganizationTargetQuery
+                {
+                    OnlyUnmanaged = true,
+                    Cursor = targetCursor,
+                    Take = 500
+                },
+                cancellationToken);
+            targets.AddRange(targetPage.Items);
+            targetCursor = targetPage.NextCursor;
+            if (targetCursor is null)
+            {
+                break;
+            }
+        }
+        var engine = services.GetRequiredService<IMediaOrganizationSuggestionEngine>();
+        var inputs = items.Select(item => new MediaOrganizationSuggestionInput
+        {
+            ItemId = item.Id,
+            Name = item.Title,
+            Path = item.FilePath,
+            Category = item.Category,
+            Artist = item.Artist,
+            Album = item.Album,
+            DateLastSaved = item.LastModified,
+            Revision = $"import:{item.FileSize}:{item.LastModified?.UtcTicks ?? 0}"
+        }).ToArray();
+        var computations = engine.Compute(inputs, targets)
+            .ToDictionary(value => value.ItemId);
+        var suggestionsByItem = computations.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Suggestions);
+        var assignments = new List<MediaOrganizationAssignment>(items.Count);
+        var draftTargets = new Dictionary<string, MediaOrganizationDraftTarget>(StringComparer.Ordinal);
+        var names = items.ToDictionary(item => item.Id, item => item.Title);
+        var reasons = new Dictionary<Guid, string>();
+        var suggestionItemIds = new HashSet<Guid>();
+
+        foreach (var item in items)
+        {
+            var computation = computations[item.Id];
+            var suggestion = computation.Suggestions
+                .OrderBy(value => value.SortOrder)
+                .FirstOrDefault();
+            if (suggestion is not null)
+            {
+                suggestionItemIds.Add(item.Id);
+            }
+            reasons[item.Id] = suggestion?.Reason ?? getResourceString(
+                "MediaOrganization_ImportKeepReason",
+                "No reliable grouping evidence was found; keep this item independent.");
+            var targetCategory = suggestion?.TargetCategory ?? item.Category;
+            var collectionTarget = suggestion is null
+                ? null
+                : CreateOrganizationTargetRef(
+                    suggestion.ExistingCollectionId,
+                    suggestion.CollectionDraftKey);
+            var seasonTarget = suggestion is null
+                ? null
+                : CreateOrganizationTargetRef(
+                    suggestion.ExistingSeasonId,
+                    suggestion.SeasonDraftKey);
+            assignments.Add(new MediaOrganizationAssignment
+            {
+                ItemId = item.Id,
+                // Import revisions are generated and verified inside the Data
+                // service; callers never depend on its private snapshot format.
+                ExpectedRevision = string.Empty,
+                TargetCategory = targetCategory,
+                CollectionTarget = collectionTarget,
+                SeasonTarget = seasonTarget,
+                IndexNumber = suggestion?.IndexNumber,
+                ParentIndexNumber = suggestion?.ParentIndexNumber,
+                Resolution = suggestion is null
+                    ? (GetCollectionKind(item.Category) == MediaCollectionKind.Unknown
+                        ? MediaOrganizationResolutionKind.KeepCurrent
+                        : MediaOrganizationResolutionKind.KeepIndependent)
+                    : MediaOrganizationResolutionKind.Applied
+            });
+
+            if (suggestion?.CollectionDraftKey is { } collectionDraftKey &&
+                GetCollectionKind(targetCategory) is var collectionKind &&
+                collectionKind != MediaCollectionKind.Unknown)
+            {
+                draftTargets.TryAdd(collectionDraftKey, new MediaOrganizationDraftTarget
+                {
+                    DraftKey = collectionDraftKey,
+                    Kind = collectionKind,
+                    Name = suggestion.CollectionName ?? string.Empty,
+                    ExternalIds = CreateOrganizationExternalIds(
+                        suggestion.ProviderKey,
+                        suggestion.ProviderExternalId)
+                });
+            }
+            if (suggestion?.SeasonDraftKey is { } seasonDraftKey)
+            {
+                draftTargets.TryAdd(seasonDraftKey, new MediaOrganizationDraftTarget
+                {
+                    DraftKey = seasonDraftKey,
+                    Kind = MediaCollectionKind.TvSeason,
+                    Name = suggestion.SeasonName ?? string.Empty,
+                    IndexNumber = suggestion.ParentIndexNumber,
+                    Parent = collectionTarget,
+                    ExternalIds = CreateOrganizationExternalIds(
+                        suggestion.SeasonProviderKey,
+                        suggestion.SeasonProviderExternalId)
+                });
+            }
+        }
+
+        var organization = new MediaOrganizationPreviewRequest
+        {
+            Assignments = assignments,
+            DraftTargets = draftTargets.Values.ToArray(),
+            Description = getResourceString(
+                "MediaOrganization_ImportOperation",
+                "Import and organize media")
+        };
+        return new OrganizationImportDraft(
+            new MediaOrganizationImportPreviewRequest
+            {
+                Items = items.Select(item => new MediaOrganizationImportItem
+                {
+                    ItemId = item.Id,
+                    Item = CreateMediaImportRequest(item)
+                }).ToArray(),
+                Organization = organization
+            },
+            names,
+            reasons,
+            suggestionItemIds,
+            suggestionsByItem,
+            targets);
+    }
+
+    private static async Task<bool> ConfirmOrganizationImportPreviewAsync(
+        XamlRoot xamlRoot,
+        Func<string, string, string> getResourceString,
+        MediaOrganizationPreviewResult preview,
+        IReadOnlyDictionary<Guid, string> itemNames)
+    {
+        var rows = preview.Items.Select(item =>
+        {
+            var panel = new StackPanel { Spacing = 2 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = itemNames.GetValueOrDefault(item.ItemId, item.ItemId.ToString()),
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap
+            });
+            IReadOnlyList<string> values = item.IsValid
+                ? item.Changes
+                : item.Changes.Concat([
+                    item.ConflictMessage ?? item.ConflictKind.ToString()
+                ]).ToArray();
+            panel.Children.Add(new TextBlock
+            {
+                Text = values.Count == 0
+                    ? getResourceString(
+                        "MediaOrganization_ImportNoChanges",
+                        "Keep the reviewed classification and organization.")
+                    : string.Join(Environment.NewLine, values.Select(change => $"• {change}")),
+                Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["KoukeiMetadataTextStyle"],
+                TextWrapping = TextWrapping.Wrap
+            });
+            return panel;
+        }).ToArray();
+        var content = new StackPanel { Spacing = 10 };
+        content.Children.Add(new TextBlock
+        {
+            Text = string.Format(
+                CultureInfo.CurrentCulture,
+                getResourceString(
+                    "MediaOrganization_ImportPreviewSummary",
+                    "{0} items are ready; {1} conflicts will be skipped."),
+                preview.ValidCount,
+                preview.ConflictCount),
+            TextWrapping = TextWrapping.Wrap
+        });
+        if (preview.DraftTargets.Count > 0)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = getResourceString(
+                    "MediaOrganization_ImportCreatesStructures",
+                    "New structures to create:") + Environment.NewLine +
+                    string.Join(
+                        Environment.NewLine,
+                        preview.DraftTargets.Select(target =>
+                            $"• {target.Kind}: {target.Name}")),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+        content.Children.Add(new ListView
+        {
+            SelectionMode = ListViewSelectionMode.None,
+            ItemsSource = rows,
+            MaxHeight = 470,
+            MinWidth = 620
+        });
+        var dialog = new ContentDialog
+        {
+            XamlRoot = xamlRoot,
+            Title = getResourceString(
+                "MediaOrganization_ImportFinalPreviewTitle",
+                "Confirm import changes"),
+            Content = content,
+            PrimaryButtonText = getResourceString(
+                "MediaOrganization_ImportCommit",
+                "Import and apply"),
+            CloseButtonText = getResourceString(
+                "MediaCollection_CancelAction",
+                "Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = preview.ValidCount > 0
+        };
+        AutomationProperties.SetAutomationId(dialog, "MediaOrganizationImportFinalPreview");
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private static async Task<IReadOnlySet<Guid>?> ShowOrganizationImportPreviewAsync(
+        XamlRoot xamlRoot,
+        Func<string, string, string> getResourceString,
+        MediaOrganizationPreviewResult preview,
+        IReadOnlyDictionary<Guid, string> itemNames,
+        IReadOnlyDictionary<Guid, string> reasons,
+        IReadOnlySet<Guid> suggestionItemIds)
+    {
+        var content = new StackPanel { Spacing = 10 };
+        content.Children.Add(new TextBlock
+        {
+            Text = string.Format(
+                CultureInfo.CurrentCulture,
+                getResourceString(
+                    "MediaOrganization_ImportPreviewSummary",
+                    "{0} items are ready; {1} conflicts will be skipped."),
+                preview.ValidCount,
+                preview.ConflictCount),
+            TextWrapping = TextWrapping.Wrap
+        });
+        var choices = new List<CheckBox>();
+        // The ListView virtualizes the rows, so every import candidate can be reviewed
+        // without silently accepting organization changes beyond an arbitrary limit.
+        foreach (var item in preview.Items)
+        {
+            var details = new StackPanel { Spacing = 2 };
+            details.Children.Add(new TextBlock
+            {
+                Text = itemNames.GetValueOrDefault(item.ItemId, item.ItemId.ToString()),
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap
+            });
+            if (reasons.TryGetValue(item.ItemId, out var reason))
+            {
+                details.Children.Add(new TextBlock
+                {
+                    Text = reason,
+                    Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["KoukeiMetadataTextStyle"],
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+            var changes = new List<string>(item.Changes);
+            if (!item.IsValid)
+            {
+                changes.Add(item.ConflictMessage ?? item.ConflictKind.ToString());
+            }
+            if (changes.Count > 0)
+            {
+                details.Children.Add(new TextBlock
+                {
+                    Text = string.Join(Environment.NewLine, changes.Select(change => $"• {change}")),
+                    Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["KoukeiMetadataTextStyle"],
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+            var choice = new CheckBox
+            {
+                Content = details,
+                Tag = item.ItemId,
+                IsChecked = suggestionItemIds.Contains(item.ItemId),
+                IsEnabled = item.IsValid && suggestionItemIds.Contains(item.ItemId),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
+            AutomationProperties.SetAutomationId(
+                choice,
+                $"MediaOrganizationImportSuggestion_{item.ItemId:N}");
+            choices.Add(choice);
+        }
+        var list = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.None,
+            ItemsSource = choices,
+            MaxHeight = 470
+        };
+        content.Children.Add(list);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = xamlRoot,
+            Title = getResourceString(
+                "MediaOrganization_ImportPreviewTitle",
+                "Review classification and grouping"),
+            Content = content,
+            PrimaryButtonText = getResourceString(
+                "MediaOrganization_ImportCommit",
+                "Import and apply"),
+            SecondaryButtonText = getResourceString(
+                "MediaOrganization_ImportWithoutGrouping",
+                "Import without suggestions"),
+            CloseButtonText = getResourceString(
+                "MediaCollection_CancelAction",
+                "Cancel"),
+            IsPrimaryButtonEnabled = preview.ValidCount > 0,
+            DefaultButton = ContentDialogButton.Primary
+        };
+        var result = await dialog.ShowAsync();
+        return result switch
+        {
+            ContentDialogResult.Primary => choices
+                .Where(choice => choice.IsChecked == true && choice.Tag is Guid)
+                .Select(choice => (Guid)choice.Tag)
+                .ToHashSet(),
+            ContentDialogResult.Secondary => new HashSet<Guid>(),
+            _ => null
+        };
+    }
+
+    private static MediaOrganizationImportPreviewRequest ApplyImportSuggestionChoices(
+        OrganizationImportDraft draft,
+        IReadOnlySet<Guid> acceptedSuggestions)
+    {
+        if (draft.SuggestionItemIds.SetEquals(acceptedSuggestions))
+        {
+            return draft.Request;
+        }
+
+        var assignments = draft.Request.Organization.Assignments
+            .Select(assignment =>
+            {
+                if (!draft.SuggestionItemIds.Contains(assignment.ItemId) ||
+                    acceptedSuggestions.Contains(assignment.ItemId))
+                {
+                    return assignment;
+                }
+
+                var category = draft.Request.Items
+                    .Single(item => item.ItemId == assignment.ItemId)
+                    .Item.Media.Category;
+                return new MediaOrganizationAssignment
+                {
+                    ItemId = assignment.ItemId,
+                    ExpectedRevision = assignment.ExpectedRevision,
+                    TargetCategory = category,
+                    Resolution = GetCollectionKind(category) == MediaCollectionKind.Unknown
+                        ? MediaOrganizationResolutionKind.KeepCurrent
+                        : MediaOrganizationResolutionKind.KeepIndependent
+                };
+            })
+            .ToArray();
+        var referencedDraftKeys = assignments
+            .SelectMany(assignment => new[]
+            {
+                assignment.CollectionTarget?.DraftKey,
+                assignment.SeasonTarget?.DraftKey
+            })
+            .Where(key => !string.IsNullOrWhiteSpace(key))
+            .ToHashSet(StringComparer.Ordinal);
+        var retainedDrafts = draft.Request.Organization.DraftTargets
+            .Where(target => referencedDraftKeys.Contains(target.DraftKey))
+            .ToArray();
+        return new MediaOrganizationImportPreviewRequest
+        {
+            Items = draft.Request.Items,
+            Organization = new MediaOrganizationPreviewRequest
+            {
+                Assignments = assignments,
+                DraftTargets = retainedDrafts,
+                Description = draft.Request.Organization.Description
+            }
+        };
+    }
+
+    private static MediaOrganizationTargetRef? CreateOrganizationTargetRef(
+        Guid? existingId,
+        string? draftKey) => existingId is null && string.IsNullOrWhiteSpace(draftKey)
+            ? null
+            : new MediaOrganizationTargetRef
+            {
+                ExistingId = existingId,
+                DraftKey = draftKey
+            };
+
+    private static IReadOnlyList<MetadataExternalId> CreateOrganizationExternalIds(
+        string? providerKey,
+        string? externalId) => string.IsNullOrWhiteSpace(providerKey) ||
+            string.IsNullOrWhiteSpace(externalId)
+            ? []
+            : [new MetadataExternalId(providerKey.Trim(), externalId.Trim(), true)];
+
+    internal sealed record OrganizationImportCommitOutcome(
+        MediaOrganizationCommitResult Result,
+        IReadOnlyList<MediaItemViewModel> AddedItems);
+
+    internal sealed record OrganizationImportDraft(
+        MediaOrganizationImportPreviewRequest Request,
+        IReadOnlyDictionary<Guid, string> ItemNames,
+        IReadOnlyDictionary<Guid, string> Reasons,
+        IReadOnlySet<Guid> SuggestionItemIds,
+        IReadOnlyDictionary<Guid, IReadOnlyList<MediaOrganizationSuggestion>> Suggestions,
+        IReadOnlyList<MediaOrganizationTarget> Targets);
 
     private void QueueImportProgress(
         CancellationTokenSource importCts,
@@ -1752,7 +3368,50 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        _ = LoadMediaItemsAsync();
+        _ = RefreshCurrentLibraryViewAsync();
+    }
+
+    private async Task RefreshCurrentLibraryViewAsync()
+    {
+        if ((ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album))
+        {
+            await Task.WhenAll(
+                PosterLibraryView.RefreshAsync(),
+                LoadFacetOptionsAsync());
+            return;
+        }
+
+        var requestedRevision = _contentChangeNotifier.Revision;
+        if (_isCategoryOverview)
+        {
+            await LoadCategorySummariesAsync();
+        }
+        else
+        {
+            await Task.WhenAll(
+                LoadMediaItemsAsync(),
+                LoadCategorySummariesAsync(),
+                LoadFacetOptionsAsync());
+        }
+
+        var refreshSucceeded = string.IsNullOrWhiteSpace(_categorySummaryError) &&
+            (_isCategoryOverview || string.IsNullOrWhiteSpace(_loadErrorMessage));
+        if (refreshSucceeded)
+        {
+            _observedLibraryContentRevision = Math.Max(
+                _observedLibraryContentRevision,
+                requestedRevision);
+        }
+    }
+
+    private async Task RefreshAfterLibraryMutationAsync()
+    {
+        await RefreshCurrentLibraryViewAsync();
+    }
+
+    private void MarkCachedLibraryViewsStale()
+    {
+        _contentChangeNotifier.Publish();
     }
 
     private void ClearSearchButton_Click(object sender, RoutedEventArgs e)
@@ -1760,6 +3419,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         SearchBox.Text = string.Empty;
         _searchRefreshCts?.Cancel();
         _ = LoadMediaItemsAsync();
+        _ = LoadFacetOptionsAsync();
         SearchBox.Focus(FocusState.Programmatic);
     }
 
@@ -1767,6 +3427,13 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
     {
         if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
         {
+            if ((ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album))
+            {
+                PosterLibraryView.SetSearchText(sender.Text);
+                _ = LoadFacetOptionsAsync();
+                return;
+            }
+
             ScheduleSearchRefresh();
         }
     }
@@ -1788,7 +3455,9 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             await Task.Delay(SearchRefreshDelay, searchCts.Token);
             if (ReferenceEquals(_searchRefreshCts, searchCts))
             {
-                await LoadMediaItemsAsync();
+                await Task.WhenAll(
+                    LoadMediaItemsAsync(),
+                    LoadFacetOptionsAsync());
             }
         }
         catch (OperationCanceledException)
@@ -1822,7 +3491,14 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
 
         UpdateSortState();
-        _ = LoadMediaItemsAsync();
+        if ((ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album))
+        {
+            PosterLibraryView.SetSort(_sortField, _isSortDescending);
+        }
+        else
+        {
+            _ = LoadMediaItemsAsync();
+        }
     }
 
     private void ClearSelectionButton_Click(object sender, RoutedEventArgs e)
@@ -1929,14 +3605,21 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private void UpdateSelectionBar()
     {
-        if (SelectedCountText is null || SelectionActionBar is null)
+        if (SelectionActionBar is null ||
+            DeleteSelectedButton is null)
         {
             return;
         }
 
-        SelectedCountText.Text = _selectedItems.Count.ToString();
-        SelectionActionBar.IsEnabled = !_isRunningSelectionAction && !_isDeletingItems;
-        UpdateFooterSummary();
+        var canRunSelectionAction = !_isRunningSelectionAction && !_isDeletingItems;
+        SelectionActionBar.IsEnabled = canRunSelectionAction;
+        DeleteSelectedButton.IsEnabled = _selectedItems.Count > 0 && canRunSelectionAction;
+        var removalHelpText = GetResourceString(
+            "LibraryPage_CommandBar_DeleteButton_ToolTip",
+            "Remove the selected items from the media library");
+        ToolTipService.SetToolTip(DeleteSelectedButton, removalHelpText);
+        AutomationProperties.SetHelpText(DeleteSelectedButton, removalHelpText);
+        UpdateOrganizationSelectionCommand();
         var shouldShowSelectionActions = _selectedItems.Count > 0;
         if (_isSelectionActionBarVisible == shouldShowSelectionActions)
         {
@@ -1961,6 +3644,28 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 MotionPreset.Fast,
                 MotionDirection.Up,
                 distance: 4);
+    }
+
+    private void UpdateOrganizationSelectionCommand()
+    {
+        if (OrganizeSelectedMediaButton is null)
+        {
+            return;
+        }
+
+        var hasSelection = _selectedItems.Count > 0;
+        OrganizeSelectedMediaButton.Visibility = hasSelection
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        OrganizeSelectedMediaButton.IsEnabled = hasSelection &&
+            !_isRunningSelectionAction &&
+            !_isDeletingItems;
+
+        var helpText = GetResourceString(
+            "LibraryPage_OrganizeSelectedMediaTooltip",
+            "Review category, album, series, season, and numbering in the organization workbench.");
+        ToolTipService.SetToolTip(OrganizeSelectedMediaButton, helpText);
+        AutomationProperties.SetHelpText(OrganizeSelectedMediaButton, helpText);
     }
 
     private void MediaLibraryKeyboardAccelerator_Invoked(
@@ -1996,6 +3701,22 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private bool TryExecuteMediaLibraryShortcut(MediaLibraryShortcutCommand command)
     {
+        if ((ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album))
+        {
+            return TryExecutePosterLibraryShortcut(command);
+        }
+
+        if (_isCategoryOverview && command is
+            (MediaLibraryShortcutCommand.SelectAll or
+             MediaLibraryShortcutCommand.FocusSearch or
+             MediaLibraryShortcutCommand.PlaySelected or
+             MediaLibraryShortcutCommand.ShowProperties or
+             MediaLibraryShortcutCommand.DeleteSelected or
+             MediaLibraryShortcutCommand.ClearSelection))
+        {
+            return false;
+        }
+
         switch (command)
         {
             case MediaLibraryShortcutCommand.SelectAll:
@@ -2042,7 +3763,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     return false;
                 }
 
-                _ = LoadMediaItemsAsync();
+                _ = RefreshCurrentLibraryViewAsync();
                 return true;
 
             case MediaLibraryShortcutCommand.PlaySelected:
@@ -2064,7 +3785,9 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 return true;
 
             case MediaLibraryShortcutCommand.DeleteSelected:
-                if (IsTextInputFocused() || _isSelectingAll || _selectedItems.Count == 0)
+                if (IsTextInputFocused() ||
+                    _isSelectingAll ||
+                    _selectedItems.Count == 0)
                 {
                     return false;
                 }
@@ -2296,15 +4019,34 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         var layoutWidth = Math.Max(1, width - GridItemLayoutWidthReduction);
 
         // ItemsWrapGrid item slots include each GridViewItem's right margin.
-        var itemSlotMinWidth = GridItemMinWidth + GridItemHorizontalSpacing;
-        var columnCount = Math.Max(1, (int)Math.Floor(layoutWidth / itemSlotMinWidth));
-        var itemWidth = layoutWidth / columnCount;
+        var usePortraitLayout = ActiveViewKind == MediaLibraryViewKind.Bookshelf;
+        var minimumWidth = usePortraitLayout ? PosterGridItemMinimumWidth : GridItemMinimumWidth;
+        var preferredWidth = usePortraitLayout ? PosterGridItemPreferredWidth : GridItemPreferredWidth;
+        var maximumWidth = usePortraitLayout ? PosterGridItemMaximumWidth : GridItemMaximumWidth;
+        var metrics = AdaptiveGridLayout.Calculate(
+            layoutWidth,
+            preferredItemWidth: preferredWidth,
+            minimumItemWidth: minimumWidth,
+            maximumItemWidth: maximumWidth,
+            minimumSpacing: GridItemHorizontalSpacing);
 
-        itemsPanel.ItemWidth = itemWidth;
+        itemsPanel.ItemWidth = metrics.SlotWidth;
         var textScale = Math.Max(1, _uiSettings.TextScaleFactor);
-        itemsPanel.ItemHeight = GridItemFixedHeight +
+        var artworkHeight = ActiveViewKind switch
+        {
+            MediaLibraryViewKind.Album => metrics.ItemWidth,
+            MediaLibraryViewKind.Bookshelf => metrics.ItemWidth * 1.5,
+            MediaLibraryViewKind.Tile => metrics.ItemWidth * 9 / 16,
+            _ => 144
+        };
+        itemsPanel.ItemHeight = artworkHeight +
+            GridItemChromeHeight +
             (GridItemScaledTextHeight * textScale) +
             GridItemVerticalSpacing;
+        foreach (var item in MediaItems)
+        {
+            item.SetGridCardWidth(metrics.ItemWidth);
+        }
     }
 
     private double GetMediaGridViewportWidth(ItemsWrapGrid itemsPanel)
@@ -2405,6 +4147,12 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
     }
 
+    private async void ManagePeopleMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
+            await Koukei.UI.Dialogs.MediaCreditAssociationDialog.EditAsync(this, item.Id);
+    }
+
     private async void PlayMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
@@ -2420,6 +4168,74 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             await AddItemsToPlaylistAsync([item]);
         }
     }
+
+    private bool TryExecutePosterLibraryShortcut(MediaLibraryShortcutCommand command)
+    {
+        switch (command)
+        {
+            case MediaLibraryShortcutCommand.FocusSearch:
+                if (!SearchBox.IsEnabled)
+                {
+                    return false;
+                }
+
+                SearchBox.Focus(FocusState.Keyboard);
+                DispatcherQueue.TryEnqueue(() =>
+                    FindVisualDescendant<TextBox>(SearchBox)?.SelectAll());
+                return true;
+
+            case MediaLibraryShortcutCommand.AddFiles:
+                _ = AddFilesButtonClickAsync();
+                return true;
+
+            case MediaLibraryShortcutCommand.AddFolder:
+                _ = AddFolderButtonClickAsync();
+                return true;
+
+            case MediaLibraryShortcutCommand.Refresh:
+                if (!RefreshButton.IsEnabled)
+                {
+                    return false;
+                }
+
+                _ = PosterLibraryView.RefreshAsync();
+                return true;
+
+            case MediaLibraryShortcutCommand.ClearSelection:
+                if (string.IsNullOrEmpty(SearchBox.Text))
+                {
+                    return false;
+                }
+
+                SearchBox.Text = string.Empty;
+                PosterLibraryView.SetSearchText(null);
+                _ = LoadFacetOptionsAsync();
+                SearchBox.Focus(FocusState.Keyboard);
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private async void CardPlayButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: MediaItemViewModel item })
+        {
+            await PlayAsync(item);
+        }
+    }
+
+    private void DetailsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: MediaItemViewModel item })
+        {
+            ItemDetailsRequested?.Invoke(this, new MediaItemDetailsRequestedEventArgs(item.Id, item.Category));
+        }
+    }
+
+    private void DetailsMenuFlyoutItem_Click(object sender, RoutedEventArgs e) =>
+        DetailsButton_Click(sender, e);
 
     private async void AddToSavedPlaylistMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
     {
@@ -2456,13 +4272,14 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             var playlist = await PlaylistPickerHelper.ChooseOrCreateAsync(
                 Content.XamlRoot,
                 playlistBus,
+                scope.ServiceProvider.GetRequiredService<IMediaLifecycleBus>(),
                 GetResourceString);
             if (playlist is null)
             {
                 return;
             }
 
-            var result = await playlistBus.AddItemsAsync(playlist.Id, itemIds);
+            var result = await playlistBus.AddItemsAsync(playlist.Id, itemIds, playlist.Revision);
             FooterStatusBar.ShowTransient(string.Format(
                 GetResourceString(
                     "LibraryPage_Status_AddedToSavedPlaylist",
@@ -2596,7 +4413,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     displayedItem.Album,
                     displayedItem.ThumbnailPath,
                     displayedItem.PlaybackPosition,
-                    displayedItem.LinkedFilePath))
+                    displayedItem.PreferredAttachmentPath))
                 .ToArray();
             var context = await queueBuilder.BuildDisplayedQueueAsync(
                 displayedItems,
@@ -2661,6 +4478,539 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private void RefreshSelectedMetadataButton_Click(object sender, RoutedEventArgs e) =>
         _ = RefreshMetadataManuallyAsync(_selectedItems.ToList());
+
+    private void IdentifyMetadataMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
+        {
+            _ = ShowMetadataIdentifyAsync(item);
+        }
+    }
+
+    private void UpdateOnlineMetadataMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
+        {
+            _ = StartOnlineMetadataRefreshAsync([item]);
+        }
+    }
+
+    private void UpdateSelectedOnlineMetadataButton_Click(object sender, RoutedEventArgs e) =>
+        _ = StartOnlineMetadataRefreshAsync(GetOrderedSelectedItems());
+
+    private void EditMetadataMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
+        {
+            _ = ShowMetadataEditorAsync(item);
+        }
+    }
+
+    private void ManageMetadataImagesMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
+        {
+            _ = ShowMetadataImageManagerAsync(item);
+        }
+    }
+
+    private async Task ShowMetadataIdentifyAsync(MediaItemViewModel item)
+    {
+        if (App.Services is null || XamlRoot is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var scope = App.Services.CreateScope();
+            var metadata = scope.ServiceProvider.GetRequiredService<IMetadataScraperBus>();
+            var dialog = new MetadataIdentifyDialog(metadata, item.Id, item.Title)
+            {
+                XamlRoot = XamlRoot
+            };
+            await dialog.ShowAsync();
+            if (dialog.Result is not null)
+            {
+                await RefreshOrganizationSuggestionsAfterMetadataAsync(item.Id);
+                await RefreshAfterLibraryMutationAsync();
+                if (dialog.Result.Warnings.Count > 0)
+                {
+                    await ShowInfoDialog(
+                        GetResourceString(
+                            "LibraryPage_MetadataSavedWithWarningsTitle",
+                            "Metadata saved with warnings"),
+                        string.Join(Environment.NewLine, dialog.Result.Warnings));
+                }
+                else
+                {
+                    FooterStatusBar.ShowTransient(GetResourceString(
+                        "LibraryPage_Status_OnlineMetadataApplied",
+                        "Online metadata was applied"));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorDialog(
+                GetResourceString("LibraryPage_OnlineMetadataFailedTitle", "Online metadata failed"),
+                ex.Message);
+        }
+    }
+
+    private Task ShowMetadataEditorAsync(MediaItemViewModel item)
+    {
+        MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute(itemIds: [item.Id]));
+        return Task.CompletedTask;
+    }
+
+    private async Task ShowMetadataImageManagerAsync(MediaItemViewModel item)
+    {
+        if (App.Services is null || XamlRoot is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var scope = App.Services.CreateScope();
+            var metadata = scope.ServiceProvider.GetRequiredService<IMetadataScraperBus>();
+            var dialog = new MetadataImageManagerDialog(metadata, item.Id)
+            {
+                XamlRoot = XamlRoot
+            };
+            await dialog.ShowAsync();
+            if (dialog.Result is not null)
+            {
+                await RefreshAfterLibraryMutationAsync();
+                if (dialog.Result.Warnings.Count > 0)
+                {
+                    await ShowInfoDialog(
+                        GetResourceString(
+                            "LibraryPage_MetadataSavedWithWarningsTitle",
+                            "Metadata saved with warnings"),
+                        string.Join(Environment.NewLine, dialog.Result.Warnings));
+                }
+                else
+                {
+                    FooterStatusBar.ShowTransient(GetResourceString(
+                        "LibraryPage_Status_MetadataImagesApplied",
+                        "Metadata images were updated"));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorDialog(
+                GetResourceString("LibraryPage_MetadataImagesFailedTitle", "Could not update images"),
+                ex.Message);
+        }
+    }
+
+    private async Task RefreshOrganizationSuggestionsAfterMetadataAsync(Guid itemId)
+    {
+        if (App.Services is null || itemId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            using var scope = App.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<IMediaOrganizationBus>()
+                .RefreshSuggestionsAsync(new MediaOrganizationRefreshRequest
+                {
+                    ItemIds = [itemId],
+                    Trigger = MediaOrganizationSuggestionTrigger.EvidenceChanged,
+                    IncludeOnlineCandidates = false
+                });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Failed to refresh organization evidence: {ex.Message}");
+        }
+    }
+
+    private async Task StartOnlineMetadataRefreshAsync(IReadOnlyList<MediaItemViewModel> items)
+    {
+        if (items.Count == 0 || App.Services is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var controller = App.Services.GetRequiredService<IMetadataRefreshController>();
+            var jobId = await controller.StartAsync(new MetadataRefreshRequest
+            {
+                ItemIds = items.Select(item => item.Id).Distinct().ToArray(),
+                Mode = MetadataApplyMode.UpdateIdentified,
+                ImagePolicy = MetadataImagePolicy.FillMissing,
+                AutomaticallyApplyExactMatches = true
+            });
+            ClearSelection();
+            FooterStatusBar.ShowTransient(string.Format(
+                CultureInfo.CurrentCulture,
+                GetResourceString(
+                    "LibraryPage_Status_MetadataJobStarted",
+                    "Started online metadata job for {0} item(s)"),
+                items.Count));
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorDialog(
+                GetResourceString("LibraryPage_OnlineMetadataFailedTitle", "Online metadata failed"),
+                ex.Message);
+        }
+    }
+
+    private void OrganizeMediaMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
+        {
+            OpenOrganizationWorkbench([item]);
+        }
+    }
+
+    private void OrganizeSelectedMediaButton_Click(object sender, RoutedEventArgs e) =>
+        OpenOrganizationWorkbench(GetOrderedSelectedItems());
+
+    private void OpenOrganizationWorkbench(IReadOnlyCollection<MediaItemViewModel> items)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        var route = new MediaOrganizationNavigationRoute(
+            family: _libraryKind,
+            category: _activeCategory,
+            itemIds: items.Select(static item => item.Id).ToArray(),
+            preferredCollectionId: _preferredCollectionId,
+            preferredSeasonId: _preferredSeasonId);
+        ClearSelection();
+        MediaOrganizationWindow.Show(route);
+    }
+
+    private void ChangeCategoryMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
+        {
+            _ = ChangeMediaCategoriesAsync([item]);
+        }
+    }
+
+    private void ManageCollectionMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: MediaItemViewModel item })
+        {
+            _ = ManageMediaCollectionsAsync([item]);
+        }
+    }
+
+    private void ManageSelectedCollectionButton_Click(object sender, RoutedEventArgs e) =>
+        _ = ManageMediaCollectionsAsync(GetOrderedSelectedItems());
+
+    private async Task ManageMediaCollectionsAsync(
+        IReadOnlyList<MediaItemViewModel> items)
+    {
+        if (_isRunningSelectionAction || items.Count == 0 || App.Services is null)
+        {
+            return;
+        }
+
+        if (!TryGetCompatibleCollectionCategory(items, out var category))
+        {
+            await ShowInfoDialog(
+                GetResourceString(
+                    "LibraryPage_ManageCollectionUnavailableTitle",
+                    "Grouping action unavailable"),
+                GetResourceString(
+                    "LibraryPage_ManageCollectionMixedSelection",
+                    "Select media of one type at a time."));
+            return;
+        }
+
+        var currentCollectionIds = items
+            .Select(item => item.CollectionId)
+            .Distinct()
+            .Take(2)
+            .ToArray();
+        var currentSeasonIds = items
+            .Select(item => item.SeasonId)
+            .Distinct()
+            .Take(2)
+            .ToArray();
+        var preferredCollectionId = _preferredCollectionId ??
+            (currentCollectionIds.Length == 1 ? currentCollectionIds[0] : null);
+        var preferredSeasonId = _preferredSeasonId ??
+            (currentSeasonIds.Length == 1 ? currentSeasonIds[0] : null);
+        var hasMixedMembership = currentCollectionIds.Length > 1 ||
+            currentSeasonIds.Length > 1;
+        var canRemove = items.Any(item => item.CollectionId is not null);
+
+        _isRunningSelectionAction = true;
+        UpdateSelectionBar();
+        try
+        {
+            using var scope = App.Services.CreateScope();
+            var collectionBus = scope.ServiceProvider
+                .GetRequiredService<IMediaCollectionBus>();
+            var sourceRevisions = await collectionBus.ReadAssignmentRevisionsAsync(items.Select(x => x.Id).Distinct().ToArray());
+            var dialog = new MediaCollectionPickerDialog(
+                collectionBus,
+                category,
+                items.Count,
+                preferredCollectionId,
+                preferredSeasonId,
+                canRemove,
+                hasMixedMembership)
+            {
+                XamlRoot = XamlRoot
+            };
+            var selection = await dialog.ShowPickerAsync();
+            if (selection is null)
+            {
+                return;
+            }
+
+            var assignmentResult = await ApplyCollectionSelectionAsync(
+                scope.ServiceProvider.GetRequiredService<IMediaLifecycleBus>(),
+                items.Select(item => item.Id).Distinct().ToArray(),
+                selection,
+                sourceRevisions);
+
+            ClearSelection();
+            MarkCachedLibraryViewsStale();
+            await RefreshAfterLibraryMutationAsync();
+
+            FooterStatusBar.ShowTransient(string.Format(
+                selection.RemoveFromCollection
+                    ? GetResourceString(
+                        "LibraryPage_Status_RemovedFromCollection",
+                        "Cleared the structural grouping for {0} media item(s)")
+                    : GetResourceString(
+                        "LibraryPage_Status_AddedToCollection",
+                        "Updated the structural grouping for {0} media item(s)"),
+                assignmentResult.AffectedCount));
+
+            if ((selection.CreatesCollection || selection.CreatesSeason) &&
+                assignmentResult.CollectionId is { } createdStructureId)
+            {
+                StructureCreated?.Invoke(
+                    this,
+                    new MediaStructureCreatedEventArgs(
+                        createdStructureId,
+                        GetCollectionKind(category)));
+            }
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorDialog(
+                GetResourceString(
+                    "LibraryPage_ManageCollectionFailed",
+                    "Could not update the media grouping"),
+                ex.Message);
+        }
+        finally
+        {
+            _isRunningSelectionAction = false;
+            UpdateSelectionBar();
+        }
+    }
+
+    private static async Task<MediaCollectionAssignmentResult> ApplyCollectionSelectionAsync(
+        IMediaLifecycleBus lifecycle,
+        IReadOnlyCollection<Guid> itemIds,
+        MediaCollectionPickerSelection selection,
+        IReadOnlyDictionary<Guid, long> sourceRevisions)
+    {
+        if (!MediaCollectionPickerDialog.IsSupportedCategory(selection.Category))
+        {
+            throw new InvalidOperationException(
+                $"Media category '{selection.Category}' does not support collections.");
+        }
+
+        var expected = sourceRevisions.ToDictionary(x => x.Key, x => x.Value);
+        foreach (var pair in selection.ExpectedRevisions) expected.TryAdd(pair.Key, pair.Value);
+        return await lifecycle.AssignCollectionAsync(
+            new MediaCollectionAssignment
+            {
+                ExpectedRevisions = expected,
+                CollectionKind = GetCollectionKind(selection.Category),
+                MemberKind = GetCollectionMemberKind(selection.Category),
+                ItemIds = itemIds,
+                RemoveFromCollection = selection.RemoveFromCollection,
+                ExistingCollectionId = selection.ExistingCollectionId,
+                NewCollectionName = selection.NewCollectionName,
+                ExistingSeasonId = selection.ExistingSeasonId,
+                NewSeasonName = selection.NewSeasonName,
+                NewSeasonIndexNumber = selection.NewSeasonNumber
+            });
+    }
+
+    private static MediaCollectionKind GetCollectionKind(
+        MediaLibraryCategory category) => category switch
+        {
+            MediaLibraryCategory.Music => MediaCollectionKind.MusicAlbum,
+            MediaLibraryCategory.AudioBook => MediaCollectionKind.AudioBookSeries,
+            MediaLibraryCategory.RadioEpisode => MediaCollectionKind.Radio,
+            MediaLibraryCategory.Movie => MediaCollectionKind.MovieSeries,
+            MediaLibraryCategory.TvEpisode => MediaCollectionKind.TvSeries,
+            _ => MediaCollectionKind.Unknown
+        };
+
+    private static MediaCollectionMemberKind GetCollectionMemberKind(
+        MediaLibraryCategory category) => category switch
+        {
+            MediaLibraryCategory.Music => MediaCollectionMemberKind.Music,
+            MediaLibraryCategory.AudioBook => MediaCollectionMemberKind.AudioBook,
+            MediaLibraryCategory.RadioEpisode => MediaCollectionMemberKind.RadioEpisode,
+            MediaLibraryCategory.Movie => MediaCollectionMemberKind.Movie,
+            MediaLibraryCategory.TvEpisode => MediaCollectionMemberKind.TvEpisode,
+            _ => MediaCollectionMemberKind.Unknown
+        };
+
+    private static bool TryGetCompatibleCollectionCategory(
+        IReadOnlyList<MediaItemViewModel> items,
+        out MediaLibraryCategory category)
+    {
+        var categories = items
+            .Select(item => item.Category)
+            .Distinct()
+            .Take(2)
+            .ToArray();
+        if (categories.Length == 1 &&
+            MediaCollectionPickerDialog.IsSupportedCategory(categories[0]))
+        {
+            category = categories[0];
+            return true;
+        }
+
+        category = MediaLibraryCategory.Unknown;
+        return false;
+    }
+
+    private void ChangeSelectedCategoryButton_Click(object sender, RoutedEventArgs e) =>
+        _ = ChangeMediaCategoriesAsync(_selectedItems.ToList());
+
+    private async Task ChangeMediaCategoriesAsync(IReadOnlyList<MediaItemViewModel> items)
+    {
+        if (_isRunningSelectionAction || items.Count == 0 || App.Services is null)
+        {
+            return;
+        }
+
+        var options = MediaLibraryCategoryOption.CreateForFamily(_libraryKind);
+        if (options.Count == 0)
+        {
+            return;
+        }
+
+        using var classificationScope = App.Services.CreateScope();
+        var classificationBus = classificationScope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+        var expectedRevisions = await classificationBus.ReadReclassificationRevisionsAsync(items.Select(item => item.Id).Distinct().ToArray());
+
+        var categoryBox = new ComboBox
+        {
+            MinWidth = 280,
+            ItemsSource = options,
+            DisplayMemberPath = nameof(MediaLibraryCategoryOption.DisplayName),
+            PlaceholderText = GetResourceString(
+                "LibraryPage_ChangeCategoryPlaceholder",
+                "Choose a category")
+        };
+        AutomationProperties.SetAutomationId(categoryBox, "ChangeMediaCategoryPicker");
+
+        var currentCategories = items
+            .Select(item => item.Category)
+            .Distinct()
+            .ToArray();
+        if (currentCategories.Length == 1)
+        {
+            categoryBox.SelectedItem = options.FirstOrDefault(
+                option => option.Category == currentCategories[0]);
+        }
+
+        var content = new StackPanel { Spacing = 12 };
+        content.Children.Add(new TextBlock
+        {
+            Text = string.Format(
+                GetResourceString(
+                    "LibraryPage_ChangeCategoryDescription",
+                    "Choose a new category for {0} media item(s)."),
+                items.Count),
+            TextWrapping = TextWrapping.Wrap
+        });
+        content.Children.Add(categoryBox);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = GetResourceString(
+                "LibraryPage_ChangeCategoryTitle",
+                "Change category"),
+            Content = content,
+            PrimaryButtonText = GetResourceString(
+                "LibraryPage_ChangeCategoryConfirm",
+                "Apply"),
+            CloseButtonText = GetResourceString(
+                "LibraryPage_DeleteDialog_CancelButton",
+                "Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = categoryBox.SelectedItem is not null
+        };
+        categoryBox.SelectionChanged += (_, _) =>
+            dialog.IsPrimaryButtonEnabled = categoryBox.SelectedItem is not null;
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary ||
+            categoryBox.SelectedItem is not MediaLibraryCategoryOption selected)
+        {
+            return;
+        }
+
+        _isRunningSelectionAction = true;
+        UpdateSelectionBar();
+        try
+        {
+            using var scope = App.Services.CreateScope();
+            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+            await library.ReclassifyAsync(items
+                .Select(item => new MediaCategoryAssignment
+                {
+                    ItemId = item.Id,
+                    Category = selected.Category
+                })
+                .ToArray(), expectedRevisions);
+
+            foreach (var item in items)
+            {
+                item.Category = selected.Category;
+            }
+
+            ClearSelection();
+            MarkCachedLibraryViewsStale();
+            await RefreshAfterLibraryMutationAsync();
+            FooterStatusBar.ShowTransient(string.Format(
+                GetResourceString(
+                    "LibraryPage_Status_CategoryChanged",
+                    "Changed the category of {0} media item(s)"),
+                items.Count));
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorDialog(
+                GetResourceString(
+                    "LibraryPage_ChangeCategoryFailed",
+                    "Could not change the media category"),
+                ex.Message);
+        }
+        finally
+        {
+            _isRunningSelectionAction = false;
+            UpdateSelectionBar();
+        }
+    }
 
     private async Task RefreshMetadataManuallyAsync(
         IReadOnlyList<MediaItemViewModel> items)
@@ -2735,6 +5085,10 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             using var scope = App.Services.CreateScope();
             var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
             await library.SetFavoriteAsync(item.Id, item.IsLike);
+            if (_activeFilterTab == MediaLibraryFilterTab.Favorites && !item.IsLike)
+            {
+                await LoadMediaItemsAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -2794,75 +5148,32 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
     }
 
+    private static bool CanRemoveSelection(IReadOnlyCollection<MediaItemViewModel> items)
+    {
+        return items.Count > 0;
+    }
+
     private async Task DeleteItemsAsync(List<MediaItemViewModel> items)
     {
-        if (_isDeletingItems || items.Count == 0)
-        {
-            return;
-        }
-
+        if (_isDeletingItems || items.Count == 0) return;
         _isDeletingItems = true;
         UpdateSelectionBar();
         try
         {
-            var dialog = new ContentDialog
-            {
-                Title = GetResourceString("LibraryPage_DeleteDialog_Title", "Confirm delete"),
-                Content = items.Count == 1
-                    ? string.Format(GetResourceString("LibraryPage_DeleteDialog_SingleMessage", "Remove {0} from the library?"), items[0].Title)
-                    : string.Format(GetResourceString("LibraryPage_DeleteDialog_MultipleMessage", "Remove {0} items from the library?"), items.Count),
-                PrimaryButtonText = GetResourceString("LibraryPage_DeleteDialog_DeleteButton", "Delete"),
-                CloseButtonText = GetResourceString("LibraryPage_DeleteDialog_CancelButton", "Cancel"),
-                DefaultButton = ContentDialogButton.Close,
-                XamlRoot = Content.XamlRoot
-            };
-
-            var result = await dialog.ShowAsync();
-            if (result != ContentDialogResult.Primary)
-            {
-                return;
-            }
-
-            var successCount = 0;
-            using var scope = App.Services.CreateScope();
-            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-
+            var result = await MediaDeletionCoordinator.ConfirmAndDeleteAsync(Content.XamlRoot,
+                new MediaDeletionRequest { Operation = MediaDeletionOperation.LibraryRecords, Ids = items.Select(item => item.Id).Distinct().ToArray() });
+            if (result is null) return;
             foreach (var item in items)
             {
-                if (!await library.DeleteAsync(item.Id))
-                {
-                    continue;
-                }
-
                 item.PropertyChanged -= MediaItem_PropertyChanged;
                 _allItems.Remove(item);
                 _selectedItems.Remove(item);
-                App.Services
-                    .GetRequiredService<PlaybackCoordinator>()
-                    .DetachQueueItemFromLibrary(item.Id);
-                successCount++;
             }
-
-            if (successCount > 0)
-            {
-                await LoadMediaItemsAsync();
-            }
-
-            FooterStatusBar.ShowTransient(string.Format(
-                GetResourceString(
-                    "LibraryPage_Status_Deleted",
-                    "Removed {0} items"),
-                successCount));
+            await RefreshAfterLibraryMutationAsync();
+            FooterStatusBar.ShowTransient(string.Format(GetResourceString("LibraryPage_Status_Deleted", "Removed {0} items"), result.AffectedCount));
         }
-        catch (Exception ex)
-        {
-            await ShowErrorDialog(GetResourceString("LibraryPage_FailedToDeleteDialog_Title", "Failed to delete"), ex.Message);
-        }
-        finally
-        {
-            _isDeletingItems = false;
-            UpdateSelectionBar();
-        }
+        catch (Exception ex) { await ShowErrorDialog(GetResourceString("LibraryPage_FailedToDeleteDialog_Title", "Failed to delete"), ex.Message); }
+        finally { _isDeletingItems = false; UpdateSelectionBar(); }
     }
 
     private void PropertiesButton_Click(object sender, RoutedEventArgs e)
@@ -2883,18 +5194,46 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private async Task ShowPropertiesDialog(MediaItemViewModel item)
     {
-        var hasPersistedTechnicalMetadata =
-            item.Streams.Count > 0 ||
-            !string.IsNullOrWhiteSpace(item.ContainerFormat);
+        MediaFileSummary? technical = null;
+        if (item.MediaFileId is { } fileId)
+        {
+            try
+            {
+                using var scope = App.Services.CreateScope();
+                technical = await scope.ServiceProvider.GetRequiredService<IMediaFileBus>().GetTechnicalDetailsAsync(fileId);
+            }
+            catch (Exception ex)
+            {
+                await ShowErrorDialog(GetResourceString("LibraryPage_FailedToLoadDialog_Title", "Failed to load"), ex.Message);
+                return;
+            }
+        }
+        var propertyPath = technical?.Path ?? item.FilePath;
+        var linkedPath = item.PreferredAttachmentPath;
+        if (item.Kind == MediaLibraryItemKind.Audio)
+        {
+            try
+            {
+                linkedPath = (await App.Services.GetRequiredService<AudioLyricsPreferenceStore>().GetAsync(item.MediaFileId, propertyPath)).PreferredLyricsPath;
+            }
+            catch (Exception ex)
+            {
+                await ShowErrorDialog(GetResourceString("AudioPage_PreferencesReadError", "Could not read lyrics preferences"), ex.Message);
+                return;
+            }
+        }
+        var propertyStreams = technical?.Streams ?? item.Streams;
+        var propertyContainer = technical is null ? item.ContainerFormat : technical.Container;
+        var hasPersistedTechnicalMetadata = propertyStreams.Count > 0 || !string.IsNullOrWhiteSpace(propertyContainer);
         var mediaInfo = hasPersistedTechnicalMetadata
             ? null
-            : await TryGetFfmpegMediaInfoAsync(item.FilePath);
+            : await TryGetFfmpegMediaInfoAsync(propertyPath);
         var displayTitle = FirstNonEmptyOrNull(item.Title)
-            ?? Path.GetFileNameWithoutExtension(item.FilePath);
+            ?? Path.GetFileNameWithoutExtension(propertyPath);
         var formattedDuration = MediaInfoFormatter.FormatDuration(item.Duration);
-        var formattedFileSize = item.FormattedFileSize;
+        var formattedFileSize = technical?.FileSize is { } fileSize ? FormatFileSize(fileSize) : item.FormattedFileSize;
         var mediaSections = hasPersistedTechnicalMetadata
-            ? CreatePersistedPropertySections(item)
+            ? CreatePersistedPropertySections(propertyStreams, propertyContainer)
             : CreateFfmpegPropertySections(mediaInfo);
 
         var summarySecondaryLabel = item.Kind == MediaLibraryItemKind.Video
@@ -2922,7 +5261,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 item.DateAdded.ToLocalTime().ToString("g")),
             new(
                 GetPropertyLabel("LibraryPage_PropertiesDialog_Content_FileLocation", "File location: {0}"),
-                item.FilePath,
+                propertyPath,
                 Wrap: true),
             new(
                 GetPropertyLabel(
@@ -2932,11 +5271,11 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     item.Kind == MediaLibraryItemKind.Audio
                         ? "Linked lyrics: {0}"
                         : "Linked subtitles: {0}"),
-                string.IsNullOrWhiteSpace(item.LinkedFilePath)
+                string.IsNullOrWhiteSpace(linkedPath)
                     ? GetResourceString(
                         "LibraryPage_PropertiesDialog_LinkedFileAutomatic",
                         "Automatic matching")
-                    : $"{Path.GetFileName(item.LinkedFilePath)}{Environment.NewLine}{item.LinkedFilePath}",
+                    : $"{Path.GetFileName(linkedPath)}{Environment.NewLine}{linkedPath}",
                 Wrap: true)
         };
         var content = CreatePropertiesDialogContent(
@@ -2968,7 +5307,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 item.Kind == MediaLibraryItemKind.Audio
                     ? "Change lyrics..."
                     : "Change subtitles..."),
-            SecondaryButtonText = string.IsNullOrWhiteSpace(item.LinkedFilePath)
+            SecondaryButtonText = string.IsNullOrWhiteSpace(linkedPath)
                 ? string.Empty
                 : GetResourceString(
                     "LibraryPage_PropertiesDialog_ClearLinkedFileButton",
@@ -2989,7 +5328,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
         else if (result == ContentDialogResult.Secondary)
         {
-            await SetLinkedFilePathAsync(item, linkedFilePath: null);
+            await UpdateAttachmentAssociationAsync(item, preferredAttachmentPath: null);
         }
     }
 
@@ -3023,25 +5362,46 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         var file = await picker.PickSingleFileAsync();
         if (file is not null)
         {
-            await SetLinkedFilePathAsync(item, file.Path);
+            await UpdateAttachmentAssociationAsync(item, file.Path);
         }
     }
 
-    private async Task SetLinkedFilePathAsync(
+    private async Task UpdateAttachmentAssociationAsync(
         MediaItemViewModel item,
-        string? linkedFilePath)
+        string? preferredAttachmentPath)
     {
         try
         {
             using var scope = App.Services.CreateScope();
             var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-            await library.SetLinkedFilePathAsync(item.Id, linkedFilePath);
-            item.LinkedFilePath = linkedFilePath;
+            var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
+            var detail = await library.GetDetailAsync(item.Id);
+            if (item.Kind == MediaLibraryItemKind.Audio)
+            {
+                var playable = detail?.Files.FirstOrDefault(file => file.Role == Koukei.Application.Models.MediaFileRole.Playable &&
+                    string.Equals(Path.GetFullPath(file.Path), Path.GetFullPath(item.FilePath), StringComparison.OrdinalIgnoreCase));
+                if (preferredAttachmentPath is not null)
+                    await Koukei.Audio.AudioLyricsLoader.LoadSelectedAsync(preferredAttachmentPath);
+                await App.Services.GetRequiredService<AudioLyricsPreferenceStore>().SaveAsync(
+                    playable?.Id, item.FilePath, new AudioLyricsPreferences(preferredAttachmentPath, 0));
+                FooterStatusBar.ShowTransient(preferredAttachmentPath is null
+                    ? GetResourceString("LibraryPage_Status_LinkedFileAutomatic", "Using automatic linked-file matching")
+                    : string.Format(GetResourceString("LibraryPage_Status_LinkedFileChanged", "Linked file changed to {0}"), Path.GetFileName(preferredAttachmentPath)));
+                return;
+            }
+            var ownerFile = detail?.Files.FirstOrDefault(file => file.Role == Koukei.Application.Models.MediaFileRole.Playable &&
+                string.Equals(Path.GetFullPath(file.Path), Path.GetFullPath(item.FilePath), StringComparison.OrdinalIgnoreCase));
+            if (ownerFile is null)
+                throw new InvalidOperationException(GetResourceString("LibraryPage_FailedToChangeLinkedFileDialog_Title", "Failed to change linked file"));
+            var editState = await files.GetAttachmentEditStateAsync(ownerFile.Id);
+            await files.SetSidecarAsync(editState, Koukei.Application.Models.MediaFileRole.Subtitle,
+                string.IsNullOrWhiteSpace(preferredAttachmentPath) ? null : preferredAttachmentPath);
+            item.PreferredAttachmentPath = preferredAttachmentPath;
             App.Services
                 .GetRequiredService<PlaybackCoordinator>()
-                .UpdateQueueItemLinkedFile(item.Id, linkedFilePath);
+                .UpdateQueueItemAttachment(item.Id, preferredAttachmentPath);
 
-            FooterStatusBar.ShowTransient(string.IsNullOrWhiteSpace(linkedFilePath)
+            FooterStatusBar.ShowTransient(string.IsNullOrWhiteSpace(preferredAttachmentPath)
                 ? GetResourceString(
                     "LibraryPage_Status_LinkedFileAutomatic",
                     "Using automatic linked-file matching")
@@ -3049,7 +5409,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     GetResourceString(
                         "LibraryPage_Status_LinkedFileChanged",
                         "Linked file changed to {0}"),
-                    Path.GetFileName(linkedFilePath)));
+                    Path.GetFileName(preferredAttachmentPath)));
         }
         catch (Exception ex)
         {
@@ -3061,14 +5421,14 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
     }
 
-    private List<PropertySection> CreatePersistedPropertySections(MediaItemViewModel item)
+    private List<PropertySection> CreatePersistedPropertySections(IReadOnlyList<MediaStreamProbeResult> streams, string? container)
     {
         var sections = new List<PropertySection>();
-        var videoStreams = item.Streams
+        var videoStreams = streams
             .Where(stream => stream.Kind == MediaLibraryStreamKind.Video)
             .OrderBy(stream => stream.StreamIndex)
             .ToArray();
-        var audioStreams = item.Streams
+        var audioStreams = streams
             .Where(stream => stream.Kind == MediaLibraryStreamKind.Audio)
             .OrderBy(stream => stream.StreamIndex)
             .ToArray();
@@ -3079,7 +5439,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             [
                 new PropertyDetail(
                     GetPropertyLabel("MediaInfo_ContainerFormat", "Container: {0}"),
-                    NormalizePropertyValue(item.ContainerFormat))
+                    NormalizePropertyValue(container))
             ]));
 
         if (videoStreams.FirstOrDefault() is { } video)
@@ -3665,7 +6025,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private static Brush GetPropertiesBrush(string key)
     {
-        return Application.Current.Resources.TryGetValue(key, out var resource) && resource is Brush brush
+        return Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(key, out var resource) && resource is Brush brush
             ? brush
             : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
     }
@@ -3841,43 +6201,26 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
 
         var totalCount = Math.Max(_totalMediaItemCount, _allItems.Count);
-        if (totalCount == 0 && string.IsNullOrWhiteSpace(SearchBox?.Text))
-        {
-            FooterStatusBar.SetSummary(
-                GetResourceString("Common_PageStatus_Empty", "0 items"));
-            return;
-        }
-
-        FooterStatusBar.SetSummary(
-            _selectedItems.Count > 0
-                ? string.Format(
-                    GetResourceString(
-                        "Common_PageStatus_SummaryWithSelection",
-                        "{0} shown / {1} total · {2} selected"),
-                    MediaItems.Count,
-                    totalCount,
-                    _selectedItems.Count)
-                : string.Format(
-                    GetResourceString(
-                        "Common_PageStatus_Summary",
-                        "{0} shown / {1} total"),
-                    MediaItems.Count,
-                    totalCount));
+        SetMediaStatistics(totalCount);
     }
 
-    private void UpdateStatistics()
+    private void SetMediaStatistics(int totalCount)
     {
-        if (TotalCountText is null)
+        if (FooterStatusBar is null)
         {
             return;
         }
 
-        TotalCountText.Text = Math.Max(_totalMediaItemCount, _allItems.Count).ToString();
+        FooterStatusBar.SetSummary(string.Format(
+            CultureInfo.CurrentCulture,
+            GetResourceString(ActiveViewKind == MediaLibraryViewKind.Album ? "Album_Count" : "LibraryPage_CategoryOverviewCount", "{0} media items"),
+            Math.Max(0, totalCount)));
     }
 
     private void RegisterMediaItem(MediaItemViewModel item)
     {
         item.SetLayoutBreakpoint(_currentBreakpoint);
+        item.SetViewKind(ActiveViewKind);
         item.PropertyChanged += MediaItem_PropertyChanged;
         _allItems.Add(item);
     }
@@ -4019,19 +6362,9 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private ListViewBase GetActiveView()
     {
-        return _libraryKind == MediaLibraryItemKind.Audio
+        return ActiveViewKind == MediaLibraryViewKind.List
             ? MediaList
             : MediaGrid;
-    }
-
-    private bool IsDuplicate(string? filePath, string fallbackName)
-    {
-        if (!string.IsNullOrWhiteSpace(filePath))
-        {
-            return _allItems.Any(item => string.Equals(item.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
-        }
-
-        return _allItems.Any(item => string.Equals(item.Title, Path.GetFileNameWithoutExtension(fallbackName), StringComparison.CurrentCultureIgnoreCase));
     }
 
     private async Task RecordPlayedAsync(MediaItemViewModel item)
@@ -4048,26 +6381,55 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
     }
 
-    internal static NewMediaLibraryItem CreateNewMediaLibraryItem(MediaItemViewModel item)
+    internal static MediaImportRequest CreateMediaImportRequest(MediaItemViewModel item)
     {
-        return new NewMediaLibraryItem
+        return new MediaImportRequest
         {
-            Name = item.Title,
-            Path = item.FilePath,
-            LinkedFilePath = item.LinkedFilePath,
-            Extension = item.Extension,
-            ContainerFormat = item.ContainerFormat,
-            FileSize = item.FileSize,
-            DateCreated = item.DateAdded,
-            LastModified = TryGetLastModified(item.FilePath),
-            Duration = item.Duration,
-            Width = item.Width,
-            Height = item.Height,
-            Kind = item.Kind,
-            ThumbnailPath = item.ThumbnailPath,
-            Artist = item.Artist,
-            Album = item.Album,
-            Streams = item.Streams
+            Media = new MediaItemDraft
+            {
+                Name = item.Title,
+                DateCreated = item.DateAdded,
+                Kind = item.Kind,
+                Category = item.Category,
+                Artist = item.Artist,
+                Album = item.Album
+            },
+            ArtworkFiles = string.IsNullOrWhiteSpace(item.ThumbnailPath)
+                ? []
+                :
+                [
+                    new MediaArtworkFileProbeResult
+                    {
+                        Path = item.ThumbnailPath,
+                        IsDerived = true,
+                        Kind = MediaArtworkKind.Thumbnail
+                    }
+                ],
+            File = new MediaFileProbeResult
+            {
+                Path = item.FilePath,
+                Attachments = string.IsNullOrWhiteSpace(item.PreferredAttachmentPath)
+                    ? []
+                    :
+                    [
+                        new MediaAttachmentFileProbeResult
+                        {
+                            Path = item.PreferredAttachmentPath,
+                            Role = Path.GetExtension(item.PreferredAttachmentPath)
+                                .Equals(".lrc", StringComparison.OrdinalIgnoreCase)
+                                    ? Koukei.Application.Models.MediaFileRole.Lyrics
+                                    : Koukei.Application.Models.MediaFileRole.Subtitle
+                        }
+                    ],
+                Extension = item.Extension,
+                ContainerFormat = item.ContainerFormat,
+                FileSize = item.FileSize,
+                LastModified = TryGetLastModified(item.FilePath),
+                Duration = item.Duration,
+                Width = item.Width,
+                Height = item.Height,
+                Streams = item.Streams
+            }
         };
     }
 
@@ -4082,14 +6444,28 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             item.Album,
             item.ThumbnailPath,
             item.PlaybackPosition,
-            item.LinkedFilePath);
+            item.PreferredAttachmentPath);
+    }
+
+    private static PlaybackQueueEntry CreatePlaybackQueueEntry(MediaLibraryItem item)
+    {
+        return new PlaybackQueueEntry(
+            item.Id,
+            item.Name,
+            item.Path,
+            item.Kind,
+            item.Artist,
+            item.Album,
+            item.ThumbnailPath,
+            item.PlaybackPosition,
+            MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind));
     }
 
     private MediaItemViewModel CreateMediaItemViewModel(
         MediaLibraryItem item,
         long fileSize,
         DateTimeOffset? observedLastModified,
-        string? linkedFilePath)
+        string? preferredAttachmentPath)
     {
         var title = FirstNonEmptyOrNull(
                 item.Name,
@@ -4100,21 +6476,32 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         {
             Id = item.Id,
             Title = title,
+            MediaFileId = item.MediaFileId,
             FilePath = item.Path,
-            LinkedFilePath = linkedFilePath,
+            PreferredAttachmentPath = preferredAttachmentPath,
             FileSize = fileSize,
             ContainerFormat = item.ContainerFormat,
             Streams = item.Streams,
             DateAdded = item.DateCreated,
             MetadataRefreshedAt = item.MetadataRefreshedAt,
+            FileProbedAt = item.FileProbedAt,
             LastModified = item.LastModified,
             ObservedLastModified = observedLastModified,
             Duration = item.Duration,
             Width = item.Width,
             Height = item.Height,
             Kind = item.Kind,
+            Category = item.Category,
+            LibraryId = item.LibraryId,
+            LibraryIds = item.LibraryIds,
+            CollectionId = item.CollectionId,
+            SeasonId = item.SeasonId,
+            Availability = item.Availability,
             Extension = item.Extension,
             ThumbnailPath = item.ThumbnailPath,
+            PosterPath = item.PosterPath,
+            ProductionYear = item.ProductionYear,
+            CreditPresentationKind = item.CreditPresentationKind,
             Artist = item.Artist,
             Album = item.Album,
             IsLike = item.IsFavorite,
@@ -4157,7 +6544,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
     }
 
-    private static bool NeedsThumbnailGeneration(MediaItemViewModel item)
+    private static async Task<bool> NeedsThumbnailGenerationAsync(MediaItemViewModel item, CancellationToken cancellationToken)
     {
         if (item.Kind is not (MediaLibraryItemKind.Video or MediaLibraryItemKind.Audio or MediaLibraryItemKind.Image))
         {
@@ -4171,7 +6558,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 return false;
             }
 
-            var expectedThumbnailPath = GetVideoThumbnailCachePath(item.FilePath);
+            var expectedThumbnailPath = await GetVideoThumbnailCachePathAsync(item.FilePath, cancellationToken);
             return string.IsNullOrWhiteSpace(item.ThumbnailPath) ||
                 !string.Equals(item.ThumbnailPath, expectedThumbnailPath, StringComparison.OrdinalIgnoreCase) ||
                 !File.Exists(item.ThumbnailPath);
@@ -4184,13 +6571,14 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 return false;
             }
 
-            if (File.Exists(GetAudioThumbnailMissingMarkerPath(item.FilePath)))
+            var marker = await GetAudioThumbnailMissingMarkerPathAsync(item.FilePath, cancellationToken);
+            if (File.Exists(marker) && File.GetLastWriteTimeUtc(marker) > DateTime.UtcNow.AddHours(-24))
             {
                 return !string.IsNullOrWhiteSpace(item.ThumbnailPath);
             }
 
             return string.IsNullOrWhiteSpace(item.ThumbnailPath) ||
-                !IsCurrentAudioThumbnailCachePath(item.FilePath, item.ThumbnailPath) ||
+                !await IsCurrentAudioThumbnailCachePathAsync(item.FilePath, item.ThumbnailPath, cancellationToken) ||
                 !File.Exists(item.ThumbnailPath);
         }
 
@@ -4258,20 +6646,17 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                 return kind == MediaLibraryItemKind.Image ? fallbackPath : null;
             }
 
-            var cacheFolder = await ApplicationData.Current.LocalCacheFolder.CreateFolderAsync(
-                ThumbnailCacheFolderName,
-                CreationCollisionOption.OpenIfExists);
-            var cacheFileName = CreateThumbnailCacheFileName(
-                string.IsNullOrWhiteSpace(fallbackPath) ? file.Path : fallbackPath,
-                thumbnail.ContentType);
-            var cacheFile = await cacheFolder.CreateFileAsync(cacheFileName, CreationCollisionOption.ReplaceExisting);
-
+            var sourcePathForKey = string.IsNullOrWhiteSpace(fallbackPath) ? file.Path : fallbackPath;
+            var outputPath = (await MediaThumbnailResolver.GetCacheStemAsync(sourcePathForKey,
+                new("windows-shell", 1, "shell-thumbnail", (int)ThumbnailSize, (int)ThumbnailSize), cancellationToken)) +
+                GetThumbnailFileExtension(thumbnail.ContentType);
+            if (thumbnail.Size > 32 * 1024 * 1024) throw new InvalidDataException("Shell thumbnail is too large.");
             thumbnail.Seek(0);
-            using var output = await cacheFile.OpenAsync(FileAccessMode.ReadWrite);
-            await RandomAccessStream.CopyAsync(thumbnail, output);
-            await output.FlushAsync();
-
-            return cacheFile.Path;
+            using var input = thumbnail.AsStreamForRead();
+            var bytes = new byte[(int)thumbnail.Size];
+            await input.ReadExactlyAsync(bytes, cancellationToken);
+            await App.Services.GetRequiredService<IDerivedCacheMaintenanceBus>().PublishAsync(outputPath, bytes, cancellationToken);
+            return MediaThumbnailResolver.RecordCacheUse(outputPath);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -4308,27 +6693,19 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         };
     }
 
-    private static string CreateThumbnailCacheFileName(string? sourcePath, string? contentType)
+    private static Task<string> GetVideoThumbnailCachePathAsync(string sourcePath, CancellationToken cancellationToken)
     {
-        var lastModifiedTicks = TryGetLastModified(sourcePath)?.UtcTicks ?? 0L;
-        var cacheKey = $"{sourcePath ?? string.Empty}|{lastModifiedTicks}";
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cacheKey))).ToLowerInvariant();
-        return $"{hash}{GetThumbnailFileExtension(contentType)}";
+        return VideoThumbnailCache.GetPathAsync(sourcePath, cancellationToken);
     }
 
-    private static string GetVideoThumbnailCachePath(string sourcePath)
+    private static Task<bool> IsCurrentAudioThumbnailCachePathAsync(string sourcePath, string? thumbnailPath, CancellationToken cancellationToken)
     {
-        return VideoThumbnailCache.GetPath(sourcePath);
+        return MediaThumbnailResolver.IsCurrentAudioThumbnailAsync(sourcePath, thumbnailPath, cancellationToken);
     }
 
-    private static bool IsCurrentAudioThumbnailCachePath(string sourcePath, string? thumbnailPath)
+    private static Task<string> GetAudioThumbnailMissingMarkerPathAsync(string sourcePath, CancellationToken cancellationToken)
     {
-        return MediaThumbnailResolver.IsCurrentAudioThumbnail(sourcePath, thumbnailPath);
-    }
-
-    private static string GetAudioThumbnailMissingMarkerPath(string sourcePath)
-    {
-        return MediaThumbnailResolver.GetAudioMissingMarkerPath(sourcePath);
+        return MediaThumbnailResolver.GetAudioMissingMarkerPathAsync(sourcePath, cancellationToken);
     }
 
     private static string GetThumbnailFileExtension(string? contentType)
@@ -4390,7 +6767,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     Path.GetFileNameWithoutExtension(info.Name))
                 ?? Path.GetFileNameWithoutExtension(info.Name),
             FilePath = info.FullName,
-            LinkedFilePath = FindMatchingLinkedFilePath(info.FullName, mediaKind),
+            PreferredAttachmentPath = FindMatchingAttachmentPath(info.FullName, mediaKind),
             FileSize = mediaInfo.FileSize,
             DateAdded = DateTimeOffset.UtcNow,
             Duration = audioMetadata?.Duration ?? mediaInfo.Duration,
@@ -4444,7 +6821,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     Path.GetFileNameWithoutExtension(fileName))
                 ?? Path.GetFileNameWithoutExtension(fileName),
             FilePath = filePath,
-            LinkedFilePath = FindMatchingLinkedFilePath(filePath, mediaKind),
+            PreferredAttachmentPath = FindMatchingAttachmentPath(filePath, mediaKind),
             FileSize = mediaInfo.FileSize,
             DateAdded = DateTimeOffset.UtcNow,
             Duration = audioMetadata?.Duration ?? mediaInfo.Duration,
@@ -4460,56 +6837,41 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         };
     }
 
-    private static IReadOnlyList<NewMediaLibraryStream> CreateImportedStreams(
+    private static IReadOnlyList<MediaStreamProbeResult> CreateImportedStreams(
         VideoMediaInfo mediaInfo,
         AudioFileMetadata? audioMetadata)
     {
-        var streams = new List<NewMediaLibraryStream>(2);
-        var usedIndexes = new HashSet<int>();
-        if (mediaInfo.Video is { } video)
+        return mediaInfo.Tracks.Select(track => new MediaStreamProbeResult
         {
-            streams.Add(new NewMediaLibraryStream
+            Kind = track.Kind switch
             {
-                Kind = MediaLibraryStreamKind.Video,
-                StreamIndex = GetUniqueStreamIndex(video.Id, usedIndexes),
-                Duration = mediaInfo.Duration,
-                Codec = video.Codec,
-                CodecProfile = video.CodecProfile,
-                Language = video.Language,
-                BitRate = video.BitRate,
-                IsDefault = true,
-                Title = video.Title,
-                Width = video.Width,
-                Height = video.Height,
-                FrameRate = video.FrameRate,
-                PixelFormat = video.PixelFormat,
-                Rotation = video.Rotation
-            });
-        }
-
-        if (mediaInfo.Audio is { } audio)
-        {
-            streams.Add(new NewMediaLibraryStream
-            {
-                Kind = MediaLibraryStreamKind.Audio,
-                StreamIndex = GetUniqueStreamIndex(audio.Id, usedIndexes),
-                Duration = audioMetadata?.Duration ?? mediaInfo.Duration,
-                Codec = audioMetadata?.CodecName ?? audio.Codec,
-                Language = audio.Language,
-                BitRate = audioMetadata?.BitRate ?? audio.BitRate,
-                IsDefault = true,
-                Title = audio.Title,
-                Channels = audioMetadata?.ChannelCount ?? audio.ChannelCount,
-                ChannelLayout = audio.ChannelLayout,
-                SampleRate = audioMetadata?.SampleRate ?? audio.SampleRate,
-                BitDepth = audioMetadata?.BitsPerSample
-            });
-        }
-
-        return streams;
+                VideoMediaTrackKind.Video => MediaLibraryStreamKind.Video,
+                VideoMediaTrackKind.Audio => MediaLibraryStreamKind.Audio,
+                VideoMediaTrackKind.Subtitle => MediaLibraryStreamKind.Subtitle,
+                _ => MediaLibraryStreamKind.Unknown
+            },
+            StreamIndex = track.FfIndex,
+            Duration = track.Duration ?? mediaInfo.Duration,
+            Codec = track.Kind == VideoMediaTrackKind.Audio ? audioMetadata?.CodecName ?? track.Codec : track.Codec,
+            CodecProfile = track.CodecProfile,
+            Language = track.Language,
+            BitRate = track.Kind == VideoMediaTrackKind.Audio ? audioMetadata?.BitRate ?? track.BitRate : track.BitRate,
+            IsDefault = track.IsDefault,
+            IsForced = track.IsForced,
+            Title = track.Title,
+            Width = track.Width,
+            Height = track.Height,
+            FrameRate = track.FrameRate,
+            PixelFormat = track.PixelFormat,
+            Rotation = track.Rotation,
+            Channels = track.Kind == VideoMediaTrackKind.Audio ? audioMetadata?.ChannelCount ?? track.Channels : track.Channels,
+            ChannelLayout = track.ChannelLayout,
+            SampleRate = track.Kind == VideoMediaTrackKind.Audio ? audioMetadata?.SampleRate ?? track.SampleRate : track.SampleRate,
+            BitDepth = track.Kind == VideoMediaTrackKind.Audio ? audioMetadata?.BitsPerSample ?? track.BitDepth : track.BitDepth
+        }).ToArray();
     }
 
-    private static string? FindMatchingLinkedFilePath(
+    private static string? FindMatchingAttachmentPath(
         string mediaFilePath,
         MediaLibraryItemKind kind)
     {
@@ -4538,17 +6900,12 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         return null;
     }
 
-    private static int GetUniqueStreamIndex(long sourceIndex, HashSet<int> usedIndexes)
+    private async void UnassignedFilesButton_Click(object sender, RoutedEventArgs e)
     {
-        var index = sourceIndex is >= 0 and <= int.MaxValue ? (int)sourceIndex : 0;
-        while (!usedIndexes.Add(index))
-        {
-            index++;
-        }
-
-        return index;
+        if (App.Services is null) return;
+        var dialog = new UnassignedFilesDialog(App.Services.GetRequiredService<IServiceScopeFactory>()) { XamlRoot = XamlRoot };
+        await dialog.ShowAsync();
     }
-
     private static MediaLibraryItemKind GetProbedMediaKind(VideoMediaInfo? mediaInfo, string? filePath)
     {
         if (mediaInfo?.VideoTrackCount > 0)
@@ -4697,9 +7054,12 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private IReadOnlySet<string> GetCurrentMediaExtensions()
     {
-        return _libraryKind == MediaLibraryItemKind.Audio
-            ? AudioExtensions
-            : VideoExtensions;
+        return _libraryKind switch
+        {
+            MediaLibraryItemKind.Audio => AudioExtensions,
+            MediaLibraryItemKind.Video => VideoExtensions,
+            _ => GetSupportedMediaExtensions()
+        };
     }
 
     internal static IReadOnlySet<string> GetSupportedMediaExtensions()
@@ -4875,15 +7235,20 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
     private UiBreakpoint _layoutBreakpoint = UiBreakpoint.Expanded;
     private string? _album;
     private string? _artist;
-    private string? _linkedFilePath;
+    private MediaLibraryCategory _category;
+    private string? _preferredAttachmentPath;
     private string _title = string.Empty;
     private int _rating;
     private string? _thumbnailPath;
+    private string? _posterPath;
     private ImageSource? _thumbnailSource;
+    private double _gridCardWidth = 220;
+    private MediaLibraryViewKind _viewKind = MediaLibraryViewKind.Tile;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public Guid Id { get; set; }
+    public Guid? MediaFileId { get; set; }
 
     public StorageFile? StorageFile { get; set; }
 
@@ -4906,29 +7271,29 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
 
     public string FilePath { get; set; } = string.Empty;
 
-    public string? LinkedFilePath
+    public string? PreferredAttachmentPath
     {
-        get => _linkedFilePath;
+        get => _preferredAttachmentPath;
         set
         {
             var normalizedValue = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             if (string.Equals(
-                    _linkedFilePath,
+                    _preferredAttachmentPath,
                     normalizedValue,
                     StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
-            _linkedFilePath = normalizedValue;
+            _preferredAttachmentPath = normalizedValue;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(LinkedFileName));
+            OnPropertyChanged(nameof(PreferredAttachmentName));
         }
     }
 
-    public string? LinkedFileName => string.IsNullOrWhiteSpace(LinkedFilePath)
+    public string? PreferredAttachmentName => string.IsNullOrWhiteSpace(PreferredAttachmentPath)
         ? null
-        : Path.GetFileName(LinkedFilePath);
+        : Path.GetFileName(PreferredAttachmentPath);
 
     public string TitleToolTipText => LongTextToolTip.CreateMediaText(Title, FilePath);
 
@@ -4945,6 +7310,8 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
             _artist = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(ArtistDisplay));
+            OnPropertyChanged(nameof(CardSubtitle));
+            OnPropertyChanged(nameof(AudioMetadataVisibility));
         }
     }
 
@@ -4964,8 +7331,20 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
         }
     }
 
+    private CreditPresentationKind _creditPresentationKind;
+    public CreditPresentationKind CreditPresentationKind
+    {
+        get => _creditPresentationKind;
+        set { if (_creditPresentationKind == value) return; _creditPresentationKind = value; OnPropertyChanged(); OnPropertyChanged(nameof(ManagePeopleText)); OnPropertyChanged(nameof(ArtistDisplay)); }
+    }
+    public string ManagePeopleText => MediaCreditsText.Manage(CreditPresentationKind);
     public string ArtistDisplay => FormatAudioMetadata(
-        "MediaInfo_Artist",
+        CreditPresentationKind switch
+        {
+            CreditPresentationKind.Book or CreditPresentationKind.AudioBook => "Association_AuthorFormat",
+            CreditPresentationKind.Album => "Association_AlbumArtistFormat",
+            _ => "MediaInfo_Artist"
+        },
         "Artist: {0}",
         Artist,
         "AudioPlayer_UnknownArtist",
@@ -4982,11 +7361,13 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
 
     public string? ContainerFormat { get; set; }
 
-    public IReadOnlyList<NewMediaLibraryStream> Streams { get; set; } = [];
+    public IReadOnlyList<MediaStreamProbeResult> Streams { get; set; } = [];
 
     public DateTimeOffset DateAdded { get; set; }
 
     public DateTimeOffset? MetadataRefreshedAt { get; set; }
+
+    public DateTimeOffset? FileProbedAt { get; set; }
 
     public DateTimeOffset? LastModified { get; set; }
 
@@ -5002,11 +7383,160 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
 
     public MediaLibraryItemKind Kind { get; set; }
 
+    public Guid? LibraryId { get; set; }
+
+    public IReadOnlyList<Guid> LibraryIds { get; set; } = [];
+
+    public Guid? CollectionId { get; set; }
+
+    public Guid? SeasonId { get; set; }
+
+    public bool CanRemoveFromLibrary => true;
+
+    public string RemovalToolTip => GetResourceString(
+        "LibraryPage_CommandBar_DeleteButton_ToolTip",
+        "Remove from the media library");
+
+    public MediaLibraryCategory Category
+    {
+        get => _category;
+        set
+        {
+            if (_category == value)
+            {
+                return;
+            }
+
+            _category = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StructureActionText));
+            OnPropertyChanged(nameof(CollectionActionVisibility));
+            OnPropertyChanged(nameof(DetailsVisibility));
+            RefreshArtworkSource();
+            OnPropertyChanged(nameof(GridArtworkHeight));
+            OnPropertyChanged(nameof(GridCardMinHeight));
+            OnPropertyChanged(nameof(CardSubtitle));
+        }
+    }
+
+    public Visibility CategoryActionVisibility => LibraryIds.Count == 0
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public Visibility DetailsVisibility => Kind == MediaLibraryItemKind.Video
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public string StructureActionText => Category switch
+    {
+        MediaLibraryCategory.Music => GetResourceString(
+            "LibraryPage_StructureAction_Music",
+            "Change album"),
+        MediaLibraryCategory.AudioBook => GetResourceString(
+            "LibraryPage_StructureAction_AudioBook",
+            "Change series"),
+        MediaLibraryCategory.RadioEpisode => GetResourceString(
+            "LibraryPage_StructureAction_Radio",
+            "Change show"),
+        MediaLibraryCategory.Movie => GetResourceString(
+            "LibraryPage_StructureAction_Movie",
+            "Change movie series"),
+        MediaLibraryCategory.TvEpisode => GetResourceString(
+            "LibraryPage_StructureAction_Tv",
+            "Change TV series and season"),
+        _ => GetResourceString(
+            "LibraryPage_StructureAction_Default",
+            "Change grouping")
+    };
+
+    public Visibility CollectionActionVisibility => Category is
+        MediaLibraryCategory.Music or
+        MediaLibraryCategory.AudioBook or
+        MediaLibraryCategory.RadioEpisode or
+        MediaLibraryCategory.Movie or
+        MediaLibraryCategory.TvEpisode
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    public MediaAvailability Availability { get; set; } = MediaAvailability.Unmanaged;
+
     public double ListThumbnailWidth => _layoutBreakpoint == UiBreakpoint.Compact
         ? 68
         : Kind == MediaLibraryItemKind.Audio ? 68 : 120;
 
     public string Extension { get; set; } = string.Empty;
+
+    public int? ProductionYear { get; set; }
+
+    public double GridCardWidth => _gridCardWidth;
+
+    public double GridArtworkHeight => MediaCardLayout.InsetArtworkHeight(_gridCardWidth, _viewKind switch
+    {
+        MediaLibraryViewKind.Poster => _gridCardWidth * 1.5,
+        MediaLibraryViewKind.Album => _gridCardWidth,
+        MediaLibraryViewKind.Bookshelf => _gridCardWidth * 1.5,
+        MediaLibraryViewKind.Tile => _gridCardWidth * 9 / 16,
+        _ => 144
+    });
+
+    public double GridCardMinHeight => GridArtworkHeight + 96;
+
+    public void SetGridCardWidth(double width)
+    {
+        if (Math.Abs(_gridCardWidth - width) < 0.5)
+        {
+            return;
+        }
+
+        _gridCardWidth = width;
+        OnPropertyChanged(nameof(GridCardWidth));
+        OnPropertyChanged(nameof(GridArtworkHeight));
+        OnPropertyChanged(nameof(GridCardMinHeight));
+    }
+
+    public void SetViewKind(MediaLibraryViewKind viewKind)
+    {
+        if (_viewKind == viewKind)
+        {
+            return;
+        }
+
+        _viewKind = viewKind;
+        RefreshArtworkSource();
+        OnPropertyChanged(nameof(GridArtworkHeight));
+        OnPropertyChanged(nameof(GridCardMinHeight));
+    }
+
+    public string CardSubtitle => string.Join(" · ", new[]
+    {
+        string.IsNullOrWhiteSpace(Artist) ? null : Artist, CardDateCaption
+    }.Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    private string CardDateCaption => ProductionYear is { } year
+        ? year.ToString(CultureInfo.CurrentCulture)
+        : Category switch
+        {
+            MediaLibraryCategory.Movie => GetResourceString("LibraryPage_MediaTypeMovie", "Movie"),
+            MediaLibraryCategory.TvEpisode => GetResourceString("LibraryPage_MediaTypeEpisode", "Episode"),
+            _ => string.Empty
+        };
+
+    public string? PosterPath
+    {
+        get => _posterPath;
+        set
+        {
+            var normalizedValue = string.IsNullOrWhiteSpace(value) ? null : value;
+            if (string.Equals(_posterPath, normalizedValue, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _posterPath = normalizedValue;
+            RefreshArtworkSource();
+            OnPropertyChanged();
+        }
+    }
 
     public string? ThumbnailPath
     {
@@ -5019,18 +7549,8 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
             }
 
             _thumbnailPath = value;
-            _thumbnailSource = _isThumbnailSourceRequested
-                ? CreateThumbnailSource(value)
-                : null;
-            if (_thumbnailSource is not null)
-            {
-                _hasPresentedThumbnail = true;
-            }
+            RefreshArtworkSource();
             OnPropertyChanged();
-            OnPropertyChanged(nameof(ThumbnailSource));
-            OnPropertyChanged(nameof(ThumbnailOpacity));
-            OnPropertyChanged(nameof(HasThumbnail));
-            OnPropertyChanged(nameof(NoThumbnailVisibility));
         }
     }
 
@@ -5045,10 +7565,12 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
         ArgumentNullException.ThrowIfNull(source);
 
         Id = source.Id;
+        MediaFileId = source.MediaFileId;
         StorageFile = source.StorageFile;
         Title = source.Title;
         FilePath = source.FilePath;
-        LinkedFilePath = source.LinkedFilePath;
+        PreferredAttachmentPath = source.PreferredAttachmentPath;
+        CreditPresentationKind = source.CreditPresentationKind;
         Artist = source.Artist;
         Album = source.Album;
         FileSize = source.FileSize;
@@ -5056,6 +7578,7 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
         Streams = source.Streams;
         DateAdded = source.DateAdded;
         MetadataRefreshedAt = source.MetadataRefreshedAt;
+        FileProbedAt = source.FileProbedAt;
         LastModified = source.LastModified;
         ObservedLastModified = source.ObservedLastModified;
         PlaybackPosition = source.PlaybackPosition;
@@ -5063,8 +7586,16 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
         Width = source.Width;
         Height = source.Height;
         Kind = source.Kind;
+        LibraryId = source.LibraryId;
+        LibraryIds = source.LibraryIds;
+        CollectionId = source.CollectionId;
+        SeasonId = source.SeasonId;
+        Category = source.Category;
+        Availability = source.Availability;
         Extension = source.Extension;
         ThumbnailPath = source.ThumbnailPath;
+        PosterPath = source.PosterPath;
+        ProductionYear = source.ProductionYear;
         IsLike = source.IsLike;
         Rating = source.Rating;
 
@@ -5080,27 +7611,28 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(KindLabelVisibility));
         OnPropertyChanged(nameof(ExtendedKindLabelVisibility));
         OnPropertyChanged(nameof(ListThumbnailWidth));
+        OnPropertyChanged(nameof(CardSubtitle));
+        OnPropertyChanged(nameof(CategoryActionVisibility));
+        OnPropertyChanged(nameof(CanRemoveFromLibrary));
+        OnPropertyChanged(nameof(RemovalToolTip));
     }
 
-    public void ApplyPersistedMetadata(
-        NewMediaLibraryItem metadata,
-        DateTimeOffset refreshedAt)
+    public void ApplyPersistedFileFacts(
+        MediaFileProbeResult probeResult,
+        DateTimeOffset probedAt)
     {
-        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(probeResult);
 
-        Title = metadata.Name;
-        Artist = metadata.Artist;
-        Album = metadata.Album;
-        FileSize = metadata.FileSize ?? FileSize;
-        Duration = metadata.Duration;
-        Width = metadata.Width;
-        Height = metadata.Height;
-        Extension = metadata.Extension;
-        ContainerFormat = metadata.ContainerFormat;
-        Streams = metadata.Streams;
-        LastModified = metadata.LastModified;
-        ObservedLastModified = metadata.LastModified;
-        MetadataRefreshedAt = refreshedAt;
+        FileSize = probeResult.FileSize ?? FileSize;
+        Duration = probeResult.Duration;
+        Width = probeResult.Width;
+        Height = probeResult.Height;
+        Extension = probeResult.Extension;
+        ContainerFormat = probeResult.ContainerFormat;
+        Streams = probeResult.Streams;
+        LastModified = probeResult.LastModified;
+        ObservedLastModified = probeResult.LastModified;
+        FileProbedAt = probedAt;
         OnPropertyChanged(nameof(FormattedFileSize));
         OnPropertyChanged(nameof(FormattedDuration));
         OnPropertyChanged(nameof(Resolution));
@@ -5113,13 +7645,13 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
     public void EnsureThumbnailSource()
     {
         if (_isThumbnailSourceRequested &&
-            (_thumbnailSource is not null || string.IsNullOrWhiteSpace(_thumbnailPath)))
+            (_thumbnailSource is not null || string.IsNullOrWhiteSpace(GetDisplayArtworkPath())))
         {
             return;
         }
 
         _isThumbnailSourceRequested = true;
-        _thumbnailSource = CreateThumbnailSource(_thumbnailPath);
+        _thumbnailSource = CreateThumbnailSource(GetDisplayArtworkPath());
         if (_thumbnailSource is not null)
         {
             _hasPresentedThumbnail = true;
@@ -5196,7 +7728,7 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
         ? Visibility.Visible
         : Visibility.Collapsed;
 
-    public Visibility AudioMetadataVisibility => Kind == MediaLibraryItemKind.Audio
+    public Visibility AudioMetadataVisibility => Kind == MediaLibraryItemKind.Audio || !string.IsNullOrWhiteSpace(Artist)
         ? Visibility.Visible
         : Visibility.Collapsed;
 
@@ -5328,6 +7860,7 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(CheckBoxOpacity));
             OnPropertyChanged(nameof(IsCheckBoxVisible));
+            OnPropertyChanged(nameof(CardActionOpacity));
         }
     }
 
@@ -5345,12 +7878,15 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(CheckBoxOpacity));
             OnPropertyChanged(nameof(IsCheckBoxVisible));
+            OnPropertyChanged(nameof(CardActionOpacity));
         }
     }
 
     public double CheckBoxOpacity => IsPointerOver || IsSelected ? 1.0 : 0.0;
 
     public bool IsCheckBoxVisible => IsPointerOver || IsSelected;
+
+    public double CardActionOpacity => IsPointerOver ? 1.0 : 0.0;
 
     public string LikeText => IsLike
         ? GetResourceString("LibraryPage_Unlike", "Unlike")
@@ -5359,11 +7895,11 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
     public string LikeIconGlyph => IsLike ? "\uEB52" : "\uEB51";
 
     public Brush LikeForegroundBrush => GetBrush(
-        IsLike ? "KoukeiFavoriteActiveBrush" : "KoukeiPlaybackAccentBrush");
+        IsLike ? "KoukeiAccentBrush" : "KoukeiAccentBrush");
 
     private static Brush GetBrush(string resourceKey)
     {
-        return Application.Current.Resources.TryGetValue(resourceKey, out var value) && value is Brush brush
+        return Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(resourceKey, out var value) && value is Brush brush
             ? brush
             : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
     }
@@ -5400,4 +7936,177 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
+
+    private bool PrefersPosterArtwork => _viewKind is
+        MediaLibraryViewKind.Poster or MediaLibraryViewKind.Bookshelf;
+
+    private string? GetDisplayArtworkPath() => PrefersPosterArtwork
+        ? PosterPath
+        : ThumbnailPath;
+
+    private void RefreshArtworkSource()
+    {
+        _thumbnailSource = _isThumbnailSourceRequested
+            ? CreateThumbnailSource(GetDisplayArtworkPath())
+            : null;
+        if (_thumbnailSource is not null)
+        {
+            _hasPresentedThumbnail = true;
+        }
+
+        OnPropertyChanged(nameof(ThumbnailSource));
+        OnPropertyChanged(nameof(ThumbnailOpacity));
+        OnPropertyChanged(nameof(HasThumbnail));
+        OnPropertyChanged(nameof(NoThumbnailVisibility));
+    }
 }
+
+public sealed class MediaCategoryCardViewModel : INotifyPropertyChanged
+{
+    private const int CoverDecodePixelWidth = 480;
+    private static readonly ResourceLoader ResourceLoader = new();
+    private ImageSource?[] _coverSources = [];
+    private int _itemCount;
+    private double _cardWidth = 220;
+
+    public MediaCategoryCardViewModel(
+        MediaLibraryCategory? category,
+        string title,
+        string glyph)
+    {
+        Category = category;
+        Title = title;
+        Glyph = glyph;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public MediaLibraryCategory? Category { get; }
+
+    public string Title { get; }
+
+    public string Glyph { get; }
+
+    public int ItemCount => _itemCount;
+
+    public double CardWidth => _cardWidth;
+
+    public string ItemCountText => string.Format(
+        _itemCount == 1
+            ? GetResourceString("LibraryPage_CategoryItemCountSingle", "{0} item")
+            : GetResourceString("LibraryPage_CategoryItemCountPlural", "{0} items"),
+        _itemCount);
+
+    public string AutomationName => $"{Title}, {ItemCountText}";
+
+    public string AutomationId => Category is { } category
+        ? $"MediaCategory_{category}"
+        : "MediaCategory_All";
+
+    public string EmptyText => GetResourceString("LibraryPage_CategoryEmpty", "No media yet");
+
+    public ImageSource? Cover1Source => _coverSources.ElementAtOrDefault(0);
+
+    public ImageSource? Cover2Source => _coverSources.ElementAtOrDefault(1);
+
+    public ImageSource? Cover3Source => _coverSources.ElementAtOrDefault(2);
+
+    public ImageSource? Cover4Source => _coverSources.ElementAtOrDefault(3);
+
+    public Visibility PlaceholderVisibility => _coverSources.Length == 0
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public Visibility SingleCoverVisibility => _coverSources.Length == 1
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public Visibility DoubleCoverVisibility => _coverSources.Length == 2
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public Visibility TripleCoverVisibility => _coverSources.Length == 3
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public Visibility QuadCoverVisibility => _coverSources.Length >= 4
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public void Update(int itemCount, IReadOnlyList<string> thumbnailPaths)
+    {
+        _itemCount = Math.Max(0, itemCount);
+        _coverSources = thumbnailPaths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(CreateThumbnailSource)
+            .Where(source => source is not null)
+            .Take(4)
+            .ToArray()!;
+
+        OnPropertyChanged(nameof(ItemCount));
+        OnPropertyChanged(nameof(ItemCountText));
+        OnPropertyChanged(nameof(AutomationName));
+        OnPropertyChanged(nameof(Cover1Source));
+        OnPropertyChanged(nameof(Cover2Source));
+        OnPropertyChanged(nameof(Cover3Source));
+        OnPropertyChanged(nameof(Cover4Source));
+        OnPropertyChanged(nameof(PlaceholderVisibility));
+        OnPropertyChanged(nameof(SingleCoverVisibility));
+        OnPropertyChanged(nameof(DoubleCoverVisibility));
+        OnPropertyChanged(nameof(TripleCoverVisibility));
+        OnPropertyChanged(nameof(QuadCoverVisibility));
+    }
+
+    public void SetCardWidth(double width)
+    {
+        if (Math.Abs(_cardWidth - width) < 0.5)
+        {
+            return;
+        }
+
+        _cardWidth = width;
+        OnPropertyChanged(nameof(CardWidth));
+    }
+
+    private static ImageSource? CreateThumbnailSource(string path)
+    {
+        try
+        {
+            if (!Uri.TryCreate(path, UriKind.Absolute, out var uri))
+            {
+                uri = new Uri(Path.GetFullPath(path));
+            }
+
+            return new BitmapImage
+            {
+                DecodePixelWidth = CoverDecodePixelWidth,
+                UriSource = uri
+            };
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+        catch (UriFormatException)
+        {
+            return null;
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static string GetResourceString(string key, string fallback)
+    {
+        var value = ResourceLoader.GetString(key);
+        return string.IsNullOrWhiteSpace(value) ? fallback : value;
+    }
+
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}
+

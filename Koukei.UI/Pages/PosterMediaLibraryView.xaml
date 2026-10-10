@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl x:Class="Koukei.UI.Pages.PosterMediaLibraryView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:helpers="using:Koukei.UI.Helpers" xmlns:controls="using:Koukei.UI.Controls" xmlns:local="using:Koukei.UI.Pages" AutomationProperties.AutomationId="CinematicMediaLibrary" Background="{ThemeResource KoukeiCanvasBrush}">
+  <UserControl.Resources>
+    <DataTemplate x:Key="PosterCardTemplate" x:DataType="local:PosterMediaCardViewModel">
+      <UserControl x:Name="PosterCardRoot" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Width="{x:Bind CardWidth, Mode=OneWay}" HorizontalAlignment="Center" AutomationProperties.AutomationId="PosterCardRoot" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind AccessibleName, Mode=OneWay}" PointerEntered="PosterCard_PointerEntered" PointerExited="PosterCard_PointerExited" PointerPressed="PosterCard_PointerPressed" PointerReleased="PosterCard_PointerReleased" PointerCaptureLost="PosterCard_PointerCaptureLost" GettingFocus="PosterCard_GettingFocus" LosingFocus="PosterCard_LosingFocus">
+        <UserControl.ContextFlyout>
+          <MenuFlyout>
+            <MenuFlyoutItem x:Uid="LibraryPage_MenuFlyout_Play" AutomationProperties.AutomationId="CinematicContextPlay" Click="CardPlayMenuFlyoutItem_Click" IsEnabled="{x:Bind IsPlayable, Mode=OneWay}" Tag="{x:Bind}">
+              <MenuFlyoutItem.Icon>
+                <FontIcon Glyph="" />
+              </MenuFlyoutItem.Icon>
+            </MenuFlyoutItem>
+            <MenuFlyoutItem x:Uid="LibraryPage_MenuFlyout_Details" AutomationProperties.AutomationId="CinematicContextDetails" Click="CardDetailsMenuFlyoutItem_Click" Tag="{x:Bind}" />
+            <MenuFlyoutItem x:Uid="LibraryPage_MenuFlyout_AddToQueue" AutomationProperties.AutomationId="CinematicContextAddToQueue" Click="CardAddToQueueMenuFlyoutItem_Click" IsEnabled="{x:Bind IsPlayable, Mode=OneWay}" Tag="{x:Bind}" />
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem AutomationProperties.AutomationId="CinematicContextFavorite" AutomationProperties.ItemStatus="{x:Bind FavoriteStateText, Mode=OneWay}" Click="CardFavoriteMenuFlyoutItem_Click" Tag="{x:Bind}" Text="{x:Bind FavoriteActionText, Mode=OneWay}">
+              <MenuFlyoutItem.Icon>
+                <FontIcon Glyph="{x:Bind FavoriteGlyph, Mode=OneWay}" />
+              </MenuFlyoutItem.Icon>
+            </MenuFlyoutItem>
+            <MenuFlyoutSubItem x:Uid="LibraryPage_MenuFlyout_Metadata" AutomationProperties.AutomationId="CinematicContextMetadata">
+              <MenuFlyoutItem x:Uid="LibraryPage_MenuFlyout_IdentifyMetadata" AutomationProperties.AutomationId="CinematicContextIdentifyMetadata" Click="CardIdentifyMetadataMenuFlyoutItem_Click" Tag="{x:Bind}" />
+              <MenuFlyoutItem x:Uid="LibraryPage_MenuFlyout_UpdateOnlineMetadata" AutomationProperties.AutomationId="CinematicContextUpdateOnlineMetadata" Click="CardUpdateOnlineMetadataMenuFlyoutItem_Click" Tag="{x:Bind}" />
+              <MenuFlyoutItem Text="{x:Bind ManagePeopleText}" AutomationProperties.AutomationId="CinematicContextManagePeople" Click="ManagePeopleMenu_Click" Tag="{x:Bind}" />
+              <MenuFlyoutItem x:Uid="LibraryPage_MenuFlyout_EditMetadata" AutomationProperties.AutomationId="CinematicContextEditMetadata" Click="CardEditMetadataMenuFlyoutItem_Click" Tag="{x:Bind}" />
+              <MenuFlyoutItem x:Uid="LibraryPage_MenuFlyout_ManageImages" AutomationProperties.AutomationId="CinematicContextManageImages" Click="CardManageImagesMenuFlyoutItem_Click" Tag="{x:Bind}" />
+            </MenuFlyoutSubItem>
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem x:Uid="LibraryPage_MenuFlyout_Delete" AutomationProperties.AutomationId="CinematicContextDelete" Click="CardDeleteMenuFlyoutItem_Click" IsEnabled="{x:Bind CanDelete, Mode=OneWay}" Tag="{x:Bind}">
+              <MenuFlyoutItem.Icon>
+                <FontIcon Foreground="{ThemeResource SystemFillColorCriticalBrush}" Glyph="" />
+              </MenuFlyoutItem.Icon>
+            </MenuFlyoutItem>
+          </MenuFlyout>
+        </UserControl.ContextFlyout>
+        <VisualStateManager.VisualStateGroups>
+          <VisualStateGroup x:Name="InteractionStates">
+            <VisualStateGroup.Transitions>
+              <VisualTransition GeneratedDuration="0:0:0.12" />
+              <VisualTransition To="Pressed" GeneratedDuration="0:0:0.08" />
+            </VisualStateGroup.Transitions>
+            <VisualState x:Name="Normal">
+              <VisualState.Setters>
+                <Setter Target="InteractionOverlay.Opacity" Value="0" />
+                <Setter Target="PosterActions.Opacity" Value="0" />
+                <Setter Target="PosterActions.IsHitTestVisible" Value="False" />
+              </VisualState.Setters>
+            </VisualState>
+            <VisualState x:Name="Interactive">
+              <VisualState.Setters>
+                <Setter Target="InteractionOverlay.Opacity" Value="1" />
+                <Setter Target="PosterActions.Opacity" Value="1" />
+                <Setter Target="PosterActions.IsHitTestVisible" Value="True" />
+              </VisualState.Setters>
+            </VisualState>
+            <VisualState x:Name="Pressed">
+              <VisualState.Setters>
+                <Setter Target="InteractionOverlay.Opacity" Value="1" />
+                <Setter Target="PosterActions.Opacity" Value="1" />
+                <Setter Target="PosterActions.IsHitTestVisible" Value="True" />
+              </VisualState.Setters>
+            </VisualState>
+          </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Border x:Name="PosterCardSurface" Style="{StaticResource KoukeiLibraryCardStyle}" helpers:RoundedClip.CornerRadius="{Binding CornerRadius, RelativeSource={RelativeSource Self}}">
+          <Grid x:Name="PosterCardLayout" HorizontalAlignment="Stretch">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border x:Name="PosterShell" HorizontalAlignment="Stretch" Style="{StaticResource KoukeiCardArtworkStyle}" Height="{x:Bind PosterHeight, Mode=OneWay}" Background="{ThemeResource KoukeiSurfaceRaisedBrush}">
+              <Grid>
+                <Image x:Name="PosterImage" AutomationProperties.AccessibilityView="Raw" Source="{x:Bind PosterSource, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind PosterVisibility, Mode=OneWay}" />
+                <controls:ArtworkPlaceholder Visibility="{x:Bind PlaceholderVisibility, Mode=OneWay}" />
+                <Border x:Name="InteractionOverlay" Background="{ThemeResource KoukeiOnImageScrimBrush}" Opacity="0" />
+                <Border Margin="10" Padding="8,4" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{ThemeResource KoukeiOnImageStrongScrimBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" Visibility="{x:Bind SeriesBadgeVisibility, Mode=OneWay}">
+                  <TextBlock x:Uid="Cinematic_SeriesBadge" Style="{StaticResource KoukeiCaptionTextStyle}" FontWeight="SemiBold" Foreground="{ThemeResource KoukeiOnImageTextBrush}" />
+                </Border>
+                <Button x:Name="PosterFavoriteButton" Width="36" Height="36" MinWidth="36" MinHeight="36" Margin="10" Padding="6" HorizontalAlignment="Right" VerticalAlignment="Top" AutomationProperties.ItemStatus="{x:Bind FavoriteStateText, Mode=OneWay}" AutomationProperties.Name="{x:Bind FavoriteActionText, Mode=OneWay}" Background="{ThemeResource KoukeiOnImageStrongScrimBrush}" Click="CardFavoriteButton_Click" CornerRadius="{StaticResource KoukeiRadiusControl}" Style="{StaticResource KoukeiOnImageIconButtonStyle}" Tag="{x:Bind}" ToolTipService.ToolTip="{x:Bind FavoriteActionText, Mode=OneWay}">
+                  <FontIcon FontSize="16" Glyph="{x:Bind FavoriteGlyph, Mode=OneWay}" />
+                </Button>
+                <Grid x:Name="PosterActions" IsHitTestVisible="False" Opacity="0">
+                  <Button x:Uid="Cinematic_PlayCard" Click="CardPlayButton_Click" IsEnabled="{x:Bind IsPlayable, Mode=OneWay}" Style="{StaticResource KoukeiMediaCardPlayButtonStyle}" Tag="{x:Bind}">
+                    <FontIcon FontSize="20" Foreground="{ThemeResource KoukeiTextOnAccentBrush}" Glyph="" />
+                  </Button>
+                </Grid>
+              </Grid>
+            </Border>
+            <StackPanel x:Name="PosterInfoRegion" Grid.Row="1" Background="Transparent" Style="{StaticResource KoukeiMediaCardInfoStyle}">
+              <TextBlock Style="{StaticResource KoukeiMediaCardTitleStyle}" Text="{x:Bind Name, Mode=OneWay}" />
+              <TextBlock Style="{StaticResource KoukeiMediaCardCaptionStyle}" Text="{x:Bind AlbumArtist, Mode=OneWay}" Visibility="{x:Bind AlbumArtistVisibility, Mode=OneWay}" />
+              <TextBlock Style="{StaticResource KoukeiMediaCardCaptionStyle}" Text="{x:Bind YearText, Mode=OneWay}" Visibility="{x:Bind YearVisibility, Mode=OneWay}" />
+            </StackPanel>
+          </Grid>
+        </Border>
+      </UserControl>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid x:Name="RootLayout">
+    <controls:PageStatePresenter x:Name="StatePresenter" StateContentMargin="{StaticResource KoukeiMediaStateLiftMargin}" RetryRequested="StatePresenter_RetryRequested">
+      <controls:PageStatePresenter.Illustration>
+        <FontIcon FontSize="40" Glyph="" />
+      </controls:PageStatePresenter.Illustration>
+      <controls:PageStatePresenter.Body>
+        <GridView x:Name="PosterGrid" AutomationProperties.AutomationId="CinematicMediaPosterGrid" IsItemClickEnabled="True" ItemClick="PosterGrid_ItemClick" ItemTemplate="{StaticResource PosterCardTemplate}" ItemContainerStyle="{StaticResource KoukeiLibraryCardItemContainerStyle}" ItemsSource="{x:Bind Cards, Mode=OneWay}" SizeChanged="PosterGrid_SizeChanged" SelectionMode="None">
+          <GridView.Header>
+            <InfoBar x:Name="ErrorInfoBar" IsClosable="True" IsOpen="False" controls:InfoBarFeedback.Kind="Feedback" Style="{StaticResource KoukeiInfoBarStyle}" Margin="{StaticResource KoukeiInfoBarLocalMargin}" />
+          </GridView.Header>
+          <GridView.ItemsPanel>
+            <ItemsPanelTemplate>
+              <ItemsWrapGrid Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </GridView.ItemsPanel>
+          <GridView.Footer>
+            <Button x:Uid="Cinematic_LoadMore" x:Name="LoadMoreButton" Margin="0,8,0,12" HorizontalAlignment="Center" Click="LoadMoreButton_Click" Visibility="Collapsed" />
+          </GridView.Footer>
+        </GridView>
+      </controls:PageStatePresenter.Body>
+      <controls:PageStatePresenter.PrimaryAction>
+        <Button x:Name="EmptyImportButton" x:Uid="LibraryPage_AddMediaButton" Click="ImportButton_Click" Style="{StaticResource KoukeiStateActionButtonStyle}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon FontSize="16" Glyph="" />
+            <TextBlock x:Uid="LibraryPage_AddMediaButtonText" />
+          </StackPanel>
+        </Button>
+      </controls:PageStatePresenter.PrimaryAction>
+    </controls:PageStatePresenter>
+  </Grid>
+</UserControl>

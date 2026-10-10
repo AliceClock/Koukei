@@ -1,0 +1,27 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Koukei.UI.Controls.KoukeiDetailBanner"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:controls="using:Koukei.UI.Controls"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    x:Name="BannerRoot"
+    HorizontalContentAlignment="Stretch"
+    VerticalContentAlignment="Stretch"
+    Loaded="BannerRoot_Loaded">
+    <Grid x:Name="BannerLayout" Background="{ThemeResource KoukeiSurfaceSecondaryBrush}" SizeChanged="BannerLayout_SizeChanged">
+        <controls:ArtworkPlaceholder />
+        <!-- Artwork is an overlay: its intrinsic pixel size must not drive the banner's measured height. -->
+        <Canvas>
+            <ContentPresenter x:Name="ArtworkHost"
+                Content="{Binding ArtworkContent, ElementName=BannerRoot}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        </Canvas>
+        <Border Background="{ThemeResource KoukeiHeroVerticalScrimBrush}" IsHitTestVisible="False" />
+        <Border Background="{ThemeResource KoukeiHeroHorizontalScrimBrush}" IsHitTestVisible="False" />
+        <Grid x:Name="IdentityAxis" Padding="{StaticResource KoukeiDetailBannerPadding}" VerticalAlignment="Bottom">
+            <StackPanel MaxWidth="{StaticResource KoukeiDetailIdentityMaxWidth}" HorizontalAlignment="Left" Spacing="{StaticResource KoukeiSpace24}">
+                <ContentPresenter Content="{Binding IdentityContent, ElementName=BannerRoot}" HorizontalContentAlignment="Stretch" />
+                <ContentPresenter x:Name="ActionsHost" Content="{Binding ActionsContent, ElementName=BannerRoot}" HorizontalContentAlignment="Stretch" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -35,6 +35,27 @@ public sealed class VideoSubtitleSidecarTests
         Assert.Equal(System.IO.Path.GetFullPath(expected), match);
     }
 
+    [Fact]
+    public void FindMatches_returns_every_supported_exact_and_language_sidecar()
+    {
+        using var temp = new TempDirectory();
+        var mediaPath = temp.GetPath("movie.mkv");
+        var exact = temp.GetPath("movie.srt");
+        var simplifiedChinese = temp.GetPath("movie.zh-CN.ass");
+        var english = temp.GetPath("movie.en.vtt");
+        File.WriteAllText(exact, "srt");
+        File.WriteAllText(simplifiedChinese, "ass");
+        File.WriteAllText(english, "vtt");
+        File.WriteAllText(temp.GetPath("another-movie.srt"), "unrelated");
+
+        var matches = VideoSubtitleSidecar.FindMatches(mediaPath);
+
+        Assert.Equal(3, matches.Count);
+        Assert.Contains(Path.GetFullPath(exact), matches);
+        Assert.Contains(Path.GetFullPath(simplifiedChinese), matches);
+        Assert.Contains(Path.GetFullPath(english), matches);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

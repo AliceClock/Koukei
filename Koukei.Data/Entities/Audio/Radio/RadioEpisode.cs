@@ -4,7 +4,7 @@ namespace Koukei.Data.Entities.Audio.Radio;
 
 public class RadioEpisode : Audio
 {
-    public override BaseItemKind Kind => BaseItemKind.RadioEpisode;
+    public override MediaItemKind Kind => MediaItemKind.RadioEpisode;
 
     public DateTimeOffset? AirDate { get; set; }
 
@@ -12,7 +12,4 @@ public class RadioEpisode : Audio
 
     public int? EpisodeNumber { get; set; } = 0;
 
-    public Guid? RadioId { get; set; }
-
-    public Radio? Radio { get; set; }
 }

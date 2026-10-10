@@ -1,0 +1,31 @@
+<UserControl x:Class="Koukei.UI.Controls.MediaPeopleSection"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Koukei.UI.Controls">
+    <UserControl.Resources>
+        <CollectionViewSource x:Name="GroupedPeople" IsSourceGrouped="True" />
+    </UserControl.Resources>
+    <Border Style="{StaticResource KoukeiDetailCardStyle}">
+        <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+            <controls:KoukeiSectionHeader>
+                <controls:KoukeiSectionHeader.TitleContent><TextBlock x:Name="Heading" Style="{StaticResource KoukeiSectionTitleTextStyle}" /></controls:KoukeiSectionHeader.TitleContent>
+                <controls:KoukeiSectionHeader.ActionsContent><Button x:Name="Manage" Click="Manage_Click" AutomationProperties.AutomationId="SectionManagePeople" /></controls:KoukeiSectionHeader.ActionsContent>
+            </controls:KoukeiSectionHeader>
+            <ListView x:Name="People" ItemsSource="{Binding Source={StaticResource GroupedPeople}}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Person_Click"
+                ItemContainerStyle="{StaticResource KoukeiShelfItemContainerStyle}" AutomationProperties.AutomationId="SectionPeople"
+                ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                <ListView.GroupStyle><GroupStyle><GroupStyle.HeaderTemplate><DataTemplate>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource KoukeiBodyStrongTextStyle}" />
+                </DataTemplate></GroupStyle.HeaderTemplate></GroupStyle></ListView.GroupStyle>
+                <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListView.ItemsPanel>
+                <ListView.ItemTemplate><DataTemplate x:DataType="controls:MediaPersonSummary">
+                    <StackPanel Width="{StaticResource KoukeiCreditCardMinimumWidth}" Spacing="{StaticResource KoukeiSpace8}" AutomationProperties.Name="{x:Bind Name}">
+                        <controls:CreditArtwork ImagePath="{x:Bind ImagePath}" Height="{StaticResource KoukeiCreditCardMinimumWidth}" DecodeWidth="256" AutomationProperties.Name="{x:Bind Name}" />
+                        <TextBlock Text="{x:Bind Name}" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Style="{StaticResource KoukeiBodyStrongTextStyle}" />
+                        <TextBlock Text="{x:Bind Roles}" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Style="{StaticResource KoukeiCaptionTextStyle}" ToolTipService.ToolTip="{x:Bind Roles}" />
+                    </StackPanel>
+                </DataTemplate></ListView.ItemTemplate>
+            </ListView>
+        </StackPanel>
+    </Border>
+</UserControl>

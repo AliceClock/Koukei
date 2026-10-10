@@ -1,4 +1,4 @@
-﻿namespace Koukei.Data.Enums;
+namespace Koukei.Data.Enums;
 
 public enum RoleKind
 {
@@ -50,5 +50,7 @@ public enum RoleKind
 
     Editor,
 
-    Translator
+    Translator,
+    Narrator,
+    Performer
 }

@@ -117,7 +117,7 @@ internal static class MotionHelper
 
         try
         {
-            if (Application.Current?.Resources.TryGetValue(resourceKey, out var value) == true &&
+            if (Microsoft.UI.Xaml.Application.Current?.Resources.TryGetValue(resourceKey, out var value) == true &&
                 value is double milliseconds)
             {
                 return TimeSpan.FromMilliseconds(milliseconds);
@@ -150,7 +150,7 @@ internal static class MotionHelper
 
         try
         {
-            if (Application.Current?.Resources.TryGetValue(resourceKey, out var value) == true &&
+            if (Microsoft.UI.Xaml.Application.Current?.Resources.TryGetValue(resourceKey, out var value) == true &&
                 value is double distance)
             {
                 return distance;

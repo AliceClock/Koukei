@@ -10,11 +10,23 @@ public enum UiBreakpoint
     Wide
 }
 
+public readonly record struct HeaderCommandLayout(
+    double SearchWidth,
+    bool ShowSortLabel,
+    bool ShowImportLabel);
+
 public static class ResponsiveLayout
 {
     public const double CompactUpperBound = 640;
+    public const double MediaContentCompactUpperBound = 480;
     public const double MediumUpperBound = 960;
     public const double ExpandedUpperBound = 1280;
+    public const double MainWindowMinimumWidth = MediaContentCompactUpperBound;
+    public const double MainWindowMinimumHeight = 520;
+    public const double MediaImportWindowMinimumWidth = 560;
+    public const double MediaImportWindowMinimumHeight = 480;
+    public const double MediaManagementWindowMinimumWidth = 560;
+    public const double MediaManagementWindowMinimumHeight = 520;
 
     public static UiBreakpoint Resolve(double availableWidth)
     {
@@ -33,11 +45,32 @@ public static class ResponsiveLayout
             : UiBreakpoint.Wide;
     }
 
-    public static Thickness GetPagePadding(UiBreakpoint breakpoint) => breakpoint switch
+    public static HeaderCommandLayout GetHeaderCommandLayout(UiBreakpoint breakpoint) =>
+        breakpoint == UiBreakpoint.Compact
+            ? new HeaderCommandLayout(SearchWidth: 180, ShowSortLabel: false, ShowImportLabel: false)
+            : new HeaderCommandLayout(SearchWidth: 280, ShowSortLabel: true, ShowImportLabel: true);
+
+    public static UiBreakpoint ResolveMediaContent(double availableWidth)
     {
-        UiBreakpoint.Compact => new Thickness(16),
-        UiBreakpoint.Medium => new Thickness(24),
-        UiBreakpoint.Expanded => new Thickness(24),
-        _ => new Thickness(40)
+        var breakpoint = Resolve(availableWidth);
+        return breakpoint == UiBreakpoint.Compact &&
+            availableWidth >= MediaContentCompactUpperBound
+                ? UiBreakpoint.Medium
+                : breakpoint;
+    }
+
+    public static string GetPagePaddingResourceKey(UiBreakpoint breakpoint) => breakpoint switch
+    {
+        UiBreakpoint.Compact => "KoukeiPagePaddingCompact",
+        UiBreakpoint.Medium or UiBreakpoint.Expanded => "KoukeiPagePaddingMedium",
+        _ => "KoukeiPagePaddingWide"
     };
+
+    public static Thickness GetPagePadding(UiBreakpoint breakpoint)
+    {
+        var key = GetPagePaddingResourceKey(breakpoint);
+        return Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(key, out var resource) && resource is Thickness padding
+            ? padding
+            : default;
+    }
 }

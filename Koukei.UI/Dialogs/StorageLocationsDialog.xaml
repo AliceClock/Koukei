@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog x:Class="Koukei.UI.Dialogs.StorageLocationsDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Koukei.UI.Controls"
+    x:Uid="StorageLocationsDialog" DefaultButton="Primary"
+    IsPrimaryButtonEnabled="{x:Bind Model.CanSave, Mode=OneWay}"
+    PrimaryButtonClick="Save_Click" Opened="Dialog_Opened" Closed="Dialog_Closed">
+    <controls:KoukeiDialogScaffold LayoutProfile="Standard">
+        <controls:KoukeiDialogScaffold.Body>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+                    <TextBlock x:Uid="StorageLocations_Description" TextWrapping="Wrap" />
+                    <ListView x:Name="RootsList" ItemsSource="{x:Bind Model.Items}" SelectionChanged="Root_Selected"
+                        IsEnabled="{x:Bind Model.CanEdit, Mode=OneWay}"
+                        MaxHeight="{StaticResource KoukeiStorageLocationsListMaxHeight}"
+                        x:Uid="StorageLocations_List" SelectionMode="Single">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Spacing="{StaticResource KoukeiSpace4}" Padding="{StaticResource KoukeiCardPadding}">
+                                    <TextBlock Text="{Binding Path}" TextWrapping="Wrap" MaxLines="2" ToolTipService.ToolTip="{Binding Path}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                                        <TextBlock x:Uid="StorageLocations_FileCount" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                                        <TextBlock Text="{Binding FileCount}" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <controls:KoukeiPageToolbar>
+                        <controls:KoukeiPageToolbar.SearchContent>
+                            <Button x:Uid="StorageLocations_Add" Click="Add_Click" IsEnabled="{x:Bind Model.CanEdit, Mode=OneWay}" />
+                        </controls:KoukeiPageToolbar.SearchContent>
+                        <controls:KoukeiPageToolbar.FilterContent>
+                                <Button x:Uid="StorageLocations_Refresh" Click="Refresh_Click" IsEnabled="{x:Bind Model.CanEdit, Mode=OneWay}" />
+                        </controls:KoukeiPageToolbar.FilterContent>
+                        <controls:KoukeiPageToolbar.SortContent>
+                                <Button x:Uid="StorageLocations_More" Click="More_Click" IsEnabled="{x:Bind Model.CanLoadMore, Mode=OneWay}" />
+                        </controls:KoukeiPageToolbar.SortContent>
+                    </controls:KoukeiPageToolbar>
+                    <Button x:Uid="StorageLocations_Scan" AutomationProperties.AutomationId="StorageLocationsScan"
+                        Click="Scan_Click" IsEnabled="{x:Bind Model.CanScan, Mode=OneWay}" HorizontalAlignment="Left" />
+                    <TextBlock x:Uid="StorageLocations_ScanHint" TextWrapping="Wrap" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                    <TextBlock Text="{x:Bind Model.Mode, Mode=OneWay}" TextWrapping="Wrap" />
+                    <TextBox x:Name="PathBox" x:Uid="StorageLocations_Path" Text="{x:Bind Model.Path, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        IsEnabled="{x:Bind Model.CanEdit, Mode=OneWay}" />
+                    <ProgressRing IsActive="{x:Bind Model.IsBusy, Mode=OneWay}" HorizontalAlignment="Left"
+                        Width="{StaticResource KoukeiSpace24}" Height="{StaticResource KoukeiSpace24}" />
+                    <InfoBar Message="{x:Bind Model.Status, Mode=OneWay}" IsOpen="{x:Bind Model.HasError, Mode=OneWay}"
+                        Severity="Error" IsClosable="False" AutomationProperties.LiveSetting="Polite"
+                        controls:InfoBarFeedback.Kind="Feedback" Style="{StaticResource KoukeiInfoBarStyle}" />
+                </StackPanel>
+            </ScrollViewer>
+        </controls:KoukeiDialogScaffold.Body>
+    </controls:KoukeiDialogScaffold>
+</ContentDialog>

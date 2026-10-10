@@ -1,5 +1,5 @@
-using Koukei.Bus.Models;
-using Koukei.Bus.Services;
+using Koukei.Application.Models;
+using Koukei.Application.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
@@ -12,6 +12,7 @@ internal static class PlaylistPickerHelper
     public static async Task<PlaylistSummary?> ChooseOrCreateAsync(
         XamlRoot xamlRoot,
         IPlaylistBus playlistBus,
+        IMediaLifecycleBus lifecycle,
         Func<string, string, string> getString)
     {
         ArgumentNullException.ThrowIfNull(xamlRoot);
@@ -77,6 +78,6 @@ internal static class PlaylistPickerHelper
             return null;
         }
 
-        return await playlistBus.CreateAsync(nameBox.Text);
+        return await lifecycle.CreatePlaylistAsync(nameBox.Text);
     }
 }

@@ -5,8 +5,9 @@ public sealed class AudioPlaybackStateChangedEventArgs(AudioPlaybackState state)
     public AudioPlaybackState State { get; } = state;
 }
 
-public sealed class AudioMediaChangedEventArgs(AudioMediaMetadata metadata) : EventArgs
+public sealed class AudioMediaChangedEventArgs(AudioMediaMetadata metadata, Guid sessionId = default) : EventArgs
 {
+    public Guid SessionId { get; } = sessionId;
     public AudioMediaMetadata Metadata { get; } = metadata;
 }
 

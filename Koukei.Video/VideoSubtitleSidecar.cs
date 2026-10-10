@@ -8,30 +8,25 @@ public static class VideoSubtitleSidecar
     public static IReadOnlyList<string> SupportedExtensions => Extensions;
 
     public static string? FindMatch(string mediaFilePath)
+        => FindMatches(mediaFilePath).FirstOrDefault();
+
+    /// <summary>Returns every subtitle sidecar belonging to a local video file.</summary>
+    public static IReadOnlyList<string> FindMatches(string mediaFilePath)
     {
         if (string.IsNullOrWhiteSpace(mediaFilePath))
         {
-            return null;
+            return [];
         }
 
         try
         {
-            foreach (var extension in Extensions)
-            {
-                var candidate = Path.ChangeExtension(mediaFilePath, extension);
-                if (File.Exists(candidate))
-                {
-                    return Path.GetFullPath(candidate);
-                }
-            }
-
             var directoryPath = Path.GetDirectoryName(mediaFilePath);
             var mediaName = Path.GetFileNameWithoutExtension(mediaFilePath);
             if (string.IsNullOrWhiteSpace(directoryPath) ||
                 string.IsNullOrWhiteSpace(mediaName) ||
                 !Directory.Exists(directoryPath))
             {
-                return null;
+                return [];
             }
 
             var languagePrefix = $"{mediaName}.";
@@ -40,10 +35,22 @@ public static class VideoSubtitleSidecar
                 .Where(path => Extensions.Contains(
                     Path.GetExtension(path),
                     StringComparer.OrdinalIgnoreCase))
-                .Where(path => Path.GetFileNameWithoutExtension(path).StartsWith(
-                    languagePrefix,
+                .Where(path => string.Equals(
+                    Path.GetFileNameWithoutExtension(path),
+                    mediaName,
+                    StringComparison.OrdinalIgnoreCase) ||
+                    Path.GetFileNameWithoutExtension(path).StartsWith(
+                        languagePrefix,
+                        StringComparison.OrdinalIgnoreCase))
+                // Existing playback expects an exact sibling such as
+                // movie.srt before language-qualified variants.  Import uses
+                // every match, but retains this deterministic priority for
+                // the legacy single-subtitle caller.
+                .OrderBy(path => !string.Equals(
+                    Path.GetFileNameWithoutExtension(path),
+                    mediaName,
                     StringComparison.OrdinalIgnoreCase))
-                .OrderBy(path => Array.FindIndex(
+                .ThenBy(path => Array.FindIndex(
                     Extensions,
                     extension => string.Equals(
                         extension,
@@ -51,7 +58,7 @@ public static class VideoSubtitleSidecar
                         StringComparison.OrdinalIgnoreCase)))
                 .ThenBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
                 .Select(Path.GetFullPath)
-                .FirstOrDefault();
+                .ToArray();
         }
         catch (Exception ex) when (ex is
             ArgumentException or
@@ -59,7 +66,7 @@ public static class VideoSubtitleSidecar
             NotSupportedException or
             UnauthorizedAccessException)
         {
-            return null;
+            return [];
         }
     }
 }

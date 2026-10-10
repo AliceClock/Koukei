@@ -1,335 +1,669 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ResourceDictionary
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Koukei.UI.Controls">
-
-    <Style x:Key="KoukeiPageTitleTextStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
-        <Setter Property="TextWrapping" Value="Wrap" />
-        <Setter Property="MaxLines" Value="2" />
-    </Style>
-
-    <Style x:Key="KoukeiSectionTitleTextStyle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
-        <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
-
-    <Style x:Key="KoukeiBodyStrongTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
-        <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
-
-    <Style x:Key="KoukeiMetadataTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
-        <Setter Property="Foreground" Value="{ThemeResource KoukeiTextSecondaryBrush}" />
-        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-
-    <Style x:Key="KoukeiTimeCodeTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
-        <Setter Property="Foreground" Value="{ThemeResource KoukeiTextSecondaryBrush}" />
-    </Style>
-
-    <Style x:Key="KoukeiPageStatusBarStyle" TargetType="controls:PageStatusBar">
-        <Setter Property="MinHeight" Value="40" />
-        <Setter Property="Padding" Value="24,8" />
-        <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceSecondaryBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource KoukeiCardStrokeBrush}" />
-        <Setter Property="BorderThickness" Value="0,1,0,0" />
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="VerticalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="controls:PageStatusBar">
-                    <Border
-                        Padding="{TemplateBinding Padding}"
-                        Background="{TemplateBinding Background}"
-                        BorderBrush="{TemplateBinding BorderBrush}"
-                        BorderThickness="{TemplateBinding BorderThickness}">
-                        <ContentPresenter
-                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                            Content="{TemplateBinding Content}"
-                            ContentTemplate="{TemplateBinding ContentTemplate}" />
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-        <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
-        <Setter Property="Padding" Value="{StaticResource KoukeiControlPadding}" />
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusMedium}" />
-    </Style>
-
-    <Style x:Key="KoukeiAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-        <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
-        <Setter Property="Padding" Value="{StaticResource KoukeiControlPadding}" />
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusMedium}" />
-    </Style>
-
-    <Style x:Key="KoukeiIconButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-        <Setter Property="Width" Value="{StaticResource KoukeiControlTargetSize}" />
-        <Setter Property="Height" Value="{StaticResource KoukeiControlTargetSize}" />
-        <Setter Property="MinWidth" Value="{StaticResource KoukeiControlTargetSize}" />
-        <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
-        <Setter Property="Padding" Value="8" />
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusMedium}" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-
-    <Style
-        x:Key="KoukeiCommandBarIconButtonStyle"
-        TargetType="AppBarButton"
-        BasedOn="{StaticResource DefaultAppBarButtonStyle}">
-        <Setter Property="Width" Value="{StaticResource KoukeiCommandBarTargetSize}" />
-        <Setter Property="Height" Value="{StaticResource KoukeiCommandBarTargetSize}" />
-        <Setter Property="MinWidth" Value="{StaticResource KoukeiCommandBarTargetSize}" />
-        <Setter Property="MinHeight" Value="{StaticResource KoukeiCommandBarTargetSize}" />
-        <Setter Property="Padding" Value="8" />
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusMedium}" />
-        <Setter Property="LabelPosition" Value="Collapsed" />
-        <Setter Property="UseSystemFocusVisuals" Value="True" />
-    </Style>
-
-    <Style x:Key="KoukeiPrimaryPlaybackButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-        <Setter Property="Width" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
-        <Setter Property="Height" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
-        <Setter Property="MinWidth" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
-        <Setter Property="MinHeight" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
-        <Setter Property="Padding" Value="12" />
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusRound}" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-
-    <!--
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:helpers="using:Koukei.UI.Helpers" xmlns:controls="using:Koukei.UI.Controls">
+  <Style x:Key="KoukeiInfoBarStyle" TargetType="InfoBar">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+    <Setter Property="controls:InfoBarFeedback.IsEnabled" Value="True" />
+  </Style>
+  <Style TargetType="InfoBar" BasedOn="{StaticResource KoukeiInfoBarStyle}" />
+  <!-- Text without an explicit style also uses the app typeface; local FontFamily values (Consolas, icon fonts) still win. -->
+  <Style TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+  </Style>
+  <Style TargetType="RichTextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+  </Style>
+  <Style x:Key="KoukeiDisplayTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource KoukeiDisplayFontSize}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextPrimaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="MaxLines" Value="2" />
+  </Style>
+  <Style x:Key="KoukeiPageTitleTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource KoukeiPageTitleFontSize}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextPrimaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="MaxLines" Value="2" />
+  </Style>
+  <Style x:Key="KoukeiSectionTitleTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource KoukeiSectionTitleFontSize}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextPrimaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style x:Key="KoukeiBodyTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource KoukeiBodyFontSize}" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextPrimaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style x:Key="KoukeiCaptionTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource KoukeiCaptionFontSize}" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextSecondaryBrush}" />
+  </Style>
+  <Style x:Key="KoukeiHeroMetadataTextStyle" TargetType="TextBlock" BasedOn="{StaticResource KoukeiBodyTextStyle}">
+    <Setter Property="FontSize" Value="{StaticResource KoukeiDetailMetadataFontSize}" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextSecondaryBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextAlignment" Value="Left" />
+  </Style>
+  <Style x:Key="KoukeiHeroGenresTextStyle" TargetType="TextBlock" BasedOn="{StaticResource KoukeiBodyTextStyle}">
+    <Setter Property="Opacity" Value="0.82" />
+    <Setter Property="MaxLines" Value="2" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="TextAlignment" Value="Left" />
+  </Style>
+  <Style x:Key="KoukeiBodyStrongTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style x:Key="KoukeiMetadataTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextSecondaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style x:Key="KoukeiTimeCodeTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextSecondaryBrush}" />
+  </Style>
+  <Style x:Key="KoukeiPageStatusBarStyle" TargetType="controls:PageStatusBar">
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiWorkspaceStatusBarPadding}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="controls:PageStatusBar">
+          <Grid x:Name="FooterLayout" MaxWidth="{TemplateBinding ContentMaxWidth}" Padding="{TemplateBinding Padding}" HorizontalAlignment="Stretch" ColumnSpacing="12">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ContentPresenter x:Name="StatusPresenter" Grid.Column="0" HorizontalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Content="{TemplateBinding StatusContent}" />
+            <ContentPresenter x:Name="ActionsPresenter" Grid.Column="1" HorizontalAlignment="Right" HorizontalContentAlignment="Right" VerticalContentAlignment="Center" Content="{TemplateBinding ActionsContent}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiControlPadding}" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+  </Style>
+  <Style x:Key="KoukeiMediaListItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiMediaListRowMinHeight}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusSmall}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+  </Style>
+  <Style x:Key="KoukeiWorkspaceListItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource KoukeiMediaListItemStyle}">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiWorkspaceRowMinHeight}" />
+  </Style>
+  <Style x:Key="KoukeiMediaListStyle" TargetType="ListView">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="ItemContainerStyle" Value="{StaticResource KoukeiMediaListItemStyle}" />
+  </Style>
+  <Style x:Key="KoukeiMediaListRowStyle" TargetType="Grid">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiMediaListRowMinHeight}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiMediaListRowPadding}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style x:Key="KoukeiMediaListArtworkStyle" TargetType="Border">
+    <Setter Property="Height" Value="{StaticResource KoukeiMediaListArtworkHeight}" />
+    <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceSecondaryBrush}" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusSmall}" />
+  </Style>
+  <Style x:Key="KoukeiStateIconStyle" TargetType="FontIcon">
+    <Setter Property="FontSize" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextSecondaryBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <!-- Row activation stays separate from selection. The native ListViewItem owns
+         hover/pressed/selected feedback so content never paints a second hover layer. -->
+  <Style x:Key="KoukeiListItemContentButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextPrimaryBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusSmall}" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" AutomationProperties.AccessibilityView="Raw" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="KoukeiWorkspaceRowButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiListItemContentButtonStyle}">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiWorkspaceRowMinHeight}" />
+  </Style>
+  <Style x:Key="KoukeiPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiControlPadding}" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="Background" Value="{ThemeResource KoukeiAccentBrush}" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextOnAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiAccentBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <ContentPresenter x:Name="ContentPresenter" Background="{TemplateBinding Background}" BackgroundSizing="{TemplateBinding BackgroundSizing}" Foreground="{TemplateBinding Foreground}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" ContentTransitions="{TemplateBinding ContentTransitions}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" AutomationProperties.AccessibilityView="Raw">
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="PointerOver">
+                  <VisualState.Setters>
+                    <Setter Target="ContentPresenter.Background" Value="{ThemeResource KoukeiAccentHoverBrush}" />
+                    <Setter Target="ContentPresenter.BorderBrush" Value="{ThemeResource KoukeiAccentHoverBrush}" />
+                    <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource KoukeiTextOnAccentBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Pressed">
+                  <VisualState.Setters>
+                    <Setter Target="ContentPresenter.Background" Value="{ThemeResource KoukeiAccentPressedBrush}" />
+                    <Setter Target="ContentPresenter.BorderBrush" Value="{ThemeResource KoukeiAccentPressedBrush}" />
+                    <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource KoukeiTextOnAccentBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                    <Setter Target="ContentPresenter.Background" Value="{ThemeResource ButtonBackgroundDisabled}" />
+                    <Setter Target="ContentPresenter.BorderBrush" Value="{ThemeResource ButtonBorderBrushDisabled}" />
+                    <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource ButtonForegroundDisabled}" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+          </ContentPresenter>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="KoukeiSecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiControlPadding}" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+  </Style>
+  <Style x:Key="KoukeiIconButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="Width" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="Height" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="MinWidth" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextPrimaryBrush}" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="KoukeiFloatingPlayerStyle" TargetType="Border">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiMiniPlayerHeight}" />
+    <Setter Property="MaxWidth" Value="{StaticResource KoukeiMiniPlayerMaxWidth}" />
+    <Setter Property="Margin" Value="{StaticResource KoukeiMiniPlayerMargin}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiMiniPlayerPadding}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceRaisedBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusHero}" />
+  </Style>
+  <Style x:Key="KoukeiQueueIconButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiIconButtonStyle}">
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style x:Key="KoukeiSearchInputTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource AutoSuggestBoxTextBoxStyle}">
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="TextAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="KoukeiSearchBoxStyle" TargetType="AutoSuggestBox">
+    <Setter Property="Height" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiControlTargetSize}" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="TextBoxStyle" Value="{StaticResource KoukeiSearchInputTextBoxStyle}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="KoukeiSortButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+  </Style>
+  <Style x:Key="KoukeiTagStyle" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusSmall}" />
+    <Setter Property="Padding" Value="8,4" />
+  </Style>
+  <!-- Status tags always pair a glyph with text so state never depends on color alone. -->
+  <Style x:Key="KoukeiStatusTagStyle" TargetType="Border" BasedOn="{StaticResource KoukeiTagStyle}">
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="KoukeiAttentionTagStyle" TargetType="Border" BasedOn="{StaticResource KoukeiStatusTagStyle}">
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiWarningBrush}" />
+  </Style>
+  <Style x:Key="KoukeiStatusGlyphStyle" TargetType="FontIcon">
+    <Setter Property="FontSize" Value="{StaticResource KoukeiStatusGlyphSize}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextSecondaryBrush}" />
+  </Style>
+  <Style x:Key="KoukeiAttentionGlyphStyle" TargetType="FontIcon" BasedOn="{StaticResource KoukeiStatusGlyphStyle}">
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiWarningBrush}" />
+  </Style>
+  <Style x:Key="KoukeiQueueDockStyle" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceRaisedBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiQueueOutlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusCard}" />
+    <Setter Property="Margin" Value="{StaticResource KoukeiQueueDockMargin}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiQueuePanelPadding}" />
+  </Style>
+  <Style x:Key="KoukeiQueueDrawerStyle" TargetType="Border" BasedOn="{StaticResource KoukeiQueueDockStyle}">
+    <Setter Property="Margin" Value="{StaticResource KoukeiQueueDrawerMargin}" />
+  </Style>
+  <Style x:Key="KoukeiPanelCardStyle" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusCard}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiCardPadding}" />
+  </Style>
+  <Style x:Key="KoukeiDetailCardStyle" TargetType="Border" BasedOn="{StaticResource KoukeiPanelCardStyle}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiDetailCardPadding}" />
+  </Style>
+  <!-- Bordered cards in the detail information column and the version card. -->
+  <Style x:Key="KoukeiDetailSideCardStyle" TargetType="Border" BasedOn="{StaticResource KoukeiPanelCardStyle}">
+    <Setter Property="Padding" Value="{StaticResource KoukeiDetailSideCardPadding}" />
+  </Style>
+  <Style x:Key="KoukeiDetailListItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource KoukeiMediaListItemStyle}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusCard}" />
+    <Setter Property="Margin" Value="{StaticResource KoukeiDetailItemMargin}" />
+  </Style>
+  <Style x:Key="KoukeiFilterChipStyle" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+    <Setter Property="MinWidth" Value="84" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceSecondaryBrush}" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiTextPrimaryBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="ChipSurface" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{ThemeResource KoukeiStrokeBrush}" BorderThickness="1" CornerRadius="{TemplateBinding CornerRadius}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
+              <FontIcon x:Name="CheckedSignal" FontSize="12" Glyph="" Opacity="0" />
+              <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+            </StackPanel>
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="PointerOver">
+                  <VisualState.Setters>
+                    <Setter Target="ChipSurface.Background" Value="{ThemeResource KoukeiAccentSoftBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Pressed">
+                  <VisualState.Setters>
+                    <Setter Target="ChipSurface.BorderBrush" Value="{ThemeResource KoukeiAccentPressedBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Disabled" />
+              </VisualStateGroup>
+              <VisualStateGroup x:Name="CheckStates">
+                <VisualState x:Name="Unchecked" />
+                <VisualState x:Name="Checked">
+                  <VisualState.Setters>
+                    <Setter Target="CheckedSignal.Opacity" Value="1" />
+                    <Setter Target="ChipSurface.Background" Value="{ThemeResource KoukeiAccentSoftBrush}" />
+                    <Setter Target="ChipSurface.BorderBrush" Value="{ThemeResource KoukeiAccentBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Indeterminate">
+                  <VisualState.Setters>
+                    <Setter Target="CheckedSignal.Opacity" Value="1" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- Status chips in dense workspaces (媒体管理): the same states and check signal as filter chips, in a 32 px pill. -->
+  <Style x:Key="KoukeiStatusChipStyle" TargetType="ToggleButton" BasedOn="{StaticResource KoukeiFilterChipStyle}">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusPill}" />
+    <Setter Property="FontWeight" Value="Normal" />
+  </Style>
+  <Style x:Key="KoukeiOnImageIconButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="MinWidth" Value="40" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusRound}" />
+    <Setter Property="Foreground" Value="{ThemeResource KoukeiOnImageTextBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="KoukeiHeroPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiPrimaryButtonStyle}">
+    <Setter Property="MinWidth" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiControlPadding}" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+  </Style>
+  <Style x:Key="KoukeiHeroSecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiSecondaryButtonStyle}">
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+  </Style>
+  <Style x:Key="KoukeiHeroIconButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiHeroSecondaryButtonStyle}">
+    <Setter Property="Width" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+    <Setter Property="MinWidth" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiCardPadding}" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
+  <Style x:Key="KoukeiCommandBarIconButtonStyle" TargetType="AppBarButton" BasedOn="{StaticResource DefaultAppBarButtonStyle}">
+    <Setter Property="Width" Value="{StaticResource KoukeiCommandBarTargetSize}" />
+    <Setter Property="Height" Value="{StaticResource KoukeiCommandBarTargetSize}" />
+    <Setter Property="MinWidth" Value="{StaticResource KoukeiCommandBarTargetSize}" />
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiCommandBarTargetSize}" />
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="LabelPosition" Value="Collapsed" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+  </Style>
+  <Style x:Key="KoukeiPrimaryPlaybackButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+    <Setter Property="Width" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+    <Setter Property="Height" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+    <Setter Property="MinWidth" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+    <Setter Property="MinHeight" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+    <Setter Property="Padding" Value="12" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusRound}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <!--
         Playback queues use the selected background for the item chosen by the
         user and render the currently playing marker inside their data template.
         A single presenter avoids the stock inline check/selection indicators,
         which otherwise add overlapping visual layers and shift row content.
     -->
-    <Style
-        x:Key="KoukeiPlaybackQueueItemContainerStyle"
-        TargetType="ListViewItem"
-        BasedOn="{StaticResource DefaultListViewItemStyle}">
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusSmall}" />
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="Margin" Value="0,2,12,2" />
-        <Setter Property="MinWidth" Value="0" />
-        <Setter Property="Padding" Value="6,4" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ListViewItem">
-                    <ListViewItemPresenter
-                        x:Name="Root"
-                        Background="{TemplateBinding Background}"
-                        Control.IsTemplateFocusTarget="True"
-                        CheckBrush="{ThemeResource ListViewItemCheckBrush}"
-                        ContentMargin="{TemplateBinding Padding}"
-                        ContentTransitions="{TemplateBinding ContentTransitions}"
-                        CornerRadius="{TemplateBinding CornerRadius}"
-                        DisabledOpacity="{ThemeResource ListViewItemDisabledThemeOpacity}"
-                        DragBackground="{ThemeResource ListViewItemDragBackground}"
-                        DragForeground="{ThemeResource ListViewItemDragForeground}"
-                        DragOpacity="{ThemeResource ListViewItemDragThemeOpacity}"
-                        FocusBorderBrush="{ThemeResource ListViewItemFocusBorderBrush}"
-                        FocusSecondaryBorderBrush="{ThemeResource ListViewItemFocusSecondaryBorderBrush}"
-                        FocusVisualMargin="{TemplateBinding FocusVisualMargin}"
-                        FocusVisualPrimaryBrush="{TemplateBinding FocusVisualPrimaryBrush}"
-                        FocusVisualPrimaryThickness="{TemplateBinding FocusVisualPrimaryThickness}"
-                        FocusVisualSecondaryBrush="{TemplateBinding FocusVisualSecondaryBrush}"
-                        FocusVisualSecondaryThickness="{TemplateBinding FocusVisualSecondaryThickness}"
-                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                        PlaceholderBackground="{ThemeResource ListViewItemPlaceholderBackground}"
-                        PointerOverBackground="{ThemeResource ListViewItemBackgroundPointerOver}"
-                        PointerOverForeground="{ThemeResource ListViewItemForegroundPointerOver}"
-                        PressedBackground="{ThemeResource ListViewItemBackgroundPressed}"
-                        ReorderHintOffset="{ThemeResource ListViewItemReorderHintThemeOffset}"
-                        SelectedBackground="{ThemeResource ListViewItemBackgroundSelected}"
-                        SelectedDisabledBackground="{ThemeResource ListViewItemBackgroundSelectedDisabled}"
-                        SelectedForeground="{ThemeResource ListViewItemForegroundSelected}"
-                        SelectedPointerOverBackground="{ThemeResource ListViewItemBackgroundSelectedPointerOver}"
-                        SelectedPressedBackground="{ThemeResource ListViewItemBackgroundSelectedPressed}"
-                        SelectionCheckMarkVisualEnabled="False"
-                        SelectionIndicatorVisualEnabled="False"
-                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="KoukeiCardStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource KoukeiSurfacePrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource KoukeiCardStrokeBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusLarge}" />
-        <Setter Property="Padding" Value="{StaticResource KoukeiCardPadding}" />
-    </Style>
-
-    <!-- Media cards retain the lighter native WinUI card appearance while sharing
+  <Style x:Key="KoukeiPlaybackQueueItemContainerStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusSmall}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Margin" Value="0,2,12,2" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListViewItem">
+          <ListViewItemPresenter x:Name="Root" Background="{TemplateBinding Background}" Control.IsTemplateFocusTarget="True" CheckBrush="{ThemeResource ListViewItemCheckBrush}" ContentMargin="{TemplateBinding Padding}" ContentTransitions="{TemplateBinding ContentTransitions}" CornerRadius="{TemplateBinding CornerRadius}" DisabledOpacity="{ThemeResource ListViewItemDisabledThemeOpacity}" DragBackground="{ThemeResource ListViewItemDragBackground}" DragForeground="{ThemeResource ListViewItemDragForeground}" DragOpacity="{ThemeResource ListViewItemDragThemeOpacity}" FocusBorderBrush="{ThemeResource ListViewItemFocusBorderBrush}" FocusSecondaryBorderBrush="{ThemeResource ListViewItemFocusSecondaryBorderBrush}" FocusVisualMargin="{TemplateBinding FocusVisualMargin}" FocusVisualPrimaryBrush="{TemplateBinding FocusVisualPrimaryBrush}" FocusVisualPrimaryThickness="{TemplateBinding FocusVisualPrimaryThickness}" FocusVisualSecondaryBrush="{TemplateBinding FocusVisualSecondaryBrush}" FocusVisualSecondaryThickness="{TemplateBinding FocusVisualSecondaryThickness}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" PlaceholderBackground="{ThemeResource ListViewItemPlaceholderBackground}" PointerOverBackground="{ThemeResource ListViewItemBackgroundPointerOver}" PointerOverForeground="{ThemeResource ListViewItemForegroundPointerOver}" PressedBackground="{ThemeResource ListViewItemBackgroundPressed}" ReorderHintOffset="{ThemeResource ListViewItemReorderHintThemeOffset}" SelectedBackground="{ThemeResource ListViewItemBackgroundSelected}" SelectedDisabledBackground="{ThemeResource ListViewItemBackgroundSelectedDisabled}" SelectedForeground="{ThemeResource ListViewItemForegroundSelected}" SelectedPointerOverBackground="{ThemeResource ListViewItemBackgroundSelectedPointerOver}" SelectedPressedBackground="{ThemeResource ListViewItemBackgroundSelectedPressed}" SelectionCheckMarkVisualEnabled="False" SelectionIndicatorVisualEnabled="False" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- Media cards retain the lighter native WinUI card appearance while sharing
          the current spacing, focus, and high-contrast behavior. -->
-    <Style x:Key="KoukeiMediaCardStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusMedium}" />
-        <Setter Property="Padding" Value="8" />
-    </Style>
-
-    <Style x:Key="KoukeiMediaCardItemContainerStyle" TargetType="GridViewItem">
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="VerticalContentAlignment" Value="Stretch" />
-        <Setter Property="CornerRadius" Value="{StaticResource KoukeiCornerRadiusMedium}" />
-        <Setter Property="UseSystemFocusVisuals" Value="True" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="GridViewItem">
-                    <Grid x:Name="RootGrid" Background="Transparent">
-                        <VisualStateManager.VisualStateGroups>
-                            <VisualStateGroup x:Name="CommonStates">
-                                <VisualState x:Name="Normal">
-                                    <Storyboard>
-                                        <DoubleAnimation
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Opacity"
-                                            To="0"
-                                            Duration="0:0:0.12" />
-                                    </Storyboard>
-                                </VisualState>
-                                <VisualState x:Name="PointerOver">
-                                    <Storyboard>
-                                        <ObjectAnimationUsingKeyFrames
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Background">
-                                            <DiscreteObjectKeyFrame
-                                                KeyTime="0"
-                                                Value="{ThemeResource ListViewItemBackgroundPointerOver}" />
-                                        </ObjectAnimationUsingKeyFrames>
-                                        <DoubleAnimation
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Opacity"
-                                            To="1"
-                                            Duration="0:0:0.12" />
-                                    </Storyboard>
-                                </VisualState>
-                                <VisualState x:Name="Pressed">
-                                    <Storyboard>
-                                        <ObjectAnimationUsingKeyFrames
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Background">
-                                            <DiscreteObjectKeyFrame
-                                                KeyTime="0"
-                                                Value="{ThemeResource ListViewItemBackgroundPressed}" />
-                                        </ObjectAnimationUsingKeyFrames>
-                                        <DoubleAnimation
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Opacity"
-                                            To="1"
-                                            Duration="0:0:0.06" />
-                                    </Storyboard>
-                                </VisualState>
-                                <VisualState x:Name="Selected">
-                                    <Storyboard>
-                                        <ObjectAnimationUsingKeyFrames
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Background">
-                                            <DiscreteObjectKeyFrame
-                                                KeyTime="0"
-                                                Value="{ThemeResource ListViewItemBackgroundSelected}" />
-                                        </ObjectAnimationUsingKeyFrames>
-                                        <DoubleAnimation
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Opacity"
-                                            To="1"
-                                            Duration="0:0:0.12" />
-                                    </Storyboard>
-                                </VisualState>
-                                <VisualState x:Name="SelectedUnfocused">
-                                    <Storyboard>
-                                        <ObjectAnimationUsingKeyFrames
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Background">
-                                            <DiscreteObjectKeyFrame
-                                                KeyTime="0"
-                                                Value="{ThemeResource ListViewItemBackgroundSelected}" />
-                                        </ObjectAnimationUsingKeyFrames>
-                                        <DoubleAnimation
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Opacity"
-                                            To="1"
-                                            Duration="0:0:0.12" />
-                                    </Storyboard>
-                                </VisualState>
-                                <VisualState x:Name="SelectedPointerOver">
-                                    <Storyboard>
-                                        <ObjectAnimationUsingKeyFrames
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Background">
-                                            <DiscreteObjectKeyFrame
-                                                KeyTime="0"
-                                                Value="{ThemeResource ListViewItemBackgroundSelectedPointerOver}" />
-                                        </ObjectAnimationUsingKeyFrames>
-                                        <DoubleAnimation
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Opacity"
-                                            To="1"
-                                            Duration="0:0:0.12" />
-                                    </Storyboard>
-                                </VisualState>
-                                <VisualState x:Name="SelectedPressed">
-                                    <Storyboard>
-                                        <ObjectAnimationUsingKeyFrames
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Background">
-                                            <DiscreteObjectKeyFrame
-                                                KeyTime="0"
-                                                Value="{ThemeResource ListViewItemBackgroundSelectedPressed}" />
-                                        </ObjectAnimationUsingKeyFrames>
-                                        <DoubleAnimation
-                                            Storyboard.TargetName="StateOverlay"
-                                            Storyboard.TargetProperty="Opacity"
-                                            To="1"
-                                            Duration="0:0:0.06" />
-                                    </Storyboard>
-                                </VisualState>
-                                <VisualState x:Name="Disabled">
-                                    <Storyboard>
-                                        <DoubleAnimation
-                                            Storyboard.TargetName="RootGrid"
-                                            Storyboard.TargetProperty="Opacity"
-                                            To="0.4"
-                                            Duration="0" />
-                                    </Storyboard>
-                                </VisualState>
-                            </VisualStateGroup>
-                        </VisualStateManager.VisualStateGroups>
-
-                        <ContentPresenter
-                            Content="{TemplateBinding Content}"
-                            ContentTemplate="{TemplateBinding ContentTemplate}"
-                            ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"
-                            ContentTransitions="{TemplateBinding ContentTransitions}"
-                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
-
-                        <Border
-                            x:Name="StateOverlay"
-                            Background="Transparent"
-                            CornerRadius="{TemplateBinding CornerRadius}"
-                            IsHitTestVisible="False"
-                            Opacity="0" />
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="KoukeiStateActionButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiAccentButtonStyle}">
-    </Style>
+  <Style x:Key="KoukeiMediaCardStyle" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource KoukeiSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource KoukeiStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusCard}" />
+    <Setter Property="Padding" Value="8" />
+  </Style>
+  <!-- The artwork is a separate rounded surface above the full-width text region. -->
+  <Style x:Key="KoukeiCardArtworkStyle" TargetType="Border">
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="helpers:RoundedClip.CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+  </Style>
+  <Style x:Key="KoukeiLibraryCardStyle" TargetType="Border" BasedOn="{StaticResource KoukeiMediaCardStyle}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiMediaCardInset}" />
+  </Style>
+  <Style x:Key="KoukeiMediaCardTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource KoukeiBodyStrongTextStyle}">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="TextAlignment" Value="Left" />
+    <Setter Property="MaxLines" Value="1" />
+    <Setter Property="TextWrapping" Value="NoWrap" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style x:Key="KoukeiMediaCardCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource KoukeiCaptionTextStyle}">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="TextAlignment" Value="Left" />
+    <Setter Property="MaxLines" Value="1" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style x:Key="KoukeiMediaCardInfoStyle" TargetType="StackPanel">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiDetailMemberTextPadding}" />
+    <Setter Property="Spacing" Value="{StaticResource KoukeiSpace4}" />
+  </Style>
+  <Style x:Key="KoukeiMediaCardPlayButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiOnImageIconButtonStyle}">
+    <Setter Property="Width" Value="52" />
+    <Setter Property="Height" Value="52" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{ThemeResource KoukeiAccentBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusRound}" />
+  </Style>
+  <Style x:Key="KoukeiLandscapeCardStyle" TargetType="Border" BasedOn="{StaticResource KoukeiMediaCardStyle}">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusCard}" />
+  </Style>
+  <Style x:Key="KoukeiShelfItemContainerStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusCard}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0,0,16,0" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+    <!-- The stock ListViewItemPresenter insets its backplate by 4 DIP on
+             either side, independently of Padding. Cards need the state surface
+             to share the content bounds instead of exposing that inset below art. -->
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListViewItem">
+          <Grid x:Name="ShelfRoot" Background="{TemplateBinding Background}">
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="PointerOver">
+                  <VisualState.Setters>
+                    <Setter Target="ShelfStateSurface.Background" Value="{ThemeResource ListViewItemBackgroundPointerOver}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Pressed">
+                  <VisualState.Setters>
+                    <Setter Target="ShelfStateSurface.Background" Value="{ThemeResource ListViewItemBackgroundPressed}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Selected">
+                  <VisualState.Setters>
+                    <Setter Target="ShelfStateSurface.Background" Value="{ThemeResource ListViewItemBackgroundSelected}" />
+                    <Setter Target="ShelfSelectionSignal.Visibility" Value="Visible" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="PointerOverSelected">
+                  <VisualState.Setters>
+                    <Setter Target="ShelfStateSurface.Background" Value="{ThemeResource ListViewItemBackgroundSelectedPointerOver}" />
+                    <Setter Target="ShelfSelectionSignal.Visibility" Value="Visible" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="PressedSelected">
+                  <VisualState.Setters>
+                    <Setter Target="ShelfStateSurface.Background" Value="{ThemeResource ListViewItemBackgroundSelectedPressed}" />
+                    <Setter Target="ShelfSelectionSignal.Visibility" Value="Visible" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                    <Setter Target="ShelfRoot.Opacity" Value="{ThemeResource ListViewItemDisabledThemeOpacity}" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <Border x:Name="ShelfStateSurface" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False" />
+            <ContentPresenter Control.IsTemplateFocusTarget="True" CornerRadius="{TemplateBinding CornerRadius}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}" ContentTransitions="{TemplateBinding ContentTransitions}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <Border x:Name="ShelfSelectionSignal" Visibility="Collapsed" IsHitTestVisible="False" Margin="{StaticResource KoukeiCardPadding}" Padding="{StaticResource KoukeiControlPadding}" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{ThemeResource KoukeiAccentBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}">
+              <FontIcon Glyph="" Foreground="{ThemeResource KoukeiTextOnAccentBrush}" />
+            </Border>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="KoukeiMediaCardItemContainerStyle" TargetType="GridViewItem">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
+    <Setter Property="UseSystemFocusVisuals" Value="True" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="GridViewItem">
+          <Grid x:Name="RootGrid" Background="Transparent">
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal">
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12" />
+                  </Storyboard>
+                </VisualState>
+                <VisualState x:Name="PointerOver">
+                  <Storyboard>
+                    <ObjectAnimationUsingKeyFrames Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Background">
+                      <DiscreteObjectKeyFrame KeyTime="0" Value="{ThemeResource ListViewItemBackgroundPointerOver}" />
+                    </ObjectAnimationUsingKeyFrames>
+                    <DoubleAnimation Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                  </Storyboard>
+                </VisualState>
+                <VisualState x:Name="Pressed">
+                  <Storyboard>
+                    <ObjectAnimationUsingKeyFrames Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Background">
+                      <DiscreteObjectKeyFrame KeyTime="0" Value="{ThemeResource ListViewItemBackgroundPressed}" />
+                    </ObjectAnimationUsingKeyFrames>
+                    <DoubleAnimation Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.08" />
+                  </Storyboard>
+                </VisualState>
+                <VisualState x:Name="Selected">
+                  <Storyboard>
+                    <ObjectAnimationUsingKeyFrames Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Background">
+                      <DiscreteObjectKeyFrame KeyTime="0" Value="{ThemeResource ListViewItemBackgroundSelected}" />
+                    </ObjectAnimationUsingKeyFrames>
+                    <DoubleAnimation Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                  </Storyboard>
+                </VisualState>
+                <VisualState x:Name="SelectedUnfocused">
+                  <Storyboard>
+                    <ObjectAnimationUsingKeyFrames Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Background">
+                      <DiscreteObjectKeyFrame KeyTime="0" Value="{ThemeResource ListViewItemBackgroundSelected}" />
+                    </ObjectAnimationUsingKeyFrames>
+                    <DoubleAnimation Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                  </Storyboard>
+                </VisualState>
+                <VisualState x:Name="SelectedPointerOver">
+                  <Storyboard>
+                    <ObjectAnimationUsingKeyFrames Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Background">
+                      <DiscreteObjectKeyFrame KeyTime="0" Value="{ThemeResource ListViewItemBackgroundSelectedPointerOver}" />
+                    </ObjectAnimationUsingKeyFrames>
+                    <DoubleAnimation Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                  </Storyboard>
+                </VisualState>
+                <VisualState x:Name="SelectedPressed">
+                  <Storyboard>
+                    <ObjectAnimationUsingKeyFrames Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Background">
+                      <DiscreteObjectKeyFrame KeyTime="0" Value="{ThemeResource ListViewItemBackgroundSelectedPressed}" />
+                    </ObjectAnimationUsingKeyFrames>
+                    <DoubleAnimation Storyboard.TargetName="StateOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.08" />
+                  </Storyboard>
+                </VisualState>
+                <VisualState x:Name="Disabled">
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0" />
+                  </Storyboard>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <ContentPresenter Control.IsTemplateFocusTarget="True" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}" ContentTransitions="{TemplateBinding ContentTransitions}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <Border x:Name="StateOverlay" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False" Opacity="0" />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="KoukeiLibraryCardItemContainerStyle" TargetType="GridViewItem" BasedOn="{StaticResource KoukeiMediaCardItemContainerStyle}">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Margin" Value="0,0,0,12" />
+    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusCard}" />
+  </Style>
+  <Style x:Key="KoukeiStateActionButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiPrimaryButtonStyle}"></Style>
+  <Style x:Key="KoukeiImportTypeCardStyle" TargetType="RadioButton" BasedOn="{StaticResource KoukeiFilterChipStyle}">
+    <Setter Property="Height" Value="NaN" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="{StaticResource KoukeiCardPadding}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
 </ResourceDictionary>

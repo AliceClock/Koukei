@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -6,25 +6,43 @@
     <RootNamespace>Koukei.UI</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x86;x64;ARM64</Platforms>
+    <!-- Direct CLI builds default to the architecture of the bundled native runtimes. -->
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
     <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
-    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
+    <PublishProfile Condition="'$(PublishProfile)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier).pubxml</PublishProfile>
+    <PublishProfile Condition="'$(PublishProfile)' == '' and '$(Platform)' == 'AnyCPU'">win-x64.pubxml</PublishProfile>
+    <PublishProfile Condition="'$(PublishProfile)' == ''">win-$(Platform).pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
     <EnableMsixTooling>true</EnableMsixTooling>
-    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
     <Nullable>enable</Nullable>
+    <KoukeiValidateFfmpegAssets>true</KoukeiValidateFfmpegAssets>
   </PropertyGroup>
+  <Import Project="..\Koukei.Mpv\NativeAssets.props" />
   <ItemGroup>
     <None Remove="Controls\PlayerSeekBar.xaml" />
-    <None Remove="Pages\AudioLibraryPage.xaml" />
+    <None Remove="MediaImportWindow.xaml" />
+    <None Remove="Dialogs\MediaCollectionPickerDialog.xaml" />
+    <None Remove="Dialogs\MetadataIdentifyDialog.xaml" />
+    <None Remove="Dialogs\MetadataEditorDialog.xaml" />
+    <None Remove="Dialogs\MetadataImageManagerDialog.xaml" />
     <None Remove="Pages\HomePage.xaml" />
     <None Remove="Pages\MediaLibraryPage.xaml" />
+    <None Remove="Pages\MediaCategoryPage.xaml" />
+    <None Remove="Pages\PosterMediaLibraryView.xaml" />
+    <None Remove="Pages\MediaCollectionDetailPage.xaml" />
+    <None Remove="Pages\MediaDetailPage.xaml" />
+    <None Remove="Pages\MediaOrganizationPage.xaml" />
+    <None Remove="Pages\MediaAttentionPage.xaml" />
     <None Remove="Pages\PlaylistsPage.xaml" />
     <None Remove="Pages\SettingsPage.xaml" />
-    <None Remove="Pages\VideoLibraryPage.xaml" />
+    <None Remove="MediaOrganizationWindow.xaml" />
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Assets\Koukei-icon.svg" />
+    <Content Include="Assets\Koukei-wordmark.svg" />
+    <Content Include="Assets\Koukei-wordmark-dark.svg" />
     <Content Include="Assets\SplashScreen.scale-200.png" />
     <Content Include="Assets\LockScreenLogo.scale-200.png" />
     <Content Include="Assets\Square150x150Logo.scale-200.png" />
@@ -32,15 +50,15 @@
     <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
     <Content Include="Assets\StoreLogo.png" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+    <Content Include="Assets\Fonts\Inter-VF.ttf" />
+    <Content Include="Assets\Fonts\NotoSansSC-VF.ttf" />
+    <Content Include="Assets\Fonts\OFL-Inter.txt" />
+    <Content Include="Assets\Fonts\OFL-NotoSansSC.txt" />
     <Content Include="..\THIRD-PARTY-NOTICES.md"
              Link="THIRD-PARTY-NOTICES.md"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(NuGetPackageRoot)soundflow\1.4.1\SOUNDFLOW-THIRD-PARTY-NOTICES.txt"
-             Link="SOUNDFLOW-THIRD-PARTY-NOTICES.txt"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest"
-             Condition="Exists('$(NuGetPackageRoot)soundflow\1.4.1\SOUNDFLOW-THIRD-PARTY-NOTICES.txt')" />
+
     <Content Include="$(NuGetPackageRoot)ffmpeg.lgpl\20251118.1.0\build\native\LICENSE.txt"
              Link="FFMPEG-LICENSE.txt"
              CopyToOutputDirectory="PreserveNewest"
@@ -51,11 +69,8 @@
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest"
              Condition="Exists('$(NuGetPackageRoot)ffmpeg.autogen.bindings.dynamicallyloaded\8.0.0.1\LICENSE.txt')" />
-    <Content Include="$(KoukeiMpvHome)\**\*"
-             Link="mpv\win-x64\%(RecursiveDir)%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest"
-             Condition="Exists('$(KoukeiMpvHome)\libmpv-2.dll')" />
+    <Content Include="@(KoukeiFfmpegAsset)" Link="ffmpeg\win-x64\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="@(KoukeiMpvAsset)" Link="mpv\win-x64\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -88,49 +103,25 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260209005" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Koukei.Audio.Host\Koukei.Audio.Host.csproj"
-                      ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Koukei.Audio\Koukei.Audio.csproj" />
-    <ProjectReference Include="..\Koukei.Bus\Koukei.Bus.csproj"
-                      AdditionalProperties="WindowsAppSDKSelfContained=false" />
+<ProjectReference Include="..\Koukei.Audio\Koukei.Audio.csproj" />
+    <ProjectReference Include="..\Koukei.Application\Koukei.Application.csproj" />
     <ProjectReference Include="..\Koukei.Ffmpeg\Koukei.Ffmpeg.csproj" />
+    <ProjectReference Include="..\Koukei.Metadata\Koukei.Metadata.csproj" />
     <ProjectReference Include="..\Koukei.Video\Koukei.Video.csproj" />
   </ItemGroup>
 
-  <Target Name="CopyAudioHostToOutput"
-          AfterTargets="Build"
-          Condition="'$(DesignTimeBuild)' != 'true'">
-    <RemoveDir Directories="$(OutDir)AudioHost\mpv"
-               Condition="Exists('$(OutDir)AudioHost\mpv')" />
-    <Delete Files="$(OutDir)AudioHost\Koukei.Mpv.dll;$(OutDir)AudioHost\Koukei.Mpv.pdb" />
-    <ItemGroup>
-      <AudioHostOutput
-          Include="$(MSBuildProjectDirectory)\..\Koukei.Audio.Host\bin\$(Platform)\$(Configuration)\net8.0\win-$(Platform)\**\*"
-          Exclude="$(MSBuildProjectDirectory)\..\Koukei.Audio.Host\bin\$(Platform)\$(Configuration)\net8.0\win-$(Platform)\mpv\**\*;$(MSBuildProjectDirectory)\..\Koukei.Audio.Host\bin\$(Platform)\$(Configuration)\net8.0\win-$(Platform)\Koukei.Mpv.*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(AudioHostOutput)"
-          DestinationFiles="@(AudioHostOutput->'$(OutDir)AudioHost\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
-  </Target>
 
-  <Target Name="IncludeAudioHostInPublish"
-          AfterTargets="ComputeFilesToPublish"
-          Condition="'$(DesignTimeBuild)' != 'true'">
-    <RemoveDir Directories="$(PublishDir)AudioHost\mpv"
-               Condition="Exists('$(PublishDir)AudioHost\mpv')" />
-    <Delete Files="$(PublishDir)AudioHost\Koukei.Mpv.dll;$(PublishDir)AudioHost\Koukei.Mpv.pdb" />
-    <ItemGroup>
-      <AudioHostPublishOutput
-          Include="$(MSBuildProjectDirectory)\..\Koukei.Audio.Host\bin\$(Platform)\$(Configuration)\net8.0\win-$(Platform)\**\*"
-          Exclude="$(MSBuildProjectDirectory)\..\Koukei.Audio.Host\bin\$(Platform)\$(Configuration)\net8.0\win-$(Platform)\mpv\**\*;$(MSBuildProjectDirectory)\..\Koukei.Audio.Host\bin\$(Platform)\$(Configuration)\net8.0\win-$(Platform)\Koukei.Mpv.*" />
-      <ResolvedFileToPublish Include="@(AudioHostPublishOutput)">
-        <RelativePath>AudioHost\%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
-        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      </ResolvedFileToPublish>
-    </ItemGroup>
-  </Target>
   <ItemGroup>
-    <Page Update="Resources\DesignTokens.xaml">
+    <Page Update="Dialogs\MediaCollectionPickerDialog.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Update="Dialogs\MetadataIdentifyDialog.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Update="Dialogs\MetadataEditorDialog.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Update="Dialogs\MetadataImageManagerDialog.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Update="Resources\ControlStyles.xaml">
@@ -139,21 +130,42 @@
     <Page Update="Controls\PlayerSeekBar.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Update="Controls\KoukeiPageHeader.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Update="Pages\PlaylistsPage.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Update="PlayerWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
-  </ItemGroup>
-  <ItemGroup>
-    <Page Update="Pages\AudioLibraryPage.xaml">
+    <Page Update="MediaOrganizationWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Update="MediaImportWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+  </ItemGroup>
+  <ItemGroup>
     <Page Update="Pages\MediaLibraryPage.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
-    <Page Update="Pages\VideoLibraryPage.xaml">
+    <Page Update="Pages\MediaCategoryPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Update="Pages\PosterMediaLibraryView.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Update="Pages\MediaCollectionDetailPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Update="Pages\MediaDetailPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Update="Pages\MediaOrganizationPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Update="Pages\MediaAttentionPage.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
   </ItemGroup>
@@ -181,7 +193,7 @@
   <PropertyGroup>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
-    <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
-    <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">True</PublishTrimmed>
+    <!-- EF models, DI and versioned import checkpoints require reflection metadata. -->
+    <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
 </Project>

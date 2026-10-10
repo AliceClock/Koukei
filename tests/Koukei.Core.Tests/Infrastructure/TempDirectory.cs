@@ -17,6 +17,7 @@ internal sealed class TempDirectory : IDisposable
 
     public void Dispose()
     {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         if (Directory.Exists(Path))
         {
             Directory.Delete(Path, recursive: true);

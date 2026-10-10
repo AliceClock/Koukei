@@ -1,4 +1,4 @@
-using Koukei.Bus.Services;
+using Koukei.Application.Services;
 using Koukei.UI.Helpers;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,6 +42,7 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
     private readonly TextBlock _dataLocationText;
     private readonly AsyncReentrancyGuard _dataMigrationGuard = new();
     private readonly AsyncReentrancyGuard _cacheCleanupGuard = new();
+    private System.Threading.CancellationTokenSource? _retirementLoadCancellation;
 
     public SettingsPage()
     {
@@ -65,6 +66,7 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
         DataLocationCard.Description = _dataLocationHyperlink;
 
         Loaded += SettingsPage_Loaded;
+        Unloaded += (_, _) => _retirementLoadCancellation?.Cancel();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -75,6 +77,20 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
     private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
     {
         LoadSettings();
+        _ = LoadRetirementInfoAsync();
+    }
+
+    private async void StorageLocations_Click(object sender, RoutedEventArgs e)
+    {
+        StorageLocationsButton.IsEnabled = false;
+        try
+        {
+            var dialog = new Koukei.UI.Dialogs.StorageLocationsDialog(App.Services.GetRequiredService<IServiceScopeFactory>()) { XamlRoot = XamlRoot };
+            await dialog.ShowAsync();
+            if (dialog.RequestedScanPath is { } scanPath)
+                await App.Services.GetRequiredService<MediaImportDialogService>().ScanFolderAsync(XamlRoot, scanPath);
+        }
+        finally { StorageLocationsButton.IsEnabled = true; StorageLocationsButton.Focus(FocusState.Programmatic); }
     }
 
     #region Settings Loading
@@ -151,6 +167,19 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
         var path = DataLocationHelper.UserDataLocation;
         _dataLocationText.Text = path;
         ToolTipService.SetToolTip(_dataLocationHyperlink, path);
+        ChangeDataLocationButton.IsEnabled = !DataLocationHelper.HasEnvironmentOverride && App.DataInitializationException is null;
+        RebuildDatabaseButton.IsEnabled = !DataLocationHelper.HasEnvironmentOverride;
+        var pending = DataLocationHelper.PendingChange;
+        DataLocationRestartBar.IsOpen = pending is not null;
+        if (pending is not null)
+            DataLocationRestartBar.Message = string.Format(_resourceLoader.GetString(pending.Rebuild ? "SettingsPage_RebuildPending_Message" : "SettingsPage_DataLocationPending_Message"), pending.DestinationDirectory);
+        else if (App.DataLocationChangeError is { } error)
+            ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Error,
+                _resourceLoader.GetString("SettingsPage_FailedToMigrateDialog_Title"), error.Message);
+        else if (App.AppliedDataLocation is { } applied)
+            ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Success,
+                _resourceLoader.GetString("SettingsPage_DataMigratedDialog_Title"),
+                string.Format(_resourceLoader.GetString("SettingsPage_DataMigratedDialog_Message"), applied));
     }
 
     #endregion
@@ -212,6 +241,7 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
     /// </summary>
     private void DataLocationHyperlink_Click(object sender, RoutedEventArgs e)
     {
+        using var feedbackOperation = Koukei.UI.Controls.InfoBarFeedback.Begin(DataLocationNotificationBar);
         try
         {
             DataLocationHelper.EnsureExists();
@@ -230,8 +260,12 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
     private void ChangeDataLocationButton_Click(object sender, RoutedEventArgs e) =>
         _ = ChangeDataLocationAsync();
 
-    private async Task ChangeDataLocationAsync()
+    private void RebuildDatabaseButton_Click(object sender, RoutedEventArgs e) =>
+        _ = ChangeDataLocationAsync(rebuild: true);
+
+    private async Task ChangeDataLocationAsync(bool rebuild = false)
     {
+        using var feedbackOperation = Koukei.UI.Controls.InfoBarFeedback.Begin(DataLocationNotificationBar);
         await _dataMigrationGuard.TryRunAsync(async () =>
         {
             SetDataMigrationBusy(true);
@@ -259,14 +293,15 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
                     return;
                 }
 
-                await Task.Run(() => MigrateDataFiles(oldPath, newPath));
-                DataLocationHelper.UserDataLocation = newPath;
-                _dataLocationText.Text = newPath;
-                ToolTipService.SetToolTip(_dataLocationHyperlink, newPath);
-
-                ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Success,
-                    _resourceLoader.GetString("SettingsPage_DataMigratedDialog_Title"),
-                    string.Format(_resourceLoader.GetString("SettingsPage_DataMigratedDialog_Message"), newPath));
+                if (rebuild) DataLocationHelper.QueueRebuild(newPath);
+                else
+                {
+                    using var scope = App.Services.CreateScope();
+                    var origin = await scope.ServiceProvider.GetRequiredService<IDatabaseArchiveBus>().GetOriginIdAsync();
+                    DataLocationHelper.QueueChange(newPath, origin);
+                }
+                DataLocationNotificationBar.IsOpen = false;
+                LoadDataLocationInfo();
             }
             catch (Exception ex)
             {
@@ -280,26 +315,73 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
         });
     }
 
-    private static void MigrateDataFiles(string oldPath, string newPath)
+    private void CancelDataLocation_Click(object sender, RoutedEventArgs e)
     {
-        Directory.CreateDirectory(newPath);
-        if (!Directory.Exists(oldPath))
-        {
-            return;
-        }
+        DataLocationHelper.CancelChange();
+        LoadDataLocationInfo();
+    }
 
-        foreach (var file in Directory.GetFiles(oldPath, "*", SearchOption.AllDirectories))
+    private async Task LoadRetirementInfoAsync()
+    {
+        _retirementLoadCancellation?.Cancel();
+        _retirementLoadCancellation?.Dispose();
+        var cancellation = _retirementLoadCancellation = new();
+        RetireDatabaseCard.Visibility = Visibility.Collapsed;
+        if (App.DataInitializationException is not null) return;
+        try
         {
-            var relative = Path.GetRelativePath(oldPath, file);
-            var destination = Path.Combine(newPath, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Move(file, destination, overwrite: true);
+            using var scope = App.Services.CreateScope();
+            var info = await scope.ServiceProvider.GetRequiredService<IDatabaseArchiveBus>().GetRetirementInfoAsync(cancellation.Token);
+            if (cancellation.IsCancellationRequested || !IsLoaded || info?.SourceExists != true) return;
+            RetireDatabaseCard.Description = string.Format(_resourceLoader.GetString("SettingsPage_RetireDatabaseDescription"), info.ArchiveDirectory);
+            RetireDatabaseCard.Visibility = Visibility.Visible;
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (IsLoaded) ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Error,
+                _resourceLoader.GetString("SettingsPage_RetireDatabaseError"), error.Message);
+        }
+    }
+
+    private void RetireDatabaseButton_Click(object sender, RoutedEventArgs e) => _ = RetireDatabaseAsync();
+
+    private async Task RetireDatabaseAsync()
+    {
+        using var feedback = Koukei.UI.Controls.InfoBarFeedback.Begin(DataLocationNotificationBar);
+        await _dataMigrationGuard.TryRunAsync(async () =>
+        {
+            SetDataMigrationBusy(true);
+            RetireDatabaseButton.IsEnabled = false;
+            var cancellationToken = _retirementLoadCancellation?.Token ?? default;
+            try
+            {
+                using var scope = App.Services.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<IDatabaseArchiveBus>().RetireRebuiltSourceAsync(cancellationToken);
+                RetireDatabaseCard.Visibility = Visibility.Collapsed;
+                ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Success,
+                    _resourceLoader.GetString("SettingsPage_RetireDatabaseSuccess"),
+                    _resourceLoader.GetString("SettingsPage_RetireDatabaseSuccessMessage"));
+                ChangeDataLocationButton.Focus(FocusState.Programmatic);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Error,
+                    _resourceLoader.GetString("SettingsPage_RetireDatabaseError"), error.Message);
+            }
+            finally
+            {
+                SetDataMigrationBusy(false);
+                RetireDatabaseButton.IsEnabled = true;
+            }
+        });
     }
 
     private void SetDataMigrationBusy(bool isBusy)
     {
-        ChangeDataLocationButton.IsEnabled = !isBusy;
+        ChangeDataLocationButton.IsEnabled = !isBusy && !DataLocationHelper.HasEnvironmentOverride && App.DataInitializationException is null;
+        RebuildDatabaseButton.IsEnabled = !isBusy && !DataLocationHelper.HasEnvironmentOverride;
         DataMigrationProgressRing.IsActive = isBusy;
         _ = isBusy
             ? MotionHelper.ShowAsync(
@@ -320,12 +402,13 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
 
     private void ClearCacheButton_Click(object sender, RoutedEventArgs e)
     {
-        CacheNotificationBar.IsOpen = false;
+        Koukei.UI.Controls.InfoBarFeedback.Clear(CacheNotificationBar);
         ClearCacheConfirmBar.IsOpen = true;
     }
 
     private async void ClearCacheConfirm_Click(object sender, RoutedEventArgs e)
     {
+        using var feedbackOperation = Koukei.UI.Controls.InfoBarFeedback.Begin(CacheNotificationBar);
         ClearCacheConfirmBar.IsOpen = false;
         await _cacheCleanupGuard.TryRunAsync(async () =>
         {
@@ -333,16 +416,17 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
             try
             {
                 var cacheLocation = DataLocationHelper.CacheLocation;
-                using (var scope = App.Services.CreateScope())
-                {
-                    var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-                    await library.ClearThumbnailPathsUnderAsync(cacheLocation);
-                }
                 App.Services
                     .GetRequiredService<PlaybackCoordinator>()
-                    .ClearQueueThumbnailsUnder(cacheLocation);
-                var result = await Task.Run(ClearCacheFiles);
-                if (result.Existed)
+                    .ClearQueueThumbnailsUnder(Path.Combine(cacheLocation, "MediaThumbnails"));
+                var result = await App.Services.GetRequiredService<IDerivedCacheMaintenanceBus>().ClearAsync();
+                if (result.InUseCount > 0)
+                {
+                    ShowNotification(CacheNotificationBar, InfoBarSeverity.Warning,
+                        _resourceLoader.GetString("SettingsPage_ClearedDialog_Title"),
+                        string.Format(_resourceLoader.GetString("SettingsPage_CacheFilesInUse"), result.FileCount, result.InUseCount));
+                }
+                else if (result.Existed)
                 {
                     ShowNotification(CacheNotificationBar, InfoBarSeverity.Success,
                         _resourceLoader.GetString("SettingsPage_ClearedDialog_Title"),
@@ -365,19 +449,6 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
                 SetCacheCleanupBusy(false);
             }
         });
-    }
-
-    private static (bool Existed, int FileCount) ClearCacheFiles()
-    {
-        var cacheLocation = DataLocationHelper.CacheLocation;
-        if (!Directory.Exists(cacheLocation))
-        {
-            return (false, 0);
-        }
-
-        var fileCount = Directory.GetFiles(cacheLocation, "*", SearchOption.AllDirectories).Length;
-        Directory.Delete(cacheLocation, recursive: true);
-        return (true, fileCount);
     }
 
     private void SetCacheCleanupBusy(bool isBusy)
@@ -413,7 +484,6 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
 
         ThemeHelper.RootTheme = ElementTheme.Default;
         LanguageHelper.CurrentLanguage = "en-US";
-        DataLocationHelper.UserDataLocation = DataLocationHelper.DefaultUserDataLocation;
 
         if (App.MainWindow is { } window)
             TitleBarHelper.ApplySystemThemeToCaptionButtons(window, ThemeHelper.ActualTheme);
@@ -429,13 +499,31 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
 
     #region Helper Methods
 
-    private static void ShowNotification(InfoBar targetBar, InfoBarSeverity severity, string title, string message)
+    private static void ShowNotification(InfoBar targetBar, InfoBarSeverity severity, string title, string message,
+        [System.Runtime.CompilerServices.CallerMemberName] string operation = "")
     {
-        targetBar.Severity = severity;
-        targetBar.Title = title;
-        targetBar.Message = message;
-        targetBar.IsOpen = true;
+        Koukei.UI.Controls.InfoBarFeedback.Show(targetBar, title, message, severity, operation: operation);
     }
 
     #endregion
+
+    private void SectionNav_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SectionNav.SelectedItem is ListViewItem { Tag: string headerName } &&
+            FindName(headerName) is UIElement header)
+        {
+            header.StartBringIntoView(new BringIntoViewOptions
+            {
+                VerticalAlignmentRatio = 0,
+                AnimationDesired = Helpers.MotionHelper.AnimationsEnabled
+            });
+        }
+    }
+
+    private void SettingsRoot_ResponsiveLayoutChanged(object? sender, Controls.ResponsiveLayoutChangedEventArgs e)
+    {
+        var showNav = e.Breakpoint is not Helpers.UiBreakpoint.Compact;
+        SectionNav.Visibility = showNav ? Visibility.Visible : Visibility.Collapsed;
+        SettingsLayout.ColumnSpacing = showNav ? (double)Microsoft.UI.Xaml.Application.Current.Resources["KoukeiPageSectionSpacing"] : 0;
+    }
 }

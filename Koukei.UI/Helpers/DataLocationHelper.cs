@@ -1,6 +1,8 @@
-using Koukei.Bus;
+using Koukei.Application;
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Text.Json;
 using Windows.Storage;
 
 namespace Koukei.UI.Helpers;
@@ -38,10 +40,10 @@ internal static class DataLocationHelper
     }
 
     public static string DatabasePath =>
-        Path.Combine(UserDataLocation, KoukeiBusDefaults.DefaultDatabaseFileName);
+        Path.Combine(UserDataLocation, KoukeiApplicationDefaults.DefaultDatabaseFileName);
 
     /// <summary>
-    /// Gets or sets the current data directory path.
+    /// Gets the active data directory path. Changes are prepared and committed at startup.
     /// The value is persisted to LocalSettings; reads fall back to <see cref="DefaultUserDataLocation"/>.
     /// </summary>
     public static string UserDataLocation
@@ -55,19 +57,24 @@ internal static class DataLocationHelper
             }
 
             var saved = ApplicationData.Current.LocalSettings.Values[USER_DATA_LOCATION_KEY] as string;
-            return string.IsNullOrEmpty(saved) ? DefaultUserDataLocation : saved;
-        }
-        set
-        {
-            if (HasEnvironmentOverride)
-            {
-                throw new InvalidOperationException(
-                    "The data location cannot be changed while KOUKEI_USER_DATA_HOME is set.");
-            }
-
-            ApplicationData.Current.LocalSettings.Values[USER_DATA_LOCATION_KEY] = value;
+            return Path.GetFullPath(string.IsNullOrEmpty(saved) ? DefaultUserDataLocation : saved);
         }
     }
+
+    private static DataLocationSettings Settings => new(ApplicationData.Current.LocalSettings.Values, DefaultUserDataLocation);
+    internal static DataLocationRequest? PendingChange => HasEnvironmentOverride ? null : Settings.Pending;
+    internal static DataLocationRequest QueueChange(string parentDirectory, Guid expectedOrigin)
+    {
+        if (HasEnvironmentOverride) throw new InvalidOperationException("The environment controls the data location.");
+        return Settings.Queue(parentDirectory, expectedOrigin);
+    }
+    internal static DataLocationRequest QueueRebuild(string parentDirectory)
+    {
+        if (HasEnvironmentOverride) throw new InvalidOperationException("The environment controls the data location.");
+        return Settings.QueueRebuild(parentDirectory);
+    }
+    internal static void CommitChange(DataLocationRequest request) => Settings.Commit(request);
+    internal static void CancelChange() => Settings.Cancel();
 
     /// <summary>
     /// Creates the current data directory if it does not already exist.
@@ -87,3 +94,4 @@ internal static class DataLocationHelper
             : Path.GetFullPath(value.Trim());
     }
 }
+

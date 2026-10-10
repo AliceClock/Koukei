@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Match the UI default and the architecture of the pinned native runtimes. -->
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
+  </PropertyGroup>
+</Project>

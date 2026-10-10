@@ -7,14 +7,11 @@
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <Import Project="NativeAssets.props" />
   <ItemGroup>
     <Compile Include="..\Shared\NativeRuntimeLocator.cs"
              Link="Native\NativeRuntimeLocator.cs" />
-    <None Include="$(KoukeiMpvHome)\**\*"
-          Link="mpv\win-x64\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest"
-          Condition="Exists('$(KoukeiMpvHome)\libmpv-2.dll')" />
+    <None Include="@(KoukeiMpvAsset)" Link="mpv\win-x64\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Koukei.UI.Controls.PageScaffold"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Koukei.UI.Controls"
+    x:Name="ScaffoldRoot"
+    HorizontalContentAlignment="Stretch"
+    VerticalContentAlignment="Stretch"
+    Loaded="ScaffoldRoot_Loaded"
+    SizeChanged="ScaffoldRoot_SizeChanged">
+
+    <Grid x:Name="LayoutRoot" Background="Transparent">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="ContentAxis" Grid.RowSpan="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <controls:KoukeiPageHeader
+                x:Name="Header"
+                TitleContent="{Binding TitleContent, ElementName=ScaffoldRoot}"
+                PrimaryCommandsContent="{Binding PrimaryCommandsContent, ElementName=ScaffoldRoot}"
+                UtilityCommandsContent="{Binding UtilityCommandsContent, ElementName=ScaffoldRoot}"
+                OptionsContent="{Binding OptionsContent, ElementName=ScaffoldRoot}"
+                SupplementalContent="{Binding SupplementalContent, ElementName=ScaffoldRoot}"
+                SupplementalContentSpacing="{Binding SupplementalContentSpacing, ElementName=ScaffoldRoot}" />
+            <ContentPresenter x:Name="NoticeHost" Grid.Row="1" SizeChanged="Chrome_SizeChanged" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Content="{Binding NoticeContent, ElementName=ScaffoldRoot}" />
+            <ContentPresenter x:Name="BodyHost" Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Content="{Binding Body, ElementName=ScaffoldRoot}" />
+        </Grid>
+
+        <controls:PageStatusBar x:Name="DefaultFooter" Grid.Row="3" SizeChanged="Chrome_SizeChanged" Style="{StaticResource KoukeiPageStatusBarStyle}" StatusContent="{Binding StatusContent, ElementName=ScaffoldRoot}" ActionsContent="{Binding FooterActionsContent, ElementName=ScaffoldRoot}" />
+        <ContentPresenter x:Name="CustomFooterHost" Grid.Row="3" SizeChanged="Chrome_SizeChanged" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Content="{Binding FooterContent, ElementName=ScaffoldRoot}" />
+        <ContentPresenter x:Name="OverlayHost" Grid.RowSpan="4" Canvas.ZIndex="100" IsHitTestVisible="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Content="{Binding OverlayContent, ElementName=ScaffoldRoot}" />
+    </Grid>
+</UserControl>

@@ -1,7 +1,8 @@
-namespace Koukei.Video;
+﻿namespace Koukei.Video;
 
 public sealed class VideoWindowStateChangedEventArgs : EventArgs
 {
+    public Guid SessionId { get; init; }
     public VideoWindowStateChangedEventArgs(bool? isFullscreen = null, bool? isAlwaysOnTop = null)
     {
         IsFullscreen = isFullscreen;

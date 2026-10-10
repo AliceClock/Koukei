@@ -35,7 +35,7 @@ internal static class ThemeHelper
                 }
             }
 
-            return Application.Current.RequestedTheme == ApplicationTheme.Dark
+            return Microsoft.UI.Xaml.Application.Current.RequestedTheme == ApplicationTheme.Dark
                 ? ElementTheme.Dark
                 : ElementTheme.Light;
         }
@@ -82,17 +82,22 @@ internal static class ThemeHelper
     /// Reads the persisted theme from LocalSettings and applies it to the root element.
     /// Call this after the main window has been created.
     /// </summary>
-    public static void Initialize()
+    public static void Initialize() => RootTheme = SavedTheme;
+
+    internal static ElementTheme SavedTheme
     {
-        var saved = DataLocationHelper.HasEnvironmentOverride
-            ? _environmentTheme
-            : ApplicationData.Current.LocalSettings.Values[APP_THEME_KEY] as string ?? "Default";
-        RootTheme = saved switch
+        get
         {
-            "Light" => ElementTheme.Light,
-            "Dark"  => ElementTheme.Dark,
-            _       => ElementTheme.Default
-        };
+            var saved = DataLocationHelper.HasEnvironmentOverride
+                ? _environmentTheme
+                : ApplicationData.Current.LocalSettings.Values[APP_THEME_KEY] as string ?? "Default";
+            return saved switch
+            {
+                "Light" => ElementTheme.Light,
+                "Dark"  => ElementTheme.Dark,
+                _       => ElementTheme.Default
+            };
+        }
     }
 }
 

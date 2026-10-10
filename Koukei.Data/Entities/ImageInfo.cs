@@ -4,9 +4,9 @@ public class ImageInfo
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
-    public Guid ItemId { get; set; }
+    public Guid MediaFileId { get; set; }
 
-    public Image.Image Item { get; set; } = null!;
+    public MediaFile MediaFile { get; set; } = null!;
 
     public int? Width { get; set; }
 

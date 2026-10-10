@@ -1,6 +1,8 @@
-using Koukei.Bus.Models;
-using Koukei.Bus.Services;
+using Koukei.UI.Controls;
+using Koukei.Application.Models;
+using Koukei.Application.Services;
 using Koukei.UI.Helpers;
+using Koukei.UI.Navigation;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -16,6 +18,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -48,6 +51,7 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
     private readonly ResourceLoader _resourceLoader = new();
     private readonly string _retryText;
     private Guid _playlistId;
+    private long _playlistRevision;
     private int _loadRequestId;
     private string _playlistName = string.Empty;
     private string _playlistDescription = string.Empty;
@@ -144,6 +148,7 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
 
     private async Task LoadPlaylistAsync()
     {
+        using var feedbackOperation = Koukei.UI.Controls.InfoBarFeedback.Begin(OperationInfoBar);
         if (_playlistId == Guid.Empty || App.Services is null)
         {
             return;
@@ -153,7 +158,7 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
         var hadItems = _allItems.Count > 0;
         _isLoading = true;
         _loadErrorMessage = null;
-        OperationInfoBar.IsOpen = false;
+        Koukei.UI.Controls.InfoBarFeedback.Clear(OperationInfoBar);
         FooterStatusBar.ShowBusy(
             GetResourceString(
                 hadItems
@@ -195,12 +200,9 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
 
         if (_allItems.Count > 0 && !string.IsNullOrWhiteSpace(_loadErrorMessage))
         {
-            OperationInfoBar.Severity = InfoBarSeverity.Error;
-            OperationInfoBar.Title = GetResourceString(
+            Koukei.UI.Controls.InfoBarFeedback.Show(OperationInfoBar, GetResourceString(
                 "PlaylistDetailPage_RefreshFailed",
-                "Could not refresh the playlist");
-            OperationInfoBar.Message = _loadErrorMessage;
-            OperationInfoBar.IsOpen = true;
+                "Could not refresh the playlist"), _loadErrorMessage, InfoBarSeverity.Error);
         }
 
         if (!hadItems && Items.Count > 0)
@@ -212,11 +214,17 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
 
     private void ApplyPlaylist(PlaylistDetail playlist)
     {
+        _playlistRevision = playlist.Revision;
         PlaylistName = playlist.Name;
         PlaylistDescription = string.IsNullOrWhiteSpace(playlist.Description)
             ? GetResourceString("PlaylistsPage_NoDescription", "No description")
             : playlist.Description;
         ReconcileAllItems(playlist.Items.Select(item => new PlaylistDetailItemViewModel(item)).ToArray());
+        UpdateHeaderSummary(playlist.Description);
+        var covers = _allItems.Select(item => item.ThumbnailSource).Where(source => source is not null).Take(3).ToArray();
+        PlaylistArtwork.FrontSource = covers.ElementAtOrDefault(0);
+        PlaylistArtwork.MiddleSource = covers.ElementAtOrDefault(1);
+        PlaylistArtwork.BackSource = covers.ElementAtOrDefault(2);
         RefreshVisibleItems();
         UpdatePlaybackState();
         UpdateStatus();
@@ -429,7 +437,8 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
 
         var hasSelection = selectedItems.Count > 0;
         var hasPlayableSelection = selectedItems.Any(item => item.IsPlayable);
-        SelectedCountText.Text = selectedItems.Count.ToString();
+        SelectedCountText.Text = string.Format(CultureInfo.CurrentCulture,
+            GetResourceString("PlaylistDetailPage_SelectedFormat", "{0} selected"), selectedItems.Count);
         SelectionActionBar.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
         SelectionActionBar.IsEnabled = !_isBusy;
         PlaySelectedButton.IsEnabled = !_isBusy && hasPlayableSelection;
@@ -440,9 +449,31 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
 
     private void UpdateStatus()
     {
-        TotalCountText.Text = _allItems.Count.ToString();
         UpdateSelectionState();
     }
+
+    /// <summary>Breadcrumb family and the "description · N items · total time" line under the name.</summary>
+    private void UpdateHeaderSummary(string? description)
+    {
+        var audio = _allItems.Count(item => item.Kind == MediaLibraryItemKind.Audio);
+        FamilyCrumbText.Text = audio * 2 > _allItems.Count && _allItems.Count > 0
+            ? GetResourceString("PlaylistDetailPage_FamilyAudio", "Audio")
+            : GetResourceString("PlaylistDetailPage_FamilyVideo", "Video");
+        var total = TimeSpan.FromTicks(_allItems.Sum(item => item.Duration?.Ticks ?? 0));
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(description)) parts.Add(description.Trim());
+        parts.Add(string.Format(CultureInfo.CurrentCulture, GetResourceString("PlaylistDetailPage_ItemCountFormat", "{0} items"), _allItems.Count));
+        if (total > TimeSpan.Zero)
+            parts.Add(total.TotalHours >= 1
+                ? string.Format(CultureInfo.CurrentCulture, GetResourceString("MediaDetail_DurationHoursFormat", "{0} h {1} min"), (int)total.TotalHours, total.Minutes)
+                : string.Format(CultureInfo.CurrentCulture, GetResourceString("MediaDetail_DurationMinutesFormat", "{0} min"), Math.Max(1, (int)Math.Round(total.TotalMinutes))));
+        PlaylistSummaryText.Text = string.Join(" · ", parts);
+        PlayAllButton.IsEnabled = ShuffleButton.IsEnabled = _allItems.Any(item => item.IsPlayable);
+    }
+
+    private async void PlayAllButton_Click(object sender, RoutedEventArgs e) => await PlayAsync(null);
+
+    private async void ShuffleButton_Click(object sender, RoutedEventArgs e) => await PlayAsync(null, shuffle: true);
 
     private void UpdateFooterSummary()
     {
@@ -479,10 +510,9 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
                     playableCount));
     }
 
-    private void RootLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void RootLayout_ResponsiveLayoutChanged(object sender, ResponsiveLayoutChangedEventArgs e)
     {
         if (!_isViewInitialized ||
-            HeaderPanel is null ||
             OperationInfoBar is null ||
             ContentRegion is null ||
             SearchAndSortPanel is null)
@@ -490,16 +520,9 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
             return;
         }
 
-        var breakpoint = ResponsiveLayout.Resolve(e.NewSize.Width);
+        var breakpoint = e.Breakpoint;
         var stackCommands = breakpoint is UiBreakpoint.Compact or UiBreakpoint.Medium;
-        var padding = ResponsiveLayout.GetPagePadding(breakpoint);
 
-        Grid.SetRow(SearchAndSortPanel, stackCommands ? 1 : 0);
-        Grid.SetColumn(SearchAndSortPanel, stackCommands ? 0 : 1);
-        Grid.SetColumnSpan(SearchAndSortPanel, stackCommands ? 2 : 1);
-        SearchAndSortPanel.Margin = stackCommands
-            ? new Thickness(0)
-            : new Thickness(16, 0, 0, 0);
         SearchBox.Width = stackCommands
             ? double.NaN
             : breakpoint == UiBreakpoint.Wide ? 320 : 240;
@@ -507,12 +530,12 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
         SortButtonLabel.Visibility = breakpoint == UiBreakpoint.Compact
             ? Visibility.Collapsed
             : Visibility.Visible;
-        HeaderPanel.Padding = new Thickness(padding.Left, 20, padding.Right, 0);
-        OperationInfoBar.Margin = new Thickness(padding.Left, 8, padding.Right, 0);
-        ContentRegion.Padding = new Thickness(padding.Left, 0, padding.Right, 16);
-        StatisticsPanel.Orientation = stackCommands
-            ? Orientation.Vertical
-            : Orientation.Horizontal;
+        OperationInfoBar.Margin = new Thickness(0, 8, 0, 0);
+        ContentRegion.Padding = default;
+        Grid.SetRow(SelectionActionBar, breakpoint == UiBreakpoint.Compact ? 1 : 0);
+        Grid.SetColumn(SelectionActionBar, breakpoint == UiBreakpoint.Compact ? 0 : 1);
+        Grid.SetColumnSpan(SelectionActionBar, breakpoint == UiBreakpoint.Compact ? 2 : 1);
+        SelectionActionBar.Margin = breakpoint == UiBreakpoint.Compact ? default : new Thickness(12, 0, 0, 0);
     }
 
     private void SearchBox_TextChanged(
@@ -562,93 +585,31 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
         SortDirectionIcon.Glyph = _isSortDescending ? "\uE70D" : "\uE70E";
     }
 
-    private Task AddFilesAsync()
-    {
-        return RunImportOperationAsync(
-            async cancellationToken =>
+    private Task AddFilesAsync() => RunOperationAsync(
+        async () =>
+        {
+            if (_playlistId == Guid.Empty) return;
+            var importer = App.Services.GetRequiredService<MediaImportDialogService>();
+            var result = await importer.ImportFilesAsync(XamlRoot, playlistId: _playlistId);
+            if (result.HasChanges)
             {
-                var picker = new FileOpenPicker
-                {
-                    ViewMode = PickerViewMode.Thumbnail,
-                    SuggestedStartLocation = PickerLocationId.VideosLibrary
-                };
-                foreach (var extension in MediaLibraryPage
-                    .GetSupportedMediaExtensions()
-                    .OrderBy(static extension => extension))
-                {
-                    picker.FileTypeFilter.Add(extension);
-                }
+                await LoadPlaylistAsync();
+            }
+        },
+        GetResourceString("LibraryPage_FailedToAddFilesDialog_Title", "Failed to add files"));
 
-                InitializePicker(picker);
-                var files = await picker.PickMultipleFilesAsync();
-                if (files is not { Count: > 0 })
-                {
-                    return;
-                }
-
-                var paths = files
-                    .Select(file =>
-                    {
-                        try
-                        {
-                            return file.Path;
-                        }
-                        catch
-                        {
-                            return string.Empty;
-                        }
-                    })
-                    .Where(path => !string.IsNullOrWhiteSpace(path))
-                    .ToArray();
-                await ImportPathsToPlaylistAsync(paths, cancellationToken);
-            },
-            GetResourceString(
-                "PlaylistDetailPage_AddFilesFailed",
-                "Could not add files to the playlist"));
-    }
-
-    private Task AddFolderAsync()
-    {
-        return RunImportOperationAsync(
-            async cancellationToken =>
+    private Task AddFolderAsync() => RunOperationAsync(
+        async () =>
+        {
+            if (_playlistId == Guid.Empty) return;
+            var importer = App.Services.GetRequiredService<MediaImportDialogService>();
+            var result = await importer.ImportFolderAsync(XamlRoot, playlistId: _playlistId);
+            if (result.HasChanges)
             {
-                var picker = new FolderPicker
-                {
-                    SuggestedStartLocation = PickerLocationId.VideosLibrary
-                };
-                picker.FileTypeFilter.Add("*");
-                InitializePicker(picker);
-                var folder = await picker.PickSingleFolderAsync();
-                if (folder is null || string.IsNullOrWhiteSpace(folder.Path))
-                {
-                    return;
-                }
-
-                FooterStatusBar.ShowBusy(
-                    GetResourceString(
-                        "Common_PageStatus_Scanning",
-                        "Scanning folder..."));
-                var supportedExtensions = MediaLibraryPage.GetSupportedMediaExtensions();
-                var paths = await Task.Run(
-                    () => Directory
-                        .EnumerateFiles(
-                            folder.Path,
-                            "*.*",
-                            new EnumerationOptions
-                            {
-                                RecurseSubdirectories = true,
-                                IgnoreInaccessible = true
-                            })
-                        .Where(path => supportedExtensions.Contains(Path.GetExtension(path)))
-                        .OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase)
-                        .ToArray(),
-                    cancellationToken);
-                await ImportPathsToPlaylistAsync(paths, cancellationToken);
-            },
-            GetResourceString(
-                "PlaylistDetailPage_AddFolderFailed",
-                "Could not add the folder to the playlist"));
-    }
+                await LoadPlaylistAsync();
+            }
+        },
+        GetResourceString("LibraryPage_FailedToAddFolderDialog_Title", "Failed to add folder"));
 
     private async Task RunImportOperationAsync(
         Func<CancellationToken, Task> operation,
@@ -694,68 +655,123 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
             .ToArray();
         if (paths.Length == 0)
         {
-            OperationInfoBar.Severity = InfoBarSeverity.Informational;
-            OperationInfoBar.Title = GetResourceString(
+            Koukei.UI.Controls.InfoBarFeedback.Show(OperationInfoBar, GetResourceString(
                 "PlaylistDetailPage_NoFilesTitle",
-                "No media files");
-            OperationInfoBar.Message = GetResourceString(
+                "No media files"), GetResourceString(
                 "PlaylistDetailPage_NoFilesMessage",
-                "No supported audio or video files were found.");
-            OperationInfoBar.IsOpen = true;
+                "No supported audio or video files were found."), InfoBarSeverity.Informational);
             FooterStatusBar.ClearOverride();
             return;
         }
 
         FooterStatusBar.ShowBusy(
             GetResourceString("Common_PageStatus_Working", "Working..."));
-        var counts = new PlaylistImportCounts();
         using var scope = App.Services.CreateScope();
-        var mediaLibrary = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+        var mediaFiles = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
         var playlistBus = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
         var progressFormat = GetResourceString(
             "PlaylistDetailPage_ImportProgress",
             "Processing {0}/{1}: {2}");
 
-        for (var offset = 0; offset < paths.Length; offset += ImportBatchSize)
+        var existingPaths = await mediaFiles.GetImportedPathsAsync(paths, cancellationToken);
+        var pendingItems = new List<(MediaItemViewModel Item, Guid MediaFileId, ProbeTargetConfirmation Confirmation)>(
+            paths.Length - existingPaths.Count);
+        var failedCount = 0;
+        for (var index = 0; index < paths.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var batch = paths
-                .Skip(offset)
-                .Take(ImportBatchSize)
-                .ToArray();
-            var existingPaths = await mediaLibrary.GetExistingPathsAsync(
-                batch,
-                cancellationToken);
-            var itemsToImport = new List<NewMediaLibraryItem>(batch.Length);
-            var failedCount = 0;
-
-            for (var index = 0; index < batch.Length; index++)
+            var path = paths[index];
+            FooterStatusBar.ShowBusy(string.Format(
+                progressFormat,
+                index + 1,
+                paths.Length,
+                Path.GetFileName(path)));
+            if (existingPaths.Contains(path))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var path = batch[index];
-                FooterStatusBar.ShowBusy(string.Format(
-                    progressFormat,
-                    offset + index + 1,
-                    paths.Length,
-                    Path.GetFileName(path)));
-                if (existingPaths.Contains(path))
-                {
-                    continue;
-                }
+                continue;
+            }
 
+            MediaFileSummary? discoveredFile = null;
+            using var feedbackOperation = Koukei.UI.Controls.InfoBarFeedback.Begin(OperationInfoBar);
+            try
+            {
+                var file = new FileInfo(path);
+                file.Refresh();
+                discoveredFile = await mediaFiles.RegisterDiscoveredFileAsync(
+                    new MediaFileDiscovery
+                    {
+                        Path = file.FullName,
+                        FileSize = file.Exists ? file.Length : null,
+                        FileCreatedAt = file.Exists
+                            ? new DateTimeOffset(file.CreationTimeUtc)
+                            : null,
+                        FileModifiedAt = file.Exists
+                            ? new DateTimeOffset(file.LastWriteTimeUtc)
+                            : null
+                    },
+                    cancellationToken);
+                var confirmation = await mediaFiles.ReadProbeConfirmationAsync(discoveredFile.Id, cancellationToken: cancellationToken);
+                var item = await MediaLibraryPage.CreateMediaItemAsync(
+                    path,
+                    cancellationToken);
+                if (item.Kind is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video)
+                {
+                    item.Category = item.Kind == MediaLibraryItemKind.Audio
+                        ? MediaLibraryCategory.OtherAudio
+                        : MediaLibraryCategory.OtherVideo;
+                    pendingItems.Add((item, discoveredFile.Id, confirmation));
+                }
+                else
+                {
+                    await mediaFiles.SetFileProbeStatusAsync(
+                        discoveredFile.Id,
+                        MediaFileProbeStatus.Unsupported,
+                        "The detected file is not playable audio or video.",
+                        cancellationToken);
+                    failedCount++;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Failed to import '{path}' into playlist: {ex.Message}");
+                if (discoveredFile is not null)
+                {
+                    try
+                    {
+                        await mediaFiles.SetFileProbeStatusAsync(
+                            discoveredFile.Id,
+                            ex is InvalidDataException
+                                ? MediaFileProbeStatus.Unsupported
+                                : MediaFileProbeStatus.Failed,
+                            ex.Message,
+                            CancellationToken.None);
+                    }
+                    catch
+                    {
+                    }
+                }
+                failedCount++;
+            }
+        }
+
+        var playbackCoordinator = App.Services.GetRequiredService<PlaybackCoordinator>();
+        var importedCount = 0;
+        if (pendingItems.Count > 0)
+        {
+            var addedItems = new List<MediaLibraryItem>(pendingItems.Count);
+            foreach (var (item, mediaFileId, confirmation) in pendingItems)
+            {
                 try
                 {
-                    var item = await MediaLibraryPage.CreateMediaItemAsync(
-                        path,
-                        cancellationToken);
-                    if (item.Kind is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video)
-                    {
-                        itemsToImport.Add(MediaLibraryPage.CreateNewMediaLibraryItem(item));
-                    }
-                    else
-                    {
-                        failedCount++;
-                    }
+                    addedItems.Add(await mediaFiles.CompleteDiscoveredFileAsync(
+                        confirmation,
+                        MediaLibraryPage.CreateMediaImportRequest(item),
+                        cancellationToken));
+                    importedCount++;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -763,35 +779,54 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"Failed to import '{path}' into playlist: {ex.Message}");
                     failedCount++;
+                    try
+                    {
+                        await mediaFiles.SetFileProbeStatusAsync(
+                            mediaFileId,
+                            MediaFileProbeStatus.Failed,
+                            ex.Message,
+                            CancellationToken.None);
+                    }
+                    catch
+                    {
+                    }
                 }
             }
 
-            MediaLibraryImportResult? importResult = null;
-            if (itemsToImport.Count > 0)
+            playbackCoordinator.SynchronizeQueueItems(
+                addedItems
+                    .Select(item => new PlaybackQueueEntry(
+                        item.Id,
+                        item.Name,
+                        item.Path,
+                        item.Kind,
+                        item.Artist,
+                        item.Album,
+                        item.ThumbnailPath,
+                        item.PlaybackPosition,
+                        MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind)))
+                    .ToArray());
+            if (addedItems.Count > 0)
             {
-                importResult = await mediaLibrary.ImportAsync(
-                    itemsToImport,
-                    cancellationToken);
-                App.Services
-                    .GetRequiredService<PlaybackCoordinator>()
-                    .SynchronizeQueueItems(
-                        importResult.AddedItems
-                            .Select(item => new PlaybackQueueEntry(
-                                item.Id,
-                                item.Name,
-                                item.Path,
-                                item.Kind,
-                                item.Artist,
-                                item.Album,
-                                item.ThumbnailPath,
-                                item.PlaybackPosition,
-                                item.LinkedFilePath))
-                            .ToArray());
+                await App.Services.GetRequiredService<IMediaOrganizationSuggestionCoordinator>()
+                    .ProcessNowAsync(
+                        MediaOrganizationSuggestionTrigger.Import,
+                        addedItems.Select(item => item.Id).ToArray(),
+                        cancellationToken);
             }
+        }
 
-            var persistedItems = await mediaLibrary.GetPlaybackItemsByPathsAsync(
+        var counts = new PlaylistImportCounts(
+            importedCount,
+            failedCount,
+            AddedToPlaylist: 0,
+            AlreadyInPlaylist: 0);
+        for (var offset = 0; offset < paths.Length; offset += ImportBatchSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var batch = paths.Skip(offset).Take(ImportBatchSize).ToArray();
+            var persistedItems = await mediaFiles.GetPlaybackItemsByPathsAsync(
                 batch,
                 cancellationToken);
             var persistedByPath = persistedItems
@@ -807,12 +842,14 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
             var addResult = await playlistBus.AddItemsAsync(
                 _playlistId,
                 orderedPersistedItems.Select(item => item.Id).ToArray(),
+                _playlistRevision,
                 cancellationToken);
+            _playlistRevision = addResult.Revision;
             counts = counts.Add(new PlaylistImportCounts(
-                importResult?.AddedItems.Count ?? 0,
-                failedCount + addResult.MissingCount,
-                addResult.AddedCount,
-                addResult.DuplicateCount));
+                Imported: 0,
+                Failed: addResult.MissingCount,
+                AddedToPlaylist: addResult.AddedCount,
+                AlreadyInPlaylist: addResult.DuplicateCount));
         }
 
         await LoadPlaylistAsync();
@@ -896,9 +933,9 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
             item.Album,
             item.ThumbnailPath,
             item.PlaybackPosition,
-            item.LinkedFilePath);
+            item.PreferredAttachmentPath);
 
-    private async Task PlayAsync(PlaylistDetailItemViewModel? startItem)
+    private async Task PlayAsync(PlaylistDetailItemViewModel? startItem, bool shuffle = false)
     {
         if (_isBusy || _playbackCoordinator is null)
         {
@@ -906,6 +943,7 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
         }
 
         var entries = CreatePlayableEntries();
+        if (shuffle) entries = entries.OrderBy(_ => Random.Shared.Next()).ToList();
         if (entries.Count == 0)
         {
             return;
@@ -1054,89 +1092,33 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
                 "Could not add the item to the playback queue"));
     }
 
-    private async Task RemoveItemAsync(PlaylistDetailItemViewModel item)
-    {
-        await RunOperationAsync(
-            async () =>
-            {
-                using var scope = App.Services.CreateScope();
-                var playlistBus = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
-                await playlistBus.RemoveItemAsync(item.PlaylistItemId);
-                await LoadPlaylistAsync();
-                FooterStatusBar.ShowTransient(string.Format(
-                    GetResourceString(
-                        "PlaylistDetailPage_RemovedItem",
-                        "Removed \"{0}\""),
-                    item.Title));
-            },
-            GetResourceString(
-                "PlaylistDetailPage_RemoveFailed",
-                "Could not remove the item"));
-    }
+    private Task RemoveItemAsync(PlaylistDetailItemViewModel item) => RemovePlaylistEntriesAsync([item.PlaylistItemId]);
 
-    private async Task RemoveSelectedAsync()
+    private Task RemoveSelectedAsync() => RemovePlaylistEntriesAsync(GetOrderedSelectedItems().Select(item => item.PlaylistItemId).ToArray());
+
+    private async Task RemovePlaylistEntriesAsync(Guid[] ids)
     {
-        var selectedItems = GetOrderedSelectedItems();
-        if (selectedItems.Count == 0)
+        if (ids.Length == 0) return;
+        await RunOperationAsync(async () =>
         {
-            return;
-        }
-
-        await RunOperationAsync(
-            async () =>
-            {
-                using var scope = App.Services.CreateScope();
-                var playlistBus = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
-                foreach (var item in selectedItems)
-                {
-                    await playlistBus.RemoveItemAsync(item.PlaylistItemId);
-                }
-
-                await LoadPlaylistAsync();
-                FooterStatusBar.ShowTransient(string.Format(
-                    GetResourceString(
-                        "PlaylistDetailPage_RemovedSelected",
-                        "Removed {0} selected items"),
-                    selectedItems.Count));
-            },
-            GetResourceString(
-                "PlaylistDetailPage_RemoveSelectedFailed",
-                "Could not remove the selected items"));
+            var result = await MediaDeletionCoordinator.ConfirmAndDeleteAsync(Content.XamlRoot,
+                new MediaDeletionRequest { Operation = MediaDeletionOperation.PlaylistMembership, OwnerId = _playlistId, Ids = ids });
+            if (result is null) return;
+            await LoadPlaylistAsync();
+            FooterStatusBar.ShowTransient(string.Format(GetResourceString("PlaylistDetailPage_RemovedSelected", "Removed {0} selected items"), result.AffectedCount));
+        }, GetResourceString("PlaylistDetailPage_RemoveFailed", "Could not remove the item"));
     }
 
     private async Task ClearAsync()
     {
-        var dialog = new ContentDialog
+        await RunOperationAsync(async () =>
         {
-            Title = GetResourceString("PlaylistDetailPage_ClearDialogTitle", "Clear playlist"),
-            Content = GetResourceString(
-                "PlaylistDetailPage_ClearDialogMessage",
-                "Remove every item from this playlist?"),
-            PrimaryButtonText = GetResourceString("PlaylistDetailPage_ClearButtonText", "Clear"),
-            CloseButtonText = GetResourceString("PlaylistsPage_Dialog_CancelButton", "Cancel"),
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = Content.XamlRoot
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
-
-        await RunOperationAsync(
-            async () =>
-            {
-                using var scope = App.Services.CreateScope();
-                var playlistBus = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
-                await playlistBus.ClearAsync(_playlistId);
-                await LoadPlaylistAsync();
-                FooterStatusBar.ShowTransient(
-                    GetResourceString(
-                        "PlaylistDetailPage_Cleared",
-                        "Playlist cleared"));
-            },
-            GetResourceString(
-                "PlaylistDetailPage_ClearFailed",
-                "Could not clear the playlist"));
+            var result = await MediaDeletionCoordinator.ConfirmAndDeleteAsync(Content.XamlRoot,
+                new MediaDeletionRequest { Operation = MediaDeletionOperation.ClearPlaylist, OwnerId = _playlistId });
+            if (result is null) return;
+            await LoadPlaylistAsync();
+            FooterStatusBar.ShowTransient(GetResourceString("PlaylistDetailPage_Cleared", "Playlist cleared"));
+        }, GetResourceString("PlaylistDetailPage_ClearFailed", "Could not clear the playlist"));
     }
 
     private async Task RunOperationAsync(Func<Task> operation, string errorTitle)
@@ -1147,8 +1129,9 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
         }
 
         _isBusy = true;
-        OperationInfoBar.IsOpen = false;
+        Koukei.UI.Controls.InfoBarFeedback.Clear(OperationInfoBar);
         UpdateCommandState();
+        using var feedbackOperation = Koukei.UI.Controls.InfoBarFeedback.Begin(OperationInfoBar);
         try
         {
             await operation();
@@ -1160,10 +1143,10 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
         catch (Exception ex)
         {
             FooterStatusBar.ClearOverride();
-            OperationInfoBar.Severity = InfoBarSeverity.Error;
-            OperationInfoBar.Title = errorTitle;
-            OperationInfoBar.Message = ex.Message;
-            OperationInfoBar.IsOpen = true;
+            Koukei.UI.Controls.InfoBarFeedback.Show(OperationInfoBar, errorTitle,
+                ex is PlaylistConflictException
+                    ? GetResourceString("Playlist_ReorderConflict", "The playlist changed. Refresh before reordering again.")
+                    : ex.Message, InfoBarSeverity.Error);
         }
         finally
         {
@@ -1329,7 +1312,7 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
             {
                 using var scope = App.Services.CreateScope();
                 var playlistBus = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
-                await playlistBus.MoveItemAsync(item.PlaylistItemId, newIndex);
+                await playlistBus.MoveItemAsync(item.PlaylistItemId, newIndex, _playlistRevision);
                 await LoadPlaylistAsync();
             },
             GetResourceString(
@@ -1376,7 +1359,7 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
 
         Frame.Navigate(
             typeof(PlaylistsPage),
-            null,
+            new PlaylistsNavigationRoute(MediaLibraryItemKind.Video),
             MotionHelper.AnimationsEnabled
                 ? new SlideNavigationTransitionInfo
                 {
@@ -1436,7 +1419,7 @@ public sealed class PlaylistDetailItemViewModel : INotifyPropertyChanged
             ? Path.GetFileNameWithoutExtension(item.Path)
             : item.Title;
         FilePath = item.Path;
-        LinkedFilePath = item.LinkedFilePath;
+        PreferredAttachmentPath = MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind);
         Kind = item.Kind;
         Duration = item.Duration;
         Artist = item.Artist;
@@ -1456,7 +1439,7 @@ public sealed class PlaylistDetailItemViewModel : INotifyPropertyChanged
 
     public string FilePath { get; private set; }
 
-    public string? LinkedFilePath { get; private set; }
+    public string? PreferredAttachmentPath { get; private set; }
 
     public MediaLibraryItemKind Kind { get; private set; }
 
@@ -1507,7 +1490,17 @@ public sealed class PlaylistDetailItemViewModel : INotifyPropertyChanged
 
     public string KindGlyph => Kind == MediaLibraryItemKind.Audio ? "\uE8D6" : "\uE714";
 
-    public double ThumbnailWidth => Kind == MediaLibraryItemKind.Video ? 120 : 68;
+    public double ThumbnailWidth => Kind == MediaLibraryItemKind.Video ? 88 : 50;
+
+    /// <summary>"Last at 42:10" for a started video, shown as a neutral tag on the row.</summary>
+    public Visibility ResumeVisibility => Kind == MediaLibraryItemKind.Video && PlaybackPosition is { TotalSeconds: >= 30 }
+        ? Visibility.Visible : Visibility.Collapsed;
+
+    public string ResumeText => PlaybackPosition is { } position
+        ? string.Format(System.Globalization.CultureInfo.CurrentCulture, GetResourceString("PlaylistDetailPage_ResumeFormat", "Last at {0}"),
+            position.TotalHours >= 1 ? position.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture)
+                : position.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture))
+        : string.Empty;
 
     public ImageSource? ThumbnailSource => _thumbnailSource;
 
@@ -1558,7 +1551,7 @@ public sealed class PlaylistDetailItemViewModel : INotifyPropertyChanged
         MediaId = source.MediaId;
         Title = source.Title;
         FilePath = source.FilePath;
-        LinkedFilePath = source.LinkedFilePath;
+        PreferredAttachmentPath = source.PreferredAttachmentPath;
         Kind = source.Kind;
         Duration = source.Duration;
         Artist = source.Artist;

@@ -1,6 +1,8 @@
-using Koukei.Bus.Models;
-using Koukei.Bus.Services;
+using Koukei.Application.Models;
+using Koukei.Application.Services;
 using Koukei.UI.Helpers;
+using Koukei.UI.Controls;
+using Koukei.UI.Navigation;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -23,7 +25,7 @@ using Windows.System;
 
 namespace Koukei.UI.Pages;
 
-public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
+public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged, IShellPageBarProvider
 {
     private readonly List<PlaylistViewModel> _allPlaylists = [];
     private readonly LatestOperationController _loadController = new();
@@ -61,6 +63,11 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
 
     public Visibility IsEmpty => Playlists.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>The 视频 or 音频 family whose playlists tab this page is.</summary>
+    public PlaylistsNavigationRoute? Route { get; private set; }
+
+    public FrameworkElement? ShellPageBar { get; private set; }
+
     public PlaylistsPage()
     {
         InitializeComponent();
@@ -77,6 +84,20 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        Route = e.Parameter as PlaylistsNavigationRoute ?? new PlaylistsNavigationRoute(MediaLibraryItemKind.Video);
+        if (ShellPageBar is null)
+        {
+            var family = Route.Family;
+            var bar = new LibraryFamilyBar(family);
+            bar.Select(null);
+            bar.TabRequested += (_, target) => FamilyTabs.Open(Frame, family, target);
+            bar.AddRequested += (_, _) => _ = AddMediaAsync(family);
+            bar.ManageRequested += (_, _) => MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute(family: family));
+            bar.AttentionRequested += (_, _) => MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute(family) { OnlyAttention = true });
+            ShellPageBar = bar;
+            RootLayout.TitleContent = null;
+        }
+
         _ = LoadPlaylistsAsync();
     }
 
@@ -130,7 +151,11 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
                 using var scope = App.Services.CreateScope();
                 var playlistService = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
                 var summaries = await playlistService.ListAsync(cancellationToken);
-                return summaries.Select(summary => new PlaylistViewModel(summary)).ToList();
+                var family = Route?.Family ?? MediaLibraryItemKind.Video;
+                return summaries
+                    .Where(summary => summary.BelongsTo(family))
+                    .Select(summary => new PlaylistViewModel(summary))
+                    .ToList();
             },
             playlists =>
             {
@@ -164,6 +189,18 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
         }
     }
 
+    private async Task AddMediaAsync(MediaLibraryItemKind family)
+    {
+        try
+        {
+            await App.Services.GetRequiredService<MediaImportDialogService>().OpenAsync(XamlRoot, family, null);
+        }
+        catch (Exception exception)
+        {
+            App.WriteStartupDiagnostic("Opening the add window from playlists failed.", exception);
+        }
+    }
+
     private void CreatePlaylistButton_Click(object sender, RoutedEventArgs e)
     {
         _ = CreatePlaylistAsync();
@@ -191,25 +228,19 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
         SearchBox.Focus(FocusState.Programmatic);
     }
 
-    private void RootLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void RootLayout_ResponsiveLayoutChanged(object sender, ResponsiveLayoutChangedEventArgs e)
     {
-        var breakpoint = ResponsiveLayout.Resolve(e.NewSize.Width);
+        var breakpoint = e.Breakpoint;
         var stackCommands = breakpoint is UiBreakpoint.Compact or UiBreakpoint.Medium;
 
-        Grid.SetRow(SearchAndSortPanel, stackCommands ? 1 : 0);
-        Grid.SetColumn(SearchAndSortPanel, stackCommands ? 0 : 1);
-        Grid.SetColumnSpan(SearchAndSortPanel, stackCommands ? 2 : 1);
-        SearchAndSortPanel.Margin = stackCommands ? new Thickness(0, 12, 0, 0) : new Thickness(16, 0, 0, 0);
-        SearchBox.Width = stackCommands ? double.NaN : breakpoint == UiBreakpoint.Wide ? 320 : 260;
+        SearchBox.Width = stackCommands ? double.NaN : breakpoint == UiBreakpoint.Wide ? 320 : 240;
         SearchBox.HorizontalAlignment = HorizontalAlignment.Stretch;
         SortButtonLabel.Visibility = breakpoint == UiBreakpoint.Compact
             ? Visibility.Collapsed
             : Visibility.Visible;
 
-        var padding = ResponsiveLayout.GetPagePadding(breakpoint);
-        HeaderPanel.Padding = new Thickness(padding.Left, 20, padding.Right, 0);
-        LoadErrorInfoBar.Margin = new Thickness(padding.Left, 8, padding.Right, 0);
-        StatePresenter.Margin = new Thickness(padding.Left, 8, padding.Right, 16);
+        LoadErrorInfoBar.Margin = new Thickness(0, 8, 0, 0);
+        StatePresenter.Margin = new Thickness(0, 8, 0, 0);
     }
 
     private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -435,7 +466,7 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
                 item.Album,
                 item.ThumbnailPath,
                 item.PlaybackPosition,
-                item.LinkedFilePath))
+                MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind)))
             .ToArray();
     }
 
@@ -601,8 +632,8 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
         try
         {
             using var scope = App.Services.CreateScope();
-            var playlistService = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
-            await playlistService.CreateAsync(nameBox.Text, descriptionBox.Text);
+            var lifecycle = scope.ServiceProvider.GetRequiredService<IMediaLifecycleBus>();
+            await lifecycle.CreatePlaylistAsync(nameBox.Text, descriptionBox.Text);
             await LoadPlaylistsAsync();
             FooterStatusBar.ShowTransient(string.Format(
                 GetResourceString(
@@ -648,13 +679,11 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
 
         AttachNameValidation(nameBox, nameValidation, dialog);
 
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(nameBox.Text))
+        while (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            return;
+            if (!string.IsNullOrWhiteSpace(nameBox.Text) &&
+                await UpdatePlaylistAsync(playlist, nameBox.Text, playlist.Description)) return;
         }
-
-        await UpdatePlaylistAsync(playlist, nameBox.Text, playlist.Description);
     }
 
     private async Task EditDescriptionAsync(PlaylistViewModel playlist)
@@ -678,75 +707,49 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
             XamlRoot = Content.XamlRoot
         };
 
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary)
+        while (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            return;
+            if (await UpdatePlaylistAsync(playlist, playlist.Name, descriptionBox.Text)) return;
         }
-
-        await UpdatePlaylistAsync(playlist, playlist.Name, descriptionBox.Text);
     }
 
-    private async Task UpdatePlaylistAsync(PlaylistViewModel playlist, string name, string? description)
+    private async Task<bool> UpdatePlaylistAsync(PlaylistViewModel playlist, string name, string? description)
     {
         try
         {
             using var scope = App.Services.CreateScope();
             var playlistService = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
-            await playlistService.UpdateAsync(playlist.Id, name, description);
+            await playlistService.UpdateAsync(playlist.Id, playlist.Revision, name, description);
             await LoadPlaylistsAsync();
             FooterStatusBar.ShowTransient(string.Format(
                 GetResourceString(
                     "PlaylistsPage_StatusUpdated",
                     "Updated \"{0}\""),
                 name.Trim()));
+            return true;
         }
         catch (Exception ex)
         {
             await ShowErrorDialog(
                 GetResourceString("PlaylistsPage_FailedToUpdateDialog_Title", "Failed to update playlist"),
-                ex.Message);
+                ex is PlaylistConflictException
+                    ? GetResourceString("Playlist_RevisionConflict", "The playlist changed. Your draft has been kept. Cancel and refresh before trying again.")
+                    : ex.Message);
+            return false;
         }
     }
 
     private async Task DeletePlaylistAsync(PlaylistViewModel playlist)
     {
-        var dialog = new ContentDialog
-        {
-            Title = GetResourceString("PlaylistsPage_Dialog_DeleteTitle", "Delete playlist"),
-            Content = string.Format(
-                GetResourceString("PlaylistsPage_Dialog_DeleteMessage", "Delete playlist \"{0}\"? This cannot be undone."),
-                playlist.Name),
-            PrimaryButtonText = GetResourceString("PlaylistsPage_Dialog_DeleteButton", "Delete"),
-            CloseButtonText = GetResourceString("PlaylistsPage_Dialog_CancelButton", "Cancel"),
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = Content.XamlRoot
-        };
-
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary)
-        {
-            return;
-        }
-
         try
         {
-            using var scope = App.Services.CreateScope();
-            var playlistService = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
-            await playlistService.DeleteAsync(playlist.Id);
+            var result = await MediaDeletionCoordinator.ConfirmAndDeleteAsync(Content.XamlRoot,
+                new MediaDeletionRequest { Operation = MediaDeletionOperation.Playlists, Ids = [playlist.Id] });
+            if (result is null) return;
             await LoadPlaylistsAsync();
-            FooterStatusBar.ShowTransient(string.Format(
-                GetResourceString(
-                    "PlaylistsPage_StatusDeleted",
-                    "Deleted \"{0}\""),
-                playlist.Name));
+            FooterStatusBar.ShowTransient(string.Format(GetResourceString("PlaylistsPage_StatusDeleted", "Deleted {0}"), playlist.Name));
         }
-        catch (Exception ex)
-        {
-            await ShowErrorDialog(
-                GetResourceString("PlaylistsPage_FailedToDeleteDialog_Title", "Failed to delete playlist"),
-                ex.Message);
-        }
+        catch (Exception ex) { await ShowErrorDialog(GetResourceString("PlaylistsPage_FailedToDeleteDialog_Title", "Failed to delete playlist"), ex.Message); }
     }
 
     private void RefreshPlaylistList()
@@ -928,7 +931,7 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
             "PlaylistsPage_RefreshFailed",
             "Could not refresh playlists");
         LoadErrorInfoBar.Message = _loadErrorMessage ?? string.Empty;
-        LoadErrorInfoBar.IsOpen = showRefreshError;
+        Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(LoadErrorInfoBar, showRefreshError);
 
         RefreshButton.IsEnabled = !_isLoading;
         CreatePlaylistButton.IsEnabled = !_isLoading;
@@ -974,7 +977,7 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
     private TextBlock CreateNameValidationText() => new()
     {
         Text = GetResourceString("PlaylistsPage_NameRequired", "Enter a playlist name."),
-        Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["KoukeiCriticalBrush"],
+        Foreground = (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["KoukeiDangerBrush"],
         FontSize = 12,
         Visibility = Visibility.Collapsed,
         TextWrapping = TextWrapping.Wrap
@@ -1024,6 +1027,7 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged
 
 public sealed class PlaylistViewModel(PlaylistSummary summary) : INotifyPropertyChanged
 {
+    public long Revision { get; } = summary.Revision;
     private static readonly ResourceLoader ResourceLoader = new();
     private readonly ImageSource?[] _coverSources = summary.ThumbnailPaths
         .Select(PlaylistDetailItemViewModel.CreateThumbnailSource)

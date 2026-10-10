@@ -4,5 +4,5 @@ namespace Koukei.Data.Entities.Video.Movie;
 
 public class MovieSeries : Folder<Movie>
 {
-    public override BaseItemKind Kind => BaseItemKind.MovieSeries;
+    public override MediaItemKind Kind => MediaItemKind.MovieSeries;
 }

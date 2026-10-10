@@ -16,7 +16,7 @@
   <mp:PhoneIdentity PhoneProductId="ea573f1d-6c96-4fe5-8b14-c8d5d6c1ca9b" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>Koukei.UI</DisplayName>
+    <DisplayName>Koukei</DisplayName>
     <PublisherDisplayName>alone</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -35,8 +35,8 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="Koukei.UI"
-        Description="Koukei.UI"
+        DisplayName="Koukei"
+        Description="Koukei"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">

@@ -1,50 +1,59 @@
 using Koukei.Audio;
-using Koukei.Bus.Models;
+using Koukei.Application.Models;
+using Koukei.Application.Services;
 using Koukei.Video;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Storage;
 
 namespace Koukei.UI.Helpers;
 
 internal static class MediaThumbnailResolver
 {
-    private const string ThumbnailCacheFolderName = "MediaThumbnails";
-    private const string AudioThumbnailCachePrefix = "ffmpeg-";
+    private static long _nextMaintenanceTicks;
 
-    public static bool IsCurrentAudioThumbnail(string sourcePath, string? thumbnailPath)
+    internal static string? RecordCacheUse(string? path)
     {
-        if (string.IsNullOrWhiteSpace(thumbnailPath))
+        if (path is null) return null;
+        var maintenance = App.Services?.GetService<IDerivedCacheMaintenanceBus>();
+        if (maintenance is null) return path;
+        _ = Task.Run(async () =>
         {
-            return false;
-        }
-
-        var expectedFolder = Path.Combine(
-            ApplicationData.Current.LocalCacheFolder.Path,
-            ThumbnailCacheFolderName);
-        return string.Equals(
-                Path.GetDirectoryName(thumbnailPath),
-                expectedFolder,
-                StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(
-                Path.GetFileNameWithoutExtension(thumbnailPath),
-                CreateAudioCacheFileStem(sourcePath),
-                StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                await maintenance.RecordAccessAsync(path);
+                var now = DateTime.UtcNow.Ticks;
+                var scheduled = Interlocked.Read(ref _nextMaintenanceTicks);
+                if (now >= scheduled && Interlocked.CompareExchange(ref _nextMaintenanceTicks,
+                        now + TimeSpan.FromMinutes(10).Ticks, scheduled) == scheduled)
+                    await maintenance.TrimAsync();
+            }
+            catch (Exception exception)
+            {
+                Debug.WriteLine($"Derived cache maintenance failed: {exception.Message}");
+            }
+        });
+        return path;
     }
 
-    public static string GetAudioMissingMarkerPath(string sourcePath)
+    internal static async Task<string> GetCacheStemAsync(string sourcePath, DerivedCacheRecipe recipe, CancellationToken token = default)
     {
-        return Path.Combine(
-            ApplicationData.Current.LocalCacheFolder.Path,
-            ThumbnailCacheFolderName,
-            $"{CreateAudioCacheFileStem(sourcePath)}.none");
+        using var scope = App.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IDerivedCacheKeyBus>().GetFileStemAsync(sourcePath, recipe, token);
     }
+
+    private static Task<string> GetAudioStemAsync(string sourcePath, CancellationToken token) =>
+        GetCacheStemAsync(sourcePath, new("ffmpeg-embedded-art", 1, "embedded-audio", 0, 0), token);
+
+    public static async Task<bool> IsCurrentAudioThumbnailAsync(string sourcePath, string? thumbnailPath, CancellationToken token = default) =>
+        !string.IsNullOrWhiteSpace(thumbnailPath) && string.Equals(Path.ChangeExtension(thumbnailPath, null),
+            await GetAudioStemAsync(sourcePath, token), StringComparison.OrdinalIgnoreCase);
+
+    public static async Task<string> GetAudioMissingMarkerPathAsync(string sourcePath, CancellationToken token = default) =>
+        (await GetAudioStemAsync(sourcePath, token)) + ".none";
 
     public static async Task<string?> ResolveOrCreateAsync(
         MediaLibraryItem item,
@@ -58,11 +67,11 @@ internal static class MediaThumbnailResolver
 
         if (item.Kind == MediaLibraryItemKind.Video)
         {
-            var expectedPath = VideoThumbnailCache.GetPath(item.Path);
+            var expectedPath = await VideoThumbnailCache.GetPathAsync(item.Path, cancellationToken);
             if (string.Equals(item.ThumbnailPath, expectedPath, StringComparison.OrdinalIgnoreCase) &&
                 File.Exists(expectedPath))
             {
-                return expectedPath;
+                return RecordCacheUse(expectedPath);
             }
 
             return await TryCreateVideoAsync(item.Path, cancellationToken);
@@ -70,10 +79,10 @@ internal static class MediaThumbnailResolver
 
         if (item.Kind == MediaLibraryItemKind.Audio)
         {
-            if (IsCurrentAudioThumbnail(item.Path, item.ThumbnailPath) &&
+            if (await IsCurrentAudioThumbnailAsync(item.Path, item.ThumbnailPath, cancellationToken) &&
                 File.Exists(item.ThumbnailPath))
             {
-                return item.ThumbnailPath;
+                return RecordCacheUse(item.ThumbnailPath);
             }
 
             return await TryCreateAudioAsync(item.Path, metadata: null, cancellationToken);
@@ -102,14 +111,12 @@ internal static class MediaThumbnailResolver
             return null;
         }
 
-        var outputPath = VideoThumbnailCache.GetPath(sourcePath);
-        VideoThumbnailCache.EnsureDirectoryExists(outputPath);
         try
         {
-            return await thumbnailService.CreateVideoThumbnailAsync(
-                sourcePath,
-                outputPath,
-                cancellationToken);
+            var outputPath = await VideoThumbnailCache.GetPathAsync(sourcePath, cancellationToken);
+            return RecordCacheUse(await App.Services.GetRequiredService<IDerivedCacheMaintenanceBus>().GenerateAsync(
+                outputPath, (stagedPath, token) => thumbnailService.CreateVideoThumbnailAsync(sourcePath, stagedPath, token),
+                cancellationToken));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -136,10 +143,21 @@ internal static class MediaThumbnailResolver
 
         try
         {
-            var missingMarkerPath = GetAudioMissingMarkerPath(sourcePath);
-            if (metadata is null && File.Exists(missingMarkerPath))
+            var cacheStem = await GetAudioStemAsync(sourcePath, cancellationToken);
+            var missingMarkerPath = cacheStem + ".none";
+            if (metadata is null && File.Exists(missingMarkerPath) &&
+                File.GetLastWriteTimeUtc(missingMarkerPath) > DateTime.UtcNow.AddHours(-24))
             {
                 return null;
+            }
+
+            if (metadata is null)
+            {
+                foreach (var extension in new[] { ".png", ".jpg", ".gif", ".bmp", ".webp" })
+                {
+                    var cachedPath = cacheStem + extension;
+                    if (File.Exists(cachedPath) && new FileInfo(cachedPath).Length > 0) return RecordCacheUse(cachedPath);
+                }
             }
 
             metadata ??= await App.Services
@@ -147,25 +165,17 @@ internal static class MediaThumbnailResolver
                 .GetMetadataAsync(sourcePath, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
-            var cacheFolder = await ApplicationData.Current.LocalCacheFolder.CreateFolderAsync(
-                ThumbnailCacheFolderName,
-                CreationCollisionOption.OpenIfExists);
+            var cache = App.Services.GetRequiredService<IDerivedCacheMaintenanceBus>();
             if (metadata.AlbumArt is not { Length: > 0 } albumArt)
             {
-                await File.WriteAllBytesAsync(missingMarkerPath, [], cancellationToken);
+                await cache.PublishAsync(missingMarkerPath, ReadOnlyMemory<byte>.Empty, cancellationToken);
                 return null;
             }
 
-            var outputPath = Path.Combine(
-                cacheFolder.Path,
-                $"{CreateAudioCacheFileStem(sourcePath)}{GetAlbumArtFileExtension(albumArt)}");
-            await File.WriteAllBytesAsync(outputPath, albumArt, cancellationToken);
-            if (File.Exists(missingMarkerPath))
-            {
-                File.Delete(missingMarkerPath);
-            }
+            var outputPath = cacheStem + GetAlbumArtFileExtension(albumArt);
+            await cache.PublishAsync(outputPath, albumArt, cancellationToken);
 
-            return outputPath;
+            return RecordCacheUse(outputPath);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -201,27 +211,6 @@ internal static class MediaThumbnailResolver
                 AlbumArt: metadata.AlbumArt,
                 Lyrics: metadata.Lyrics),
             cancellationToken);
-    }
-
-    private static string CreateAudioCacheFileStem(string sourcePath)
-    {
-        var lastModifiedTicks = TryGetLastModified(sourcePath)?.UtcTicks ?? 0L;
-        var cacheKey = $"ffmpeg|{sourcePath}|{lastModifiedTicks}";
-        var hash = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(cacheKey))).ToLowerInvariant();
-        return $"{AudioThumbnailCachePrefix}{hash}";
-    }
-
-    private static DateTimeOffset? TryGetLastModified(string path)
-    {
-        try
-        {
-            return new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     private static string GetAlbumArtFileExtension(ReadOnlySpan<byte> albumArt)

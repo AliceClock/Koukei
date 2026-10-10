@@ -1,0 +1,16 @@
+<UserControl x:Class="Koukei.UI.Controls.KoukeiMediaWorkspaceTemplate"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="WorkspaceRoot"
+ HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+ <Grid>
+  <Grid.ColumnDefinitions>
+   <ColumnDefinition x:Name="ListColumn" Width="*" />
+   <ColumnDefinition x:Name="DividerColumn" Width="0" />
+   <ColumnDefinition x:Name="EditorColumn" Width="0" />
+  </Grid.ColumnDefinitions>
+  <ContentPresenter x:Name="ListHost" Content="{Binding ListContent, ElementName=WorkspaceRoot}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+  <Border x:Name="Divider" Grid.Column="1" Background="{ThemeResource KoukeiStrokeBrush}" Margin="{StaticResource KoukeiWorkspaceDividerMargin}" />
+  <ContentPresenter x:Name="EditorHost" Grid.Column="2" Content="{Binding EditorContent, ElementName=WorkspaceRoot}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+  <ContentPresenter x:Name="FullHost" Grid.ColumnSpan="3" Content="{Binding FullContent, ElementName=WorkspaceRoot}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+ </Grid>
+</UserControl>

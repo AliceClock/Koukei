@@ -1,7 +1,8 @@
-namespace Koukei.Video;
+﻿namespace Koukei.Video;
 
 public interface IVideoPlaybackService
 {
+    Guid SessionId { get; }
     event EventHandler<VideoWindowStateChangedEventArgs>? WindowStateChanged;
 
     event EventHandler<VideoSwapChainChangedEventArgs>? SwapChainChanged;
@@ -14,7 +15,7 @@ public interface IVideoPlaybackService
 
     event EventHandler<VideoPlaybackEndedEventArgs>? PlaybackEnded;
 
-    event EventHandler? PlaybackClosed;
+    event EventHandler<VideoPlaybackClosedEventArgs>? PlaybackClosed;
 
     Task PlayAsync(string filePath, CancellationToken cancellationToken = default);
 
@@ -86,6 +87,11 @@ public interface IVideoPlaybackService
     Task AddAudioTrackAsync(string filePath, CancellationToken cancellationToken = default);
 
     Task AddSubtitleTrackAsync(string filePath, CancellationToken cancellationToken = default);
+
+    Task AddSubtitleTrackAsync(
+        string filePath,
+        bool select,
+        CancellationToken cancellationToken = default);
 
     Task CycleAudioTrackAsync(CancellationToken cancellationToken = default);
 

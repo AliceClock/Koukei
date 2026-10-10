@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # Koukei
 
@@ -28,14 +28,14 @@ Organize, browse, and play your local videos and music in one native desktop app
 
 | Video | Audio |
 | --- | --- |
-| libmpv + D3D11 Composition | SoundFlow + FFmpeg |
+| libmpv + D3D11 Composition | libmpv + WASAPI |
 | Dedicated player window | Mini player and expanded view |
 | Chapters and seek thumbnails | Synchronized lyrics |
 | Track and subtitle selection | System media controls |
 | 0.5x–2x speed | Resume playback |
-| Fullscreen and picture-in-picture | Isolated audio host process |
+| Fullscreen and picture-in-picture | Independent in-process mpv audio session |
 
-Audio playback runs in a separate `Koukei.Audio.Host` process to reduce interruptions caused by UI work and managed GC.
+Audio and video playback run in the application process with independent libmpv sessions. Application owns queues, resume and progress persistence; the UI supplies Windows presentation and preferences.
 
 ## Formats
 
@@ -93,10 +93,12 @@ You can also open `Koukei.slnx` in Visual Studio 2022 and run `Koukei.UI` using 
 
 ```mermaid
 flowchart LR
-    UI["Koukei.UI<br/>WinUI 3"] --> Bus["Koukei.Bus"] --> Data["Koukei.Data<br/>SQLite"]
-    UI --> Audio["Koukei.Audio"] -->|Named Pipe| Host["Audio Host"] --> SoundFlow["SoundFlow / FFmpeg"]
-    UI --> Video["Koukei.Video"] --> Mpv["libmpv / D3D11"]
-    Video --> FFmpeg["FFmpeg"]
+    UI["Koukei.UI<br/>WinUI 3"] --> Bus["Koukei.Application"] --> Data["Koukei.Data<br/>SQLite"]
+    Bus --> Audio["Koukei.Audio / WASAPI"] --> Mpv["Koukei.Mpv / libmpv"]
+    Bus --> Video["Koukei.Video / D3D11"] --> Mpv
+    Audio --> FFmpeg["Koukei.Ffmpeg"]
+    Video --> FFmpeg
+    Bus --> Metadata["Koukei.Metadata"]
 ```
 
 ## Build
@@ -119,7 +121,7 @@ dotnet publish Koukei.UI/Koukei.UI.csproj `
 ```
 
 > [!NOTE]
-> Native media runtimes currently support `win-x64` only. The deployed audio host still requires the .NET 8 Runtime.
+> Native media runtimes currently support `win-x64` only. Playback runs in the WinUI application process.
 
 ## Testing
 
@@ -129,19 +131,22 @@ Run the complete suite from an unlocked Windows desktop:
 .\scripts\test.ps1
 ```
 
-For non-interactive environments, run the core tests and UI contracts without launching a window:
+For non-interactive environments, run all deterministic suites without launching a window:
 
 ```powershell
 .\scripts\test.ps1 -SkipUiAutomation
 ```
 
-The suite has three layers:
+The suite has four layers:
 
-- **Core tests** exercise lyrics and subtitle parsing, application settings, playlists, user media state, SQLite behavior, and database migrations.
-- **UI contracts** validate every source XAML file, bilingual resource parity and `x:Uid` resolution, and stable globally unique automation IDs.
-- **UI navigation smoke** launches a self-contained unpackaged x64 build with isolated temporary data, then drives Home, Video, Audio, Playlists, and Settings through Windows UI Automation.
+- **Metadata tests** exercise local metadata, provider parsing, matching and merge policy, provider caching, and image storage.
+- **Core tests** exercise SQLite migrations and persistence, media files and collections, organization workflows, playlists, playback state, lyrics, and subtitle helpers.
+- **UI and bus contracts** validate application-facing bus behavior, source XAML, bilingual resource parity and `x:Uid` resolution, responsive layout contracts, and stable automation IDs.
+- **UI navigation smoke** launches a self-contained unpackaged x64 build with isolated temporary data and verifies primary navigation and high-value WinUI interactions through Windows UI Automation.
 
 The UI smoke test needs an interactive, unlocked desktop. On failure it writes startup logs, a screenshot, and the UI Automation tree under `TestResults/ui-smoke`. Set `KOUKEI_UI_EXE` to test an alternate executable. Pushes and pull requests run the non-interactive layers through GitHub Actions; the real-window smoke test is available from the workflow's manual `run_ui_automation` option.
+
+See [`tests/README.md`](./tests/README.md) for suite ownership and test-maintenance rules.
 
 Runtime overrides:
 
@@ -151,7 +156,7 @@ Runtime overrides:
 
 ## Tech Stack
 
-`C#` · `.NET 8` · `WinUI 3` · `Windows App SDK` · `libmpv` · `FFmpeg` · `SoundFlow` · `EF Core` · `SQLite`
+`C#` · `.NET 8` · `WinUI 3` · `Windows App SDK` · `libmpv` · `FFmpeg` · `EF Core` · `SQLite`
 
 ## License
 
@@ -166,3 +171,33 @@ Koukei does not currently include a project-level `LICENSE`. Third-party license
 If you like the project, consider leaving a ⭐.
 
 </div>
+
+## Application and playback migration (2026-10-04)
+
+The eight product projects are UI, Application, Data, Metadata, Audio, Video, Mpv, and Ffmpeg. `Koukei.Application` targets ordinary `net8.0`; its library, import, management and playback services do not depend on WinUI. UI adapters provide presentation, dispatch, file selection, preferences and localized text. Both playback engines run in the main process. Native engine crashes therefore terminate the application; the former host process recovery has been removed.
+
+### Data and import
+
+- Configure `ApplicationOptions` with database, assets and cache paths for each library. A preview owns its own paths and service provider. `ILibraryRuntime` initializes the database, recovers background jobs and waits for their shutdown.
+- Import sources remain staged until Next. Two probe workers write progressive preview updates after 32 completed files or 250 ms. Closing waits for a safe checkpoint; reopening restores the preview and requires the user to continue analysis. File fingerprints skip completed probes.
+- Draft format v5 reads v1–v4 and retains cumulative added IDs. Preview ownership mappings follow files after merge/split operations. Unassigned TV and music retain their intended category and an explicit incomplete state.
+- Management saves metadata and grouping within one work transaction. Formal import stages artwork, commits each full work, versions, credits, field sources/locks, images, attachments and collection metadata, then writes an `ImportCommitReceipts` record before cleaning the preview.
+- The database migration adds receipts incrementally. A receipt prevents a formal commit from being replayed after a preview checkpoint failure. Undo only deletes records created by that import whose revision still matches its receipt; later edits and reused records are retained. Media files are never deleted by import undo.
+
+### Audio output
+
+- Audio uses independent libmpv handles with new session IDs for every load or output rebuild. Queue entry IDs remain stable. Old events, command replies and metadata cannot control a newer session. Only natural EOF advances the application queue.
+- Default output resolves the current multimedia MMDevice endpoint and passes it explicitly to WASAPI in shared mode. Settings expose device and exclusive mode; each change releases the old output and restores position, pause, volume, mute and speed.
+- Exclusive output starts paused and checks decoded and submitted output formats. A failed open, unknown format or sample-rate mismatch preserves the queue item in an explicit failure state. Retry, shared playback for this attempt, and conversion for this attempt leave saved preferences intact.
+- Output details distinguish source bit depth/rate/channels from the sample format submitted to the audio API. Software processing is shown. These values do not certify the physical DAC chain or bit-perfect output. The field meanings follow the [mpv audio-out-params documentation](https://mpv.io/manual/stable/#command-interface-audio-out-params).
+- Native commands wait up to five seconds; load/output readiness waits up to thirty seconds. Cancellation ends managed waits, while handle cleanup waits for native use to finish.
+
+### Native assets and validation
+
+`Koukei.Mpv/NativeAssets.props` is the shared packaging manifest and verifies SHA-256 before publishing. It pins libmpv `v0.41.0-827-g3f1b23abd` and FFmpeg.LGPL `20251118.1.0`; UI packaging consumes the same manifest as the playback projects. Product output contains no Audio.Host or SoundFlow. The supplied mpv binary reports `-Dgpl=false`; its upstream license and linked build dependencies are described in `THIRD-PARTY-NOTICES.md`.
+
+Validation logs are under `obj/`: `core-regression.log`, `ui-last-regression.log`, `application-latest.log`, `ui-automation-final.log`, `ui-screen-final.log`, `ui-publish-final.log`. Tests use temporary databases and did not migrate the real user database.
+
+Verified checks include 1111 Core tests, 34 Application tests, 524 UI logic/contract tests, import/settings desktop automation, real libmpv events and MMDevice enumeration, and real WASAPI PCM fixtures at 44.1/48/96/192 kHz. Stereo and six-channel fixtures exercise pause, seeking, speed, output rebuild and control restoration. Exclusive tests accept either confirmed source-rate output or an explicit output failure followed by a user-requested temporary shared retry; they do not assert that every physical endpoint supports all tested rates.
+
+Visual and physical acceptance remains separate: desktop automation confirms controls and focus, but both PrintWindow and screen capture returned black WinUI content on this desktop, so the screenshots do not establish visual correctness. High Contrast, 200% system text scale, physical DAC formats, audible quality, hardware unplug/sleep recovery, and the complete real-device audio/video switch matrix still need manual acceptance. Mock device-change tests and null output tests are not substitutes for these checks.

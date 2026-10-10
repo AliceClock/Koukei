@@ -1,0 +1,26 @@
+﻿<UserControl x:Class="Koukei.UI.Controls.AudioOutputControl"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:controls="using:Koukei.UI.Controls"
+ xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
+ Loaded="Control_Loaded" Unloaded="Control_Unloaded">
+ <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+  <ctk:SettingsCard x:Uid="AudioOutput_Device">
+   <ComboBox x:Name="DeviceSelector" AutomationProperties.AutomationId="AudioOutputDeviceSelector" x:Uid="AudioOutput_DeviceSelector" MaxWidth="{StaticResource KoukeiAudioOutputDeviceMaximumWidth}" DisplayMemberPath="Name" SelectionChanged="Selection_Changed" />
+  </ctk:SettingsCard>
+  <ctk:SettingsCard x:Uid="AudioOutput_Mode">
+   <ComboBox x:Name="ModeSelector" AutomationProperties.AutomationId="AudioOutputModeSelector" x:Uid="AudioOutput_ModeSelector" SelectionChanged="Selection_Changed">
+    <ComboBoxItem x:Uid="AudioOutput_Shared" />
+    <ComboBoxItem x:Uid="AudioOutput_Exclusive" />
+   </ComboBox>
+  </ctk:SettingsCard>
+  <TextBlock x:Name="OutputDetails" AutomationProperties.AutomationId="AudioOutputDetails" TextWrapping="Wrap" Style="{StaticResource KoukeiCaptionTextStyle}" AutomationProperties.LiveSetting="Polite" />
+  <InfoBar x:Name="OutputFailure" x:Uid="AudioOutput_Failure" IsOpen="False" Severity="Error" controls:InfoBarFeedback.Kind="Condition" IsClosable="False" Style="{StaticResource KoukeiInfoBarStyle}">
+   <StackPanel Spacing="{StaticResource KoukeiSpace8}">
+    <Button x:Uid="AudioOutput_Retry" Click="Retry_Click" />
+    <Button x:Uid="AudioOutput_UseShared" Click="Shared_Click" />
+    <Button x:Uid="AudioOutput_AllowConversion" Click="Conversion_Click" />
+   </StackPanel>
+  </InfoBar>
+ </StackPanel>
+</UserControl>

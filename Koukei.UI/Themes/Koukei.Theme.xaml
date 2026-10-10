@@ -1,0 +1,511 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- App typeface: Inter for Latin and digits, Noto Sans SC (思源黑体) for Chinese. Both are bundled variable fonts. -->
+    <FontFamily x:Key="KoukeiFontFamily">ms-appx:///Assets/Fonts/Inter-VF.ttf#Inter, ms-appx:///Assets/Fonts/NotoSansSC-VF.ttf#Noto Sans SC</FontFamily>
+    <!-- WinUI controls read this key for their text, so overriding it moves buttons, inputs and navigation onto the app typeface. -->
+    <StaticResource x:Key="ContentControlThemeFontFamily" ResourceKey="KoukeiFontFamily" />
+    <!-- Native TitleBar resource overrides: keep layout and caption height aligned. -->
+    <x:Double x:Key="TitleBarCompactHeight">48</x:Double>
+    <x:Double x:Key="TitleBarExpandedHeight">48</x:Double>
+    <x:Double x:Key="TitleBarIconMaxWidth">32</x:Double>
+    <x:Double x:Key="TitleBarIconMaxHeight">32</x:Double>
+    <x:Double x:Key="KoukeiTitleBarWordmarkWidth">96</x:Double>
+    <x:Double x:Key="KoukeiTitleBarWordmarkHeight">24</x:Double>
+    <Thickness x:Key="KoukeiTitleBarBrandMargin">16,0,0,0</Thickness>
+    <x:Double x:Key="KoukeiAssociationBodyHeight">560</x:Double>
+    <x:Double x:Key="KoukeiAssociationBodyMinimumHeight">160</x:Double>
+    <x:Double x:Key="KoukeiAssociationChromeHeight">260</x:Double>
+    <x:Double x:Key="KoukeiAssociationChromeWidth">96</x:Double>
+    <x:Double x:Key="KoukeiCreditCardPreferredWidth">176</x:Double>
+    <x:Double x:Key="KoukeiCreditCardMinimumWidth">144</x:Double>
+    <x:Double x:Key="KoukeiCreditCardMaximumWidth">224</x:Double>
+    <x:Double x:Key="KoukeiCreditHeroArtworkWidth">160</x:Double>
+    <x:Double x:Key="KoukeiCreditDecodeWidth">448</x:Double>
+    <x:Double x:Key="KoukeiCreditBackdropDecodeWidth">1920</x:Double>
+    <x:Double x:Key="KoukeiCreditShelfTextHeight">136</x:Double>
+    <x:Double x:Key="KoukeiCinematicLogoHeightCompact">140</x:Double>
+    <x:Double x:Key="KoukeiCinematicLogoWidthCompact">280</x:Double>
+    <x:Double x:Key="KoukeiCinematicLogoHeight">220</x:Double>
+    <x:Double x:Key="KoukeiCinematicLogoWidth">480</x:Double>
+    <x:Double x:Key="KoukeiCinematicHeroMaximumCompact">420</x:Double>
+    <x:Double x:Key="KoukeiCinematicHeroMinimumCompact">280</x:Double>
+    <x:Double x:Key="KoukeiCinematicHeroMaximumStandard">380</x:Double>
+    <x:Double x:Key="KoukeiCinematicHeroMinimumStandard">300</x:Double>
+    <x:Double x:Key="KoukeiCinematicHeroViewportRatio">.5</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroCoverWidth">184</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroCoverHeight">276</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroCoverSpacing">28</x:Double>
+    <!-- Detail pages: the information column beside the main column in wide layouts. -->
+    <x:Double x:Key="KoukeiDetailSidebarWidth">320</x:Double>
+    <Thickness x:Key="KoukeiDetailSideCardPadding">16</Thickness>
+    <x:Double x:Key="KoukeiDetailFactLabelWidth">64</x:Double>
+    <!-- Album page: square hero cover and the track table columns. -->
+    <x:Double x:Key="KoukeiAlbumHeroCoverSize">200</x:Double>
+    <x:Double x:Key="KoukeiAlbumTrackNumberWidth">32</x:Double>
+    <x:Double x:Key="KoukeiAlbumTrackDurationWidth">56</x:Double>
+    <Thickness x:Key="KoukeiAlbumTrackHeaderPadding">8,0,0,8</Thickness>
+    <!-- Home 最近添加 shelf poster width. -->
+    <x:Double x:Key="KoukeiHomePosterWidth">148</x:Double>
+    <x:Double x:Key="KoukeiVideoTopFadeHeight">140</x:Double>
+    <x:Double x:Key="KoukeiVideoBottomFadeHeight">220</x:Double>
+    <!-- Playlist detail rows. -->
+    <x:Double x:Key="KoukeiPlaylistRowHeight">60</x:Double>
+    <x:Double x:Key="KoukeiPlaylistRowArtworkHeight">50</x:Double>
+    <x:Double x:Key="KoukeiWorkspaceToolbarStackWidth">400</x:Double>
+    <x:Double x:Key="KoukeiImportSourceHeaderAllowance">64</x:Double>
+    <!-- 添加媒体：分析前的拖放区与来源列（居中、限宽）。 -->
+    <x:Double x:Key="KoukeiImportStagingMaxWidth">840</x:Double>
+    <x:Double x:Key="KoukeiImportDropArtworkSize">96</x:Double>
+    <x:Double x:Key="KoukeiImportDropCompactArtworkSize">48</x:Double>
+    <x:Double x:Key="KoukeiImportDropRadius">12</x:Double>
+    <Thickness x:Key="KoukeiImportDropPadding">32,28,32,28</Thickness>
+    <!-- Below this body height the empty drop zone drops its illustration so the type and pickers stay in view. -->
+    <x:Double x:Key="KoukeiImportCompactDropBodyHeight">480</x:Double>
+    <Thickness x:Key="KoukeiImportCompactDropPadding">16,16,16,16</Thickness>
+    <x:Double x:Key="KoukeiWorkspaceListWidth">320</x:Double>
+    <x:Double x:Key="KoukeiWorkspaceDividerWidth">25</x:Double>
+    <Thickness x:Key="KoukeiWorkspaceDividerMargin">12,0</Thickness>
+    <Thickness x:Key="KoukeiWorkspaceSectionMargin">0,8,0,8</Thickness>
+    <Thickness x:Key="KoukeiWorkspaceFormPadding">0,12,8,12</Thickness>
+    <x:Double x:Key="KoukeiWorkspaceFormTwoColumnWidth">640</x:Double>
+    <x:Double x:Key="KoukeiWorkspaceRowMinHeight">72</x:Double>
+    <x:Double x:Key="KoukeiWorkspaceArtworkSize">48</x:Double>
+    <x:Double x:Key="KoukeiWorkspaceGlyphSize">20</x:Double>
+    <x:Double x:Key="KoukeiStatusGlyphSize">12</x:Double>
+    <GridLength x:Key="KoukeiCompactNumberFieldWidth">120</GridLength>
+    <x:Double x:Key="KoukeiEditorLongTextMinHeight">128</x:Double>
+    <x:Double x:Key="KoukeiEditorCodeTextMinHeight">180</x:Double>
+    <x:Double x:Key="KoukeiManagementListWidth">320</x:Double>
+    <x:Double x:Key="KoukeiManagementInspectorWidth">280</x:Double>
+    <!-- 媒体管理: list covers (16:9 video, square audio), the editor identity cover and the image slots. -->
+    <x:Double x:Key="KoukeiManagementRowArtworkHeight">48</x:Double>
+    <x:Double x:Key="KoukeiManagementRowArtworkWideWidth">84</x:Double>
+    <x:Double x:Key="KoukeiManagementIdentityArtworkWidth">96</x:Double>
+    <x:Double x:Key="KoukeiManagementIdentityArtworkHeight">54</x:Double>
+    <x:Double x:Key="KoukeiManagementIdentityMinEditorHeight">400</x:Double>
+    <x:Double x:Key="KoukeiManagementImagePosterWidth">100</x:Double>
+    <x:Double x:Key="KoukeiManagementImageWideWidth">264</x:Double>
+    <x:Double x:Key="KoukeiManagementImageHeight">148</x:Double>
+    <x:Double x:Key="KoukeiManagementSlotRadius">10</x:Double>
+    <x:Double x:Key="KoukeiManagementProviderWidth">64</x:Double>
+    <x:Double x:Key="KoukeiManagementEmptyArtworkSize">72</x:Double>
+    <x:Double x:Key="KoukeiManagementFlyoutWidth">280</x:Double>
+    <x:Double x:Key="KoukeiCompactNumberFieldWidthValue">120</x:Double>
+    <GridLength x:Key="KoukeiControlTargetSizeGridLength">40</GridLength>
+    <GridLength x:Key="KoukeiManagementMemberNumberWidth">40</GridLength>
+    <Thickness x:Key="KoukeiManagementAlertActionsMargin">0,0,0,12</Thickness>
+    <Thickness x:Key="KoukeiManagementChildIndent">40,0,0,0</Thickness>
+    <Thickness x:Key="KoukeiManagementHeadlineMargin">0,4,0,0</Thickness>
+    <Thickness x:Key="KoukeiManagementViewRowPadding">12,0,8,0</Thickness>
+    <Thickness x:Key="KoukeiManagementListRowMargin">0,8,0,0</Thickness>
+    <Thickness x:Key="KoukeiManagementCrumbMargin">8,0,8,0</Thickness>
+    <Thickness x:Key="KoukeiManagementCrumbSeparatorMargin">4,0,4,0</Thickness>
+    <Thickness x:Key="KoukeiManagementCrumbLinkPadding">4,2,4,2</Thickness>
+    <Thickness x:Key="KoukeiManagementInlineMargin">0,4,0,0</Thickness>
+    <Thickness x:Key="KoukeiManagementTableHeaderPadding">16,0,12,0</Thickness>
+    <Thickness x:Key="KoukeiManagementCaptionMargin">0,-8,0,0</Thickness>
+    <Thickness x:Key="KoukeiManagementFootGlyphMargin">0,2,0,0</Thickness>
+    <Thickness x:Key="KoukeiManagementSlotLabelMargin">0,4,0,0</Thickness>
+    <x:Double x:Key="KoukeiSpace4">4</x:Double>
+    <x:Double x:Key="KoukeiStorageLocationsListMaxHeight">240</x:Double>
+    <x:Double x:Key="KoukeiFileInventoryListMaxHeight">400</x:Double>
+    <x:Double x:Key="KoukeiMetadataCandidateListMaxHeight">320</x:Double>
+    <x:Double x:Key="KoukeiSpace8">8</x:Double>
+    <x:Double x:Key="KoukeiSpace12">12</x:Double>
+    <x:Double x:Key="KoukeiAudioOutputDeviceMaximumWidth">320</x:Double>
+    <x:Double x:Key="KoukeiAudioOutputFlyoutMaximumWidth">440</x:Double>
+    <x:Double x:Key="KoukeiAudioOutputFlyoutMaximumHeight">480</x:Double>
+    <Thickness x:Key="KoukeiInfoBarSectionMargin">0,12,0,0</Thickness>
+    <Thickness x:Key="KoukeiInfoBarLocalMargin">0,8,0,0</Thickness>
+    <Thickness x:Key="KoukeiInfoBarBottomMargin">0,0,0,12</Thickness>
+    <x:Double x:Key="KoukeiSpace16">16</x:Double>
+    <x:Double x:Key="KoukeiSpace20">20</x:Double>
+    <x:Double x:Key="KoukeiSpace24">24</x:Double>
+    <x:Double x:Key="KoukeiSpace32">32</x:Double>
+    <x:Double x:Key="KoukeiSpace40">40</x:Double>
+    <x:Double x:Key="KoukeiPageSectionSpacing">24</x:Double>
+    <x:Double x:Key="KoukeiPageBlockSpacing">16</x:Double>
+    <x:Double x:Key="KoukeiPageRelatedSpacing">8</x:Double>
+    <Thickness x:Key="KoukeiPagePadding">20,20,20,24</Thickness>
+    <!-- Tabs and commands that a page places on the window surface above the shell content card. -->
+    <Thickness x:Key="KoukeiShellPageBarPadding">4,0,16,8</Thickness>
+    <x:Double x:Key="KoukeiPlaylistCardWidth">176</x:Double>
+    <!-- Episode rows on the series page: a 16:9 still. -->
+    <x:Double x:Key="KoukeiEpisodeStillWidth">176</x:Double>
+    <x:Double x:Key="KoukeiEpisodeStillHeight">99</x:Double>
+    <Thickness x:Key="KoukeiAlbumTrackPadding">12,4,4,4</Thickness>
+    <Thickness x:Key="KoukeiAlbumTrackMargin">20,0,20,2</Thickness>
+    <!-- Music player: cover colour behind the page, under the cinematic scrim; lyric lines a step above body text. -->
+    <x:Double x:Key="KoukeiAudioAmbientOpacity">0.45</x:Double>
+    <x:Double x:Key="KoukeiAudioLyricFontSize">17</x:Double>
+    <x:Double x:Key="KoukeiPlaylistHeaderArtworkSize">160</x:Double>
+    <x:Double x:Key="KoukeiSettingsNavWidth">200</x:Double>
+    <x:Double x:Key="KoukeiSettingsContentMaxWidth">880</x:Double>
+    <x:Double x:Key="KoukeiHomeContinueHeroHeight">280</x:Double>
+    <x:Double x:Key="KoukeiHomeEmptyMaxWidth">600</x:Double>
+    <!-- Page gutters stay fixed when commands switch to compact presentation. -->
+    <Thickness x:Key="KoukeiPagePaddingCompact">20,20,20,24</Thickness>
+    <Thickness x:Key="KoukeiPagePaddingMedium">20,20,20,24</Thickness>
+    <Thickness x:Key="KoukeiPagePaddingWide">20,20,20,24</Thickness>
+    <Thickness x:Key="KoukeiWorkspaceStatusBarPadding">20,8</Thickness>
+    <Thickness x:Key="KoukeiPageBodyStartMargin">0,4,0,0</Thickness>
+    <Thickness x:Key="KoukeiPageFilterBottomMargin">0,0,0,12</Thickness>
+    <Thickness x:Key="KoukeiMediaStateLiftMargin">0,0,0,96</Thickness>
+    <Thickness x:Key="KoukeiDetailHeroPaddingCompact">12,32,12,28</Thickness>
+    <Thickness x:Key="KoukeiDetailHeroPaddingMedium">20,36,20,32</Thickness>
+    <Thickness x:Key="KoukeiDetailHeroPaddingExpanded">20,40,20,36</Thickness>
+    <Thickness x:Key="KoukeiDetailHeroPaddingWide">24,48,24,40</Thickness>
+    <Thickness x:Key="KoukeiDetailBodyPaddingCompact">12,24,12,40</Thickness>
+    <Thickness x:Key="KoukeiDetailBodyPaddingMedium">20,24,20,40</Thickness>
+    <Thickness x:Key="KoukeiDetailBodyPaddingExpanded">20,28,20,48</Thickness>
+    <Thickness x:Key="KoukeiDetailBodyPaddingWide">24,32,24,56</Thickness>
+    <Thickness x:Key="KoukeiCardPadding">12</Thickness>
+    <Thickness x:Key="KoukeiMediaCardInset">4</Thickness>
+    <Thickness x:Key="KoukeiDetailBannerPadding">20,32,20,32</Thickness>
+    <Thickness x:Key="KoukeiDetailBannerPaddingCompact">12,24,12,24</Thickness>
+    <Thickness x:Key="KoukeiDetailBannerPaddingWide">24,40,24,40</Thickness>
+    <x:Double x:Key="KoukeiDetailVersionSelectorMaxWidth">240</x:Double>
+    <Thickness x:Key="KoukeiVideoDetailHeroPadding">24,40,24,40</Thickness>
+    <Thickness x:Key="KoukeiVideoDetailHeroPaddingCompact">12,24,12,24</Thickness>
+    <x:Double x:Key="KoukeiVideoDetailArtworkMaxWidth">420</x:Double>
+    <x:Double x:Key="KoukeiVideoDetailArtworkHeight">236</x:Double>
+    <Thickness x:Key="KoukeiDetailCardPadding">0</Thickness>
+    <Thickness x:Key="KoukeiDetailItemMargin">0,0,0,8</Thickness>
+    <Thickness x:Key="KoukeiDetailMemberTextPadding">8,12,8,12</Thickness>
+    <CornerRadius x:Key="KoukeiDetailMemberArtworkRadius">10</CornerRadius>
+    <x:Double x:Key="KoukeiDetailCollectionArtworkSize">240</x:Double>
+    <x:Double x:Key="KoukeiDetailCollectionArtworkSizeCompact">160</x:Double>
+    <x:Double x:Key="KoukeiAudioPageCompactArtworkSize">64</x:Double>
+    <Thickness x:Key="KoukeiDetailListItemInsetMargin">20,0,20,8</Thickness>
+    <Thickness x:Key="KoukeiControlPadding">12,8</Thickness>
+    <Thickness x:Key="KoukeiQueuePanelPadding">16,20,16,16</Thickness>
+    <Thickness x:Key="KoukeiQueueDockMargin">0,8,8,8</Thickness>
+    <Thickness x:Key="KoukeiQueueDrawerMargin">8</Thickness>
+    <x:Double x:Key="KoukeiQueueLightDismissMinimumWidth">48</x:Double>
+    <CornerRadius x:Key="KoukeiRadiusSmall">6</CornerRadius>
+    <CornerRadius x:Key="KoukeiRadiusControl">10</CornerRadius>
+    <CornerRadius x:Key="KoukeiRadiusCard">12</CornerRadius>
+    <CornerRadius x:Key="KoukeiRadiusHero">18</CornerRadius>
+    <CornerRadius x:Key="KoukeiRadiusPill">16</CornerRadius>
+    <CornerRadius x:Key="KoukeiRadiusRound">999</CornerRadius>
+    <x:Double x:Key="KoukeiDisplayFontSize">32</x:Double>
+    <x:Double x:Key="KoukeiPageTitleFontSize">24</x:Double>
+    <x:Double x:Key="KoukeiSectionTitleFontSize">18</x:Double>
+    <x:Double x:Key="KoukeiDetailMetadataFontSize">15</x:Double>
+    <x:Double x:Key="KoukeiBodyFontSize">14</x:Double>
+    <x:Double x:Key="KoukeiCaptionFontSize">12</x:Double>
+    <x:Double x:Key="KoukeiControlTargetSize">40</x:Double>
+    <x:Double x:Key="KoukeiLibrarySearchMaxWidth">440</x:Double>
+    <x:Double x:Key="KoukeiMediaListRowMinHeight">84</x:Double>
+    <Thickness x:Key="KoukeiMediaListRowPadding">8</Thickness>
+    <Thickness x:Key="KoukeiSelectableMediaListRowPadding">20,8,8,8</Thickness>
+    <Thickness x:Key="KoukeiImportFormPadding">0,0,8,16</Thickness>
+    <x:Double x:Key="KoukeiWizardTypeIconSize">32</x:Double>
+    <x:Double x:Key="KoukeiWizardAttentionMaxHeight">120</x:Double>
+    <x:Double x:Key="KoukeiWizardTypeTextMaxWidth">200</x:Double>
+    <x:Double x:Key="KoukeiWizardStepRailWidth">184</x:Double>
+    <Thickness x:Key="KoukeiWizardStepRailMargin">20,20,0,20</Thickness>
+    <Thickness x:Key="KoukeiWizardStepHeaderMargin">20,12,20,0</Thickness>
+    <x:Double x:Key="KoukeiMediaListArtworkHeight">68</x:Double>
+    <x:Double x:Key="KoukeiMediaListPlaceholderSize">32</x:Double>
+    <x:Double x:Key="KoukeiCommandBarTargetSize">48</x:Double>
+    <x:Double x:Key="KoukeiPrimaryPlaybackTargetSize">48</x:Double>
+    <x:Double x:Key="KoukeiPageContentMaxWidth">1600</x:Double>
+    <x:Double x:Key="KoukeiReadingContentMaxWidth">840</x:Double>
+    <x:Double x:Key="KoukeiPageBodyMinimumViewportHeight">160</x:Double>
+    <x:Double x:Key="KoukeiDetailContentMaxWidth">1280</x:Double>
+    <x:Double x:Key="KoukeiDetailIdentityMaxWidth">760</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroMinHeightCompact">240</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroMinHeightMedium">420</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroMinHeightExpanded">480</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroMinHeightWide">520</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroMinimumViewportHeight">240</x:Double>
+    <x:Double x:Key="KoukeiDetailHeroViewportReserve">240</x:Double>
+    <x:Double x:Key="KoukeiStateContentMaxWidth">520</x:Double>
+    <x:Double x:Key="KoukeiDialogCompactMaxWidth">620</x:Double>
+    <x:Double x:Key="KoukeiDialogStandardMaxWidth">840</x:Double>
+    <x:Double x:Key="KoukeiDialogWideMaxWidth">960</x:Double>
+    <x:Double x:Key="KoukeiMiniPlayerHeight">72</x:Double>
+    <x:Double x:Key="KoukeiMiniPlayerMaxWidth">1280</x:Double>
+    <x:Double x:Key="KoukeiMiniPlayerArtworkSize">48</x:Double>
+    <!-- Optical correction for the 48px playback button above an 18px seek thumb. -->
+    <x:Double x:Key="KoukeiMiniPlayerTwoRowOpticalOffset">8</x:Double>
+    <Thickness x:Key="KoukeiMiniPlayerMargin">24,8,24,16</Thickness>
+    <Thickness x:Key="KoukeiMiniPlayerCompactMargin">12,8,12,12</Thickness>
+    <Thickness x:Key="KoukeiMiniPlayerPadding">12,8</Thickness>
+    <Thickness x:Key="KoukeiMiniPlayerGroupMargin">0,0,12,0</Thickness>
+    <x:Double x:Key="KoukeiVideoControlBarMaxWidth">960</x:Double>
+    <x:Double x:Key="KoukeiVideoControlBarMinHeight">112</x:Double>
+    <x:Double x:Key="KoukeiVideoControlBarCompactMinHeight">92</x:Double>
+    <Thickness x:Key="KoukeiVideoControlBarMargin">24,0,24,24</Thickness>
+    <Thickness x:Key="KoukeiVideoControlBarCompactMargin">12,0,12,12</Thickness>
+    <Thickness x:Key="KoukeiVideoTitleBarMargin">0</Thickness>
+    <Thickness x:Key="KoukeiVideoTitleBarCompactMargin">0</Thickness>
+    <!-- Matches the tall system caption buttons (TitleBarHeightOption.Tall). -->
+    <x:Double x:Key="KoukeiVideoTitleBarHeight">48</x:Double>
+    <x:Double x:Key="KoukeiVideoTitleMaxWidth">480</x:Double>
+    <x:Double x:Key="KoukeiMotionPressedMilliseconds">80</x:Double>
+    <x:Double x:Key="KoukeiMotionFastMilliseconds">120</x:Double>
+    <x:Double x:Key="KoukeiMotionStandardMilliseconds">180</x:Double>
+    <x:Double x:Key="KoukeiMotionPanelMilliseconds">220</x:Double>
+    <x:Double x:Key="KoukeiMotionPageMilliseconds">240</x:Double>
+    <x:Double x:Key="KoukeiMotionArtworkMilliseconds">300</x:Double>
+    <x:Double x:Key="KoukeiMotionPanelExitMilliseconds">120</x:Double>
+    <x:Double x:Key="KoukeiMotionDistanceSmall">8</x:Double>
+    <x:Double x:Key="KoukeiMotionDistancePlayer">12</x:Double>
+    <x:Double x:Key="KoukeiMotionDistancePanel">16</x:Double>
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <x:String x:Key="KoukeiTitleBarWordmarkUri">ms-appx:///Assets/Koukei-wordmark.svg</x:String>
+            <Visibility x:Key="KoukeiTitleBarSvgVisibility">Visible</Visibility>
+            <Visibility x:Key="KoukeiTitleBarOutlineVisibility">Collapsed</Visibility>
+            <x:Double x:Key="KoukeiCinematicLogoOpacity">1</x:Double>
+            <LinearGradientBrush x:Key="KoukeiVideoDetailBackdropScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#99F7F8FA" />
+                <GradientStop Offset="0.45" Color="#CCF7F8FA" />
+                <GradientStop Offset="0.85" Color="#F0F7F8FA" />
+                <GradientStop Offset="1" Color="#FFF7F8FA" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="KoukeiCanvasBrush" Color="Transparent" />
+            <!-- The shell's content card: pages sit on it, while page tabs and commands sit on the window surface above it. -->
+            <SolidColorBrush x:Key="KoukeiShellCardBrush" Color="{ThemeResource LayerFillColorDefault}" />
+            <SolidColorBrush x:Key="KoukeiShellCardStrokeBrush" Color="{ThemeResource CardStrokeColorDefault}" />
+            <SolidColorBrush x:Key="KoukeiCanvasFallbackBrush" Color="#FFF7F8FA" />
+            <SolidColorBrush x:Key="KoukeiArtworkPlaceholderSkyBrush" Color="#E3E9F1" />
+            <SolidColorBrush x:Key="KoukeiSurfaceBrush" Color="#F7FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiSurfaceSecondaryBrush" Color="#EAF1F3F7" />
+            <SolidColorBrush x:Key="KoukeiSurfaceRaisedBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="KoukeiTextPrimaryBrush" Color="#E4000000" />
+            <SolidColorBrush x:Key="KoukeiTextSecondaryBrush" Color="#9E000000" />
+            <SolidColorBrush x:Key="KoukeiTextTertiaryBrush" Color="#72000000" />
+            <SolidColorBrush x:Key="KoukeiStrokeBrush" Color="#18000000" />
+            <SolidColorBrush x:Key="KoukeiQueueOutlineBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="KoukeiStrokeStrongBrush" Color="#3A000000" />
+            <SolidColorBrush x:Key="KoukeiAccentBrush" Color="#FF536F95" />
+            <SolidColorBrush x:Key="KoukeiAccentHoverBrush" Color="#FF496486" />
+            <SolidColorBrush x:Key="KoukeiAccentPressedBrush" Color="#FF405978" />
+            <SolidColorBrush x:Key="KoukeiAccentSoftBrush" Color="#14536F95" />
+            <SolidColorBrush x:Key="KoukeiFocusBrush" Color="#FF536F95" />
+            <SolidColorBrush x:Key="KoukeiSuccessBrush" Color="#FF0F7B0F" />
+            <SolidColorBrush x:Key="KoukeiWarningBrush" Color="#FF9D5D00" />
+            <SolidColorBrush x:Key="KoukeiDangerBrush" Color="#FFC42B1C" />
+            <SolidColorBrush x:Key="KoukeiTextOnAccentBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="KoukeiOnImageScrimBrush" Color="#80000000" />
+            <!-- Video player: fades that keep the title and control bar readable over bright frames. -->
+            <LinearGradientBrush x:Key="KoukeiVideoTopFadeBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Offset="0" Color="#8C000000" /><GradientStop Offset="1" Color="#00000000" /></LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiVideoBottomFadeBrush" StartPoint="0,1" EndPoint="0,0"><GradientStop Offset="0" Color="#A6000000" /><GradientStop Offset="1" Color="#00000000" /></LinearGradientBrush>
+            <SolidColorBrush x:Key="KoukeiOnImageStrongScrimBrush" Color="#B3000000" />
+            <SolidColorBrush x:Key="KoukeiOnImageTextBrush" Color="#FFFFFFFF" />
+            <LinearGradientBrush x:Key="KoukeiHeroVerticalScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#26000000" />
+                <GradientStop Offset="0.5" Color="#66000000" />
+                <GradientStop Offset="1" Color="#E6000000" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiHeroHorizontalScrimBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#A6000000" />
+                <GradientStop Offset="0.62" Color="#26000000" />
+                <GradientStop Offset="1" Color="#00000000" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="KoukeiVideoCanvasBrush" Color="#FF000000" />
+            <LinearGradientBrush x:Key="KoukeiBrandGradientBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#FF79A7B1" />
+                <GradientStop Offset="0.5" Color="#FF7897BF" />
+                <GradientStop Offset="1" Color="#FF9488B2" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiHorizonGradientBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#FFE5D0AD" />
+                <GradientStop Offset="0.34" Color="#FFD6C2D1" />
+                <GradientStop Offset="0.67" Color="#FF9BAEC9" />
+                <GradientStop Offset="1" Color="#FF718CAF" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiCinematicBackdropScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#99F7F8FA" />
+                <GradientStop Offset="0.45" Color="#CCF7F8FA" />
+                <GradientStop Offset="0.85" Color="#F0F7F8FA" />
+                <GradientStop Offset="1" Color="#FFF7F8FA" />
+            </LinearGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <x:String x:Key="KoukeiTitleBarWordmarkUri">ms-appx:///Assets/Koukei-wordmark-dark.svg</x:String>
+            <Visibility x:Key="KoukeiTitleBarSvgVisibility">Visible</Visibility>
+            <Visibility x:Key="KoukeiTitleBarOutlineVisibility">Collapsed</Visibility>
+            <x:Double x:Key="KoukeiCinematicLogoOpacity">1</x:Double>
+            <LinearGradientBrush x:Key="KoukeiVideoDetailBackdropScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#330F1117" />
+                <GradientStop Offset="0.45" Color="#990F1117" />
+                <GradientStop Offset="0.85" Color="#F00F1117" />
+                <GradientStop Offset="1" Color="#FF0F1117" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="KoukeiCanvasBrush" Color="Transparent" />
+            <!-- The shell's content card: pages sit on it, while page tabs and commands sit on the window surface above it. -->
+            <SolidColorBrush x:Key="KoukeiShellCardBrush" Color="{ThemeResource LayerFillColorDefault}" />
+            <SolidColorBrush x:Key="KoukeiShellCardStrokeBrush" Color="{ThemeResource CardStrokeColorDefault}" />
+            <SolidColorBrush x:Key="KoukeiCanvasFallbackBrush" Color="#FF0F1117" />
+            <SolidColorBrush x:Key="KoukeiArtworkPlaceholderSkyBrush" Color="#252E40" />
+            <SolidColorBrush x:Key="KoukeiSurfaceBrush" Color="#EC1B1E26" />
+            <SolidColorBrush x:Key="KoukeiSurfaceSecondaryBrush" Color="#E8232731" />
+            <SolidColorBrush x:Key="KoukeiSurfaceRaisedBrush" Color="#FF292D38" />
+            <SolidColorBrush x:Key="KoukeiTextPrimaryBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="KoukeiTextSecondaryBrush" Color="#B8FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiTextTertiaryBrush" Color="#86FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiStrokeBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiQueueOutlineBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="KoukeiStrokeStrongBrush" Color="#52FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiAccentBrush" Color="#FF91A9C9" />
+            <SolidColorBrush x:Key="KoukeiAccentHoverBrush" Color="#FFA4B9D3" />
+            <SolidColorBrush x:Key="KoukeiAccentPressedBrush" Color="#FF819BBB" />
+            <SolidColorBrush x:Key="KoukeiAccentSoftBrush" Color="#2491A9C9" />
+            <SolidColorBrush x:Key="KoukeiFocusBrush" Color="#FFA4B9D3" />
+            <SolidColorBrush x:Key="KoukeiSuccessBrush" Color="#FF6CCB5F" />
+            <SolidColorBrush x:Key="KoukeiWarningBrush" Color="#FFFCE100" />
+            <SolidColorBrush x:Key="KoukeiDangerBrush" Color="#FFFF99A4" />
+            <SolidColorBrush x:Key="KoukeiTextOnAccentBrush" Color="#FF07121F" />
+            <SolidColorBrush x:Key="KoukeiOnImageScrimBrush" Color="#99000000" />
+            <!-- Video player: fades that keep the title and control bar readable over bright frames. -->
+            <LinearGradientBrush x:Key="KoukeiVideoTopFadeBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Offset="0" Color="#8C000000" /><GradientStop Offset="1" Color="#00000000" /></LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiVideoBottomFadeBrush" StartPoint="0,1" EndPoint="0,0"><GradientStop Offset="0" Color="#A6000000" /><GradientStop Offset="1" Color="#00000000" /></LinearGradientBrush>
+            <SolidColorBrush x:Key="KoukeiOnImageStrongScrimBrush" Color="#CC000000" />
+            <SolidColorBrush x:Key="KoukeiOnImageTextBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="KoukeiVideoCanvasBrush" Color="#FF000000" />
+            <LinearGradientBrush x:Key="KoukeiBrandGradientBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#FF79A7B1" />
+                <GradientStop Offset="0.5" Color="#FF7897BF" />
+                <GradientStop Offset="1" Color="#FF9488B2" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiHorizonGradientBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#FFE5D0AD" />
+                <GradientStop Offset="0.34" Color="#FFD6C2D1" />
+                <GradientStop Offset="0.67" Color="#FF9BAEC9" />
+                <GradientStop Offset="1" Color="#FF718CAF" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiHeroVerticalScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#26000000" />
+                <GradientStop Offset="0.5" Color="#66000000" />
+                <GradientStop Offset="1" Color="#E6000000" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiHeroHorizontalScrimBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#A6000000" />
+                <GradientStop Offset="0.62" Color="#26000000" />
+                <GradientStop Offset="1" Color="#00000000" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiCinematicBackdropScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#330F1117" />
+                <GradientStop Offset="0.45" Color="#990F1117" />
+                <GradientStop Offset="0.85" Color="#F00F1117" />
+                <GradientStop Offset="1" Color="#FF0F1117" />
+            </LinearGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+            <x:String x:Key="KoukeiTitleBarWordmarkUri">ms-appx:///Assets/Koukei-wordmark-dark.svg</x:String>
+            <Visibility x:Key="KoukeiTitleBarSvgVisibility">Collapsed</Visibility>
+            <Visibility x:Key="KoukeiTitleBarOutlineVisibility">Visible</Visibility>
+            <x:Double x:Key="KoukeiCinematicLogoOpacity">0</x:Double>
+            <SolidColorBrush x:Key="KoukeiVideoDetailBackdropScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <!-- The shell's content card: pages sit on it, while page tabs and commands sit on the window surface above it. -->
+            <SolidColorBrush x:Key="KoukeiShellCardBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiShellCardStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="KoukeiCanvasFallbackBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiArtworkPlaceholderSkyBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiSurfaceSecondaryBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="KoukeiSurfaceRaisedBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="KoukeiTextPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="KoukeiTextSecondaryBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+            <SolidColorBrush x:Key="KoukeiTextTertiaryBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+            <SolidColorBrush x:Key="KoukeiStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="KoukeiQueueOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="KoukeiStrokeStrongBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="KoukeiAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="KoukeiAccentHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="KoukeiAccentPressedBrush" Color="{ThemeResource SystemColorHotlightColor}" />
+            <SolidColorBrush x:Key="KoukeiAccentSoftBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="KoukeiFocusBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="KoukeiSuccessBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="KoukeiWarningBrush" Color="{ThemeResource SystemColorHotlightColor}" />
+            <SolidColorBrush x:Key="KoukeiDangerBrush" Color="{ThemeResource SystemColorHotlightColor}" />
+            <SolidColorBrush x:Key="KoukeiTextOnAccentBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <SolidColorBrush x:Key="KoukeiOnImageScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiVideoTopFadeBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="KoukeiVideoBottomFadeBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="KoukeiOnImageStrongScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiOnImageTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="KoukeiHeroVerticalScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiHeroHorizontalScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiVideoCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="KoukeiBrandGradientBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="KoukeiHorizonGradientBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="KoukeiCinematicBackdropScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Default">
+            <x:String x:Key="KoukeiTitleBarWordmarkUri">ms-appx:///Assets/Koukei-wordmark-dark.svg</x:String>
+            <Visibility x:Key="KoukeiTitleBarSvgVisibility">Visible</Visibility>
+            <Visibility x:Key="KoukeiTitleBarOutlineVisibility">Collapsed</Visibility>
+            <x:Double x:Key="KoukeiCinematicLogoOpacity">1</x:Double>
+            <LinearGradientBrush x:Key="KoukeiVideoDetailBackdropScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#330F1117" />
+                <GradientStop Offset="0.45" Color="#990F1117" />
+                <GradientStop Offset="0.85" Color="#F00F1117" />
+                <GradientStop Offset="1" Color="#FF0F1117" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="KoukeiCanvasBrush" Color="Transparent" />
+            <!-- The shell's content card: pages sit on it, while page tabs and commands sit on the window surface above it. -->
+            <SolidColorBrush x:Key="KoukeiShellCardBrush" Color="{ThemeResource LayerFillColorDefault}" />
+            <SolidColorBrush x:Key="KoukeiShellCardStrokeBrush" Color="{ThemeResource CardStrokeColorDefault}" />
+            <SolidColorBrush x:Key="KoukeiCanvasFallbackBrush" Color="#FF0F1117" />
+            <SolidColorBrush x:Key="KoukeiArtworkPlaceholderSkyBrush" Color="#252E40" />
+            <SolidColorBrush x:Key="KoukeiSurfaceBrush" Color="#EC1B1E26" />
+            <SolidColorBrush x:Key="KoukeiSurfaceSecondaryBrush" Color="#E8232731" />
+            <SolidColorBrush x:Key="KoukeiSurfaceRaisedBrush" Color="#FF292D38" />
+            <SolidColorBrush x:Key="KoukeiTextPrimaryBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="KoukeiTextSecondaryBrush" Color="#B8FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiTextTertiaryBrush" Color="#86FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiStrokeBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiQueueOutlineBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="KoukeiStrokeStrongBrush" Color="#52FFFFFF" />
+            <SolidColorBrush x:Key="KoukeiAccentBrush" Color="#FF91A9C9" />
+            <SolidColorBrush x:Key="KoukeiAccentHoverBrush" Color="#FFA4B9D3" />
+            <SolidColorBrush x:Key="KoukeiAccentPressedBrush" Color="#FF819BBB" />
+            <SolidColorBrush x:Key="KoukeiAccentSoftBrush" Color="#2491A9C9" />
+            <SolidColorBrush x:Key="KoukeiFocusBrush" Color="#FFA4B9D3" />
+            <SolidColorBrush x:Key="KoukeiSuccessBrush" Color="#FF6CCB5F" />
+            <SolidColorBrush x:Key="KoukeiWarningBrush" Color="#FFFCE100" />
+            <SolidColorBrush x:Key="KoukeiDangerBrush" Color="#FFFF99A4" />
+            <SolidColorBrush x:Key="KoukeiTextOnAccentBrush" Color="#FF07121F" />
+            <SolidColorBrush x:Key="KoukeiOnImageScrimBrush" Color="#99000000" />
+            <!-- Video player: fades that keep the title and control bar readable over bright frames. -->
+            <LinearGradientBrush x:Key="KoukeiVideoTopFadeBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Offset="0" Color="#8C000000" /><GradientStop Offset="1" Color="#00000000" /></LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiVideoBottomFadeBrush" StartPoint="0,1" EndPoint="0,0"><GradientStop Offset="0" Color="#A6000000" /><GradientStop Offset="1" Color="#00000000" /></LinearGradientBrush>
+            <SolidColorBrush x:Key="KoukeiOnImageStrongScrimBrush" Color="#CC000000" />
+            <SolidColorBrush x:Key="KoukeiOnImageTextBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="KoukeiVideoCanvasBrush" Color="#FF000000" />
+            <LinearGradientBrush x:Key="KoukeiBrandGradientBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#FF79A7B1" />
+                <GradientStop Offset="0.5" Color="#FF7897BF" />
+                <GradientStop Offset="1" Color="#FF9488B2" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiHorizonGradientBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#FFE5D0AD" />
+                <GradientStop Offset="0.34" Color="#FFD6C2D1" />
+                <GradientStop Offset="0.67" Color="#FF9BAEC9" />
+                <GradientStop Offset="1" Color="#FF718CAF" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiHeroVerticalScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#26000000" />
+                <GradientStop Offset="0.5" Color="#66000000" />
+                <GradientStop Offset="1" Color="#E6000000" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiHeroHorizontalScrimBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Offset="0" Color="#A6000000" />
+                <GradientStop Offset="0.62" Color="#26000000" />
+                <GradientStop Offset="1" Color="#00000000" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="KoukeiCinematicBackdropScrimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Offset="0" Color="#330F1117" />
+                <GradientStop Offset="0.45" Color="#990F1117" />
+                <GradientStop Offset="0.85" Color="#F00F1117" />
+                <GradientStop Offset="1" Color="#FF0F1117" />
+            </LinearGradientBrush>
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

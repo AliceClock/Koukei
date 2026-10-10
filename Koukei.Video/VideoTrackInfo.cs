@@ -6,4 +6,6 @@ public sealed record VideoTrackInfo(
     string? Title,
     string? Language,
     string? Codec,
-    bool IsSelected);
+    bool IsSelected,
+    int? FfIndex = null,
+    string? ExternalPath = null);

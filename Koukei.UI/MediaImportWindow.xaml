@@ -1,0 +1,775 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window x:Class="Koukei.UI.MediaImportWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:Koukei.UI.Controls">
+  <Window.SystemBackdrop>
+    <MicaBackdrop />
+  </Window.SystemBackdrop>
+  <Grid x:Name="WindowRoot" AutomationProperties.AutomationId="MediaImportWindow" KeyboardAcceleratorPlacementMode="Hidden" AllowDrop="True" Background="{ThemeResource KoukeiCanvasBrush}" DragOver="WindowRoot_DragOver" DragLeave="WindowRoot_DragLeave" Drop="WindowRoot_Drop" SizeChanged="WindowRoot_ResponsiveSizeChanged">
+    <Grid.Resources>
+      <controls:BooleanVisibilityConverter x:Key="ImportVisibility" />
+      <!-- One image slot of the 图片 tab: the picture (or a dashed "add" target), its type and where it comes from. -->
+      <DataTemplate x:Key="ImportImageSlotTemplate">
+        <StackPanel Width="{Binding ArtWidth}" Spacing="{StaticResource KoukeiSpace4}">
+          <Grid Height="{StaticResource KoukeiManagementImageHeight}">
+            <Border Visibility="{Binding ImageVisibility}" Background="{ThemeResource KoukeiSurfaceSecondaryBrush}" BorderBrush="{ThemeResource KoukeiStrokeBrush}" BorderThickness="1" CornerRadius="{StaticResource KoukeiRadiusControl}">
+              <Image Source="{Binding Image}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw" />
+            </Border>
+            <Grid Visibility="{Binding EmptyVisibility}">
+              <Rectangle RadiusX="{StaticResource KoukeiManagementSlotRadius}" RadiusY="{StaticResource KoukeiManagementSlotRadius}" Stroke="{ThemeResource KoukeiStrokeStrongBrush}" StrokeThickness="1" StrokeDashArray="4,3" Fill="Transparent" />
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace4}">
+                <FontIcon FontSize="{StaticResource KoukeiWorkspaceGlyphSize}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" Glyph="&#xE710;" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Text="{Binding EmptyText}" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+          </Grid>
+          <TextBlock Margin="{StaticResource KoukeiManagementSlotLabelMargin}" FontWeight="SemiBold" Text="{Binding KindText}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Meta}" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </DataTemplate>
+      <!-- A file of the 文件 tab: type glyph, name, facts and full path. -->
+      <DataTemplate x:Key="ImportFileRowTemplate">
+        <Grid MinHeight="{StaticResource KoukeiControlTargetSize}" Margin="{StaticResource KoukeiDetailItemMargin}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <FontIcon VerticalAlignment="Top" Margin="{StaticResource KoukeiManagementFootGlyphMargin}" FontSize="{StaticResource KoukeiWorkspaceGlyphSize}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" Glyph="{Binding Glyph}" AutomationProperties.AccessibilityView="Raw" />
+          <StackPanel Grid.Column="1" Spacing="{StaticResource KoukeiSpace4}">
+            <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Detail}" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Path}" FontFamily="Consolas" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+          </StackPanel>
+        </Grid>
+      </DataTemplate>
+    </Grid.Resources>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <Grid.KeyboardAccelerators>
+      <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="OpenFiles_Invoked" />
+      <KeyboardAccelerator Key="O" Modifiers="Control,Shift" Invoked="OpenFolder_Invoked" />
+      <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FocusSearch_Invoked" />
+      <KeyboardAccelerator Key="Delete" Invoked="Remove_Invoked" />
+      <KeyboardAccelerator Key="Enter" Modifiers="Control" Invoked="Commit_Invoked" />
+      <KeyboardAccelerator Key="Escape" Invoked="Escape_Invoked" />
+    </Grid.KeyboardAccelerators>
+    <TitleBar x:Name="ImportTitleBar" AutomationProperties.AutomationId="MediaImportTitleBar">
+      <TitleBar.IconSource>
+        <ImageIconSource>
+                    <ImageIconSource.ImageSource>
+                        <SvgImageSource UriSource="ms-appx:///Assets/Koukei-icon.svg" />
+                    </ImageIconSource.ImageSource>
+                </ImageIconSource>
+      </TitleBar.IconSource>
+    </TitleBar>
+    <controls:PageScaffold Grid.Row="1" x:Name="ImportScaffold" BodyPaddingMode="Horizontal" LayoutProfile="Workspace">
+      <controls:PageScaffold.TitleContent>
+        <StackPanel Spacing="{StaticResource KoukeiSpace8}">
+          <Grid x:Name="TitleModeGrid" ColumnSpacing="{StaticResource KoukeiSpace16}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="WizardStepTitle" Style="{StaticResource KoukeiPageTitleTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.AutomationId="MediaImportCurrentStep" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="WorkflowMoreButton" Grid.Column="1" x:Uid="MediaImport_WizardMore" Style="{StaticResource KoukeiIconButtonStyle}">
+              <FontIcon Glyph="" />
+              <Button.Flyout>
+                <MenuFlyout>
+                  <MenuFlyoutItem x:Name="FileStatisticsMenu" x:Uid="MediaImport_FileStatistics" Click="FileStatistics_Click" />
+                  <MenuFlyoutItem x:Uid="MediaImport_ContinueWorkflow" Click="ContinueWorkflow_Click" />
+                  <MenuFlyoutItem x:Uid="MediaImport_SavedDrafts" Click="SavedDrafts_Click" />
+                  <MenuFlyoutItem x:Uid="MediaImport_DiscardDraft" Click="DiscardDraft_Click" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </Grid>
+          <TextBlock x:Name="SelectedTypeSummary" AutomationProperties.AutomationId="MediaImportContext" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextWrapping="Wrap" />
+          <StackPanel x:Name="StagingHeadline" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}" Margin="{StaticResource KoukeiManagementHeadlineMargin}">
+            <FontIcon x:Name="StagingHeadlineGlyph" VerticalAlignment="Center" FontSize="{StaticResource KoukeiBodyFontSize}" Foreground="{ThemeResource KoukeiAccentBrush}" Glyph="&#xE898;" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="StagingHeadlineText" AutomationProperties.AutomationId="MediaImportHeadline" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" Style="{StaticResource KoukeiBodyTextStyle}" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel x:Name="QueueSummary" Spacing="{StaticResource KoukeiSpace4}" Visibility="Collapsed">
+            <TextBlock x:Name="QueueTotalsText" AutomationProperties.AutomationId="MediaImportQueueTotals" Style="{StaticResource KoukeiBodyTextStyle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="SummaryText" AutomationProperties.AutomationId="MediaImportQueueSummary" AutomationProperties.LiveSetting="Polite" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+            <TextBlock x:Name="FileSummaryText" AutomationProperties.AutomationId="MediaImportFileSummary" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+          </StackPanel>
+        </StackPanel>
+      </controls:PageScaffold.TitleContent>
+      <controls:PageScaffold.NoticeContent>
+        <StackPanel Spacing="{StaticResource KoukeiSpace8}">
+          <TextBlock x:Name="ReviewPhaseText" Style="{StaticResource KoukeiCaptionTextStyle}" AutomationProperties.AutomationId="MediaImportPhase" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Visibility="Collapsed" />
+          <ScrollViewer x:Name="SourceAttentionHost" MaxHeight="{StaticResource KoukeiWizardAttentionMaxHeight}" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="SourceAttentionList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Style="{StaticResource KoukeiPanelCardStyle}" Margin="{StaticResource KoukeiDetailItemMargin}">
+                    <Grid ColumnSpacing="{StaticResource KoukeiSpace12}" RowSpacing="{StaticResource KoukeiSpace8}">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                      </Grid.RowDefinitions>
+                      <FontIcon Style="{StaticResource KoukeiAttentionGlyphStyle}" FontSize="{StaticResource KoukeiWorkspaceGlyphSize}" VerticalAlignment="Top" Glyph="&#xE7BA;" AutomationProperties.AccessibilityView="Raw" />
+                      <StackPanel Grid.Column="1" Spacing="{StaticResource KoukeiSpace4}">
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Path}" />
+                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <controls:WrappingCommandPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="{StaticResource KoukeiSpace8}">
+                        <Button x:Uid="MediaImport_RetrySource" Click="RetrySource_Click" />
+                        <Button x:Uid="MediaImport_SkipSource" Click="SkipSource_Click" />
+                        <Button x:Uid="MediaImport_ViewSource" Click="ViewSource_Click" />
+                      </controls:WrappingCommandPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <InfoBar x:Name="StatusInfoBar" AutomationProperties.AutomationId="MediaImportStatus" IsClosable="True" IsOpen="False" controls:InfoBarFeedback.Kind="Feedback" Style="{StaticResource KoukeiInfoBarStyle}" />
+          <TextBlock x:Name="DiscoveryProgressText" AutomationProperties.AutomationId="MediaImportDiscovery" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+          <StackPanel x:Name="ImportResultSummary" Spacing="{StaticResource KoukeiSpace8}" Visibility="Collapsed">
+            <TextBlock x:Name="ImportResultText" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" AutomationProperties.AutomationId="MediaImportResults" />
+            <controls:WrappingCommandPanel HorizontalAlignment="Left" Spacing="{StaticResource KoukeiSpace8}">
+              <Button x:Name="ViewAddedButton" x:Uid="MediaImport_ViewAddedButton" Click="ResultFilter_Click" />
+              <Button x:Name="ViewAttentionButton" x:Uid="MediaImport_ViewAttentionButton" Click="ResultFilter_Click" />
+            </controls:WrappingCommandPanel>
+          </StackPanel>
+        </StackPanel>
+      </controls:PageScaffold.NoticeContent>
+      <controls:PageScaffold.Body>
+        <Grid x:Name="ImportBody">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <!-- 分析之后来源列在预览库的【来源】里；这个折叠区只为旧草稿的检查队列保留。 -->
+          <Expander x:Name="SourcesExpander" AutomationProperties.AutomationId="MediaImportSourceManager" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="True" Visibility="Collapsed">
+            <Expander.Header>
+              <TextBlock x:Name="SourceSummaryText" TextTrimming="CharacterEllipsis" />
+            </Expander.Header>
+          </Expander>
+          <!-- 分析之前：导入为 · 拖放区 · 待分析的来源（居中、限宽）。 -->
+          <ScrollViewer x:Name="StagingScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="SourcesPage" HorizontalAlignment="Center" Padding="{StaticResource KoukeiImportFormPadding}" Spacing="{StaticResource KoukeiSpace24}">
+              <!-- 导入为：先选好类型，选择来源后立即分析。只在通用入口可选；从分类页进入时说明类型已定。 -->
+              <StackPanel x:Name="TypeRow" Spacing="{StaticResource KoukeiSpace8}">
+                <ComboBox x:Name="TypeChoices" x:Uid="MediaImport_DefaultTypePicker" AutomationProperties.AutomationId="MediaImportTypeChoices" DisplayMemberPath="DisplayName" HorizontalAlignment="Stretch" SelectionChanged="TypeChoices_SelectionChanged" />
+                <TextBlock x:Name="TypeDescriptionText" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Name="TypeLockedText" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+              </StackPanel>
+              <Grid x:Name="DropZone" AutomationProperties.AutomationId="MediaImportDropZone">
+                <Rectangle x:Name="DropZoneOutline" RadiusX="{StaticResource KoukeiImportDropRadius}" RadiusY="{StaticResource KoukeiImportDropRadius}" Fill="{ThemeResource KoukeiSurfaceBrush}" Stroke="{ThemeResource KoukeiStrokeStrongBrush}" StrokeThickness="1" StrokeDashArray="4,3" />
+                <Grid>
+                    <!-- 还没有来源：整块拖放区，层叠卡片插图表达“一叠媒体”。 -->
+                    <StackPanel x:Name="SourcesEmptyState" HorizontalAlignment="Center" Padding="{StaticResource KoukeiImportDropPadding}" Spacing="{StaticResource KoukeiSpace12}">
+                      <controls:LayeredArtwork x:Name="DropArtwork" Width="{StaticResource KoukeiImportDropArtworkSize}" Height="{StaticResource KoukeiImportDropArtworkSize}" HorizontalAlignment="Center" />
+                      <TextBlock x:Uid="MediaImport_DropTitle" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Style="{StaticResource KoukeiSectionTitleTextStyle}" />
+                      <TextBlock x:Uid="MediaImport_DropNote" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" />
+                      <controls:WrappingCommandPanel HorizontalAlignment="Center" Spacing="{StaticResource KoukeiSpace8}">
+                        <Button x:Name="EmptyStageFolderButton" x:Uid="MediaImport_ChooseFolder" Click="AddFolderButton_Click" AutomationProperties.AutomationId="MediaImportEmptyStageFolder" Style="{StaticResource KoukeiPrimaryButtonStyle}" />
+                        <Button x:Name="EmptyStageFilesButton" x:Uid="MediaImport_ChooseFiles" Click="AddFilesButton_Click" AutomationProperties.AutomationId="MediaImportEmptyStageFiles" />
+                      </controls:WrappingCommandPanel>
+                    </StackPanel>
+                    <!-- 已有来源：拖放区收成一行，把空间让给待分析的来源。 -->
+                    <controls:ResponsiveGrid x:Name="StageCommands" Padding="{StaticResource KoukeiCardPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}" RowSpacing="{StaticResource KoukeiSpace8}" Visibility="Collapsed">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                      </Grid.RowDefinitions>
+                      <controls:LayeredArtwork Width="{StaticResource KoukeiImportDropCompactArtworkSize}" Height="{StaticResource KoukeiImportDropCompactArtworkSize}" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace4}">
+                        <TextBlock x:Uid="MediaImport_DropMoreTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Uid="MediaImport_DropNote" TextWrapping="Wrap" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" />
+                      </StackPanel>
+                      <controls:WrappingCommandPanel Grid.Column="2" controls:ResponsiveGrid.CompactRow="1" controls:ResponsiveGrid.CompactColumn="1" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace8}">
+                        <Button x:Name="StageFolderButton" x:Uid="MediaImport_ChooseFolder" Click="AddFolderButton_Click" AutomationProperties.AutomationId="MediaImportStageFolder" />
+                        <Button x:Name="StageFilesButton" x:Uid="MediaImport_ChooseFiles" Click="AddFilesButton_Click" AutomationProperties.AutomationId="MediaImportStageFiles" />
+                      </controls:WrappingCommandPanel>
+                    </controls:ResponsiveGrid>
+                </Grid>
+              </Grid>
+              <StackPanel x:Name="PendingSourcesSection" Spacing="{StaticResource KoukeiSpace8}" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                  <TextBlock x:Uid="MediaImport_PendingSourcesTitle" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource KoukeiBodyStrongTextStyle}" VerticalAlignment="Center" />
+                  <Border Style="{StaticResource KoukeiStatusTagStyle}" VerticalAlignment="Center">
+                    <TextBlock x:Name="PendingSourcesCount" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                  </Border>
+                </StackPanel>
+                <ListView x:Name="SourceList" SelectionMode="None" Style="{StaticResource KoukeiMediaListStyle}" AutomationProperties.AutomationId="MediaImportSources">
+                  <ListView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <ItemsStackPanel />
+                    </ItemsPanelTemplate>
+                  </ListView.ItemsPanel>
+                  <ListView.ItemTemplate>
+                    <DataTemplate>
+                      <controls:ResponsiveGrid Padding="{StaticResource KoukeiCardPadding}" RowSpacing="{StaticResource KoukeiSpace8}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                        <Grid.RowDefinitions>
+                          <RowDefinition Height="Auto" />
+                          <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid ColumnSpacing="{StaticResource KoukeiSpace12}">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                          </Grid.ColumnDefinitions>
+                          <Border Width="{StaticResource KoukeiControlTargetSize}" Height="{StaticResource KoukeiControlTargetSize}" VerticalAlignment="Top" Background="{ThemeResource KoukeiSurfaceSecondaryBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}">
+                            <FontIcon FontSize="{StaticResource KoukeiWorkspaceGlyphSize}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" Glyph="{Binding KindGlyph}" AutomationProperties.AccessibilityView="Raw" />
+                          </Border>
+                          <StackPanel Grid.Column="1" Spacing="{StaticResource KoukeiSpace4}">
+                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Path}" />
+                            <TextBlock Text="{Binding ParentPath}" Style="{StaticResource KoukeiCaptionTextStyle}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding ParentPath}" />
+                            <TextBlock Text="{Binding StatusText}" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+                            <CheckBox x:Uid="MediaImport_IncludeSubdirectories" IsChecked="{Binding IncludeSubdirectories, Mode=TwoWay}" Visibility="{Binding CanChangeRecursion, Converter={StaticResource ImportVisibility}}" />
+                          </StackPanel>
+                        </Grid>
+                        <controls:WrappingCommandPanel Grid.Column="1" controls:ResponsiveGrid.CompactRow="1" controls:ResponsiveGrid.CompactColumn="0" Spacing="{StaticResource KoukeiSpace8}" VerticalAlignment="Top">
+                          <Button x:Uid="MediaImport_RemoveSource" Click="RemoveSource_Click" Visibility="{Binding CanRemove, Converter={StaticResource ImportVisibility}}" />
+                          <Button x:Uid="MediaImport_ExpandSource" AutomationProperties.AutomationId="MediaImportExpandSource" Click="ExpandSource_Click" Visibility="{Binding CanExpand, Converter={StaticResource ImportVisibility}}" />
+                          <Button x:Uid="MediaImport_RetrySource" Click="RetrySource_Click" Visibility="{Binding CanSkip, Converter={StaticResource ImportVisibility}}" />
+                          <Button x:Uid="MediaImport_SkipSource" Click="SkipSource_Click" Visibility="{Binding CanSkip, Converter={StaticResource ImportVisibility}}" />
+                        </controls:WrappingCommandPanel>
+                      </controls:ResponsiveGrid>
+                    </DataTemplate>
+                  </ListView.ItemTemplate>
+                </ListView>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+          <controls:PageStatePresenter x:Name="WorkspacePresenter" x:Uid="MediaImport_AnalysisEmpty" State="Empty" Grid.Row="1">
+            <controls:PageStatePresenter.Illustration>
+              <FontIcon Style="{StaticResource KoukeiStateIconStyle}" Glyph="" />
+            </controls:PageStatePresenter.Illustration>
+            <controls:PageStatePresenter.PrimaryAction>
+              <controls:WrappingCommandPanel HorizontalAlignment="Center" Spacing="{StaticResource KoukeiSpace8}">
+                <Button x:Name="EmptyAddFilesButton" x:Uid="MediaImport_ChooseFiles" AutomationProperties.AutomationId="MediaImportEmptyAddFiles" Click="AddFilesButton_Click" Style="{StaticResource KoukeiPrimaryButtonStyle}" />
+                <Button x:Name="EmptyAddFolderButton" x:Uid="MediaImport_ChooseFolder" AutomationProperties.AutomationId="MediaImportEmptyAddFolder" Click="AddFolderButton_Click" />
+                <Button x:Name="EmptyReviewSourcesButton" x:Uid="MediaImport_ViewSources" Click="ViewSource_Click" />
+              </controls:WrappingCommandPanel>
+            </controls:PageStatePresenter.PrimaryAction>
+            <controls:PageStatePresenter.Body>
+              <controls:KoukeiMediaWorkspaceTemplate x:Name="ImportWorkspace">
+                <controls:KoukeiMediaWorkspaceTemplate.ListContent>
+                  <Grid x:Name="WorkspaceGrid">
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid x:Name="ToolbarRoot" HorizontalAlignment="Stretch" ColumnSpacing="{StaticResource KoukeiSpace16}" RowSpacing="{StaticResource KoukeiSpace8}" SizeChanged="ImportList_SizeChanged">
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                      </Grid.RowDefinitions>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="SearchColumn" Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <StackPanel x:Name="SourceCommands" VerticalAlignment="Center" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                        <Button x:Name="CompactSourceButton" x:Uid="MediaImport_AddSourcesMenu" Style="{StaticResource KoukeiIconButtonStyle}" Visibility="Collapsed">
+                          <FontIcon Glyph="" />
+                          <Button.Flyout>
+                            <MenuFlyout>
+                              <MenuFlyoutItem x:Uid="MediaImport_AddFilesMenu" Click="AddFilesButton_Click" />
+                              <MenuFlyoutItem x:Uid="MediaImport_AddFolderMenu" Click="AddFolderButton_Click" />
+                            </MenuFlyout>
+                          </Button.Flyout>
+                        </Button>
+                        <Button x:Name="AddFilesButton" x:Uid="MediaImport_AddFiles" MinWidth="{StaticResource KoukeiControlTargetSize}" AutomationProperties.AutomationId="MediaImportAddFiles" Click="AddFilesButton_Click" Style="{StaticResource KoukeiPrimaryButtonStyle}">
+                          <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                            <FontIcon FontSize="16" Glyph="" />
+                            <TextBlock x:Name="AddFilesButtonLabel" x:Uid="MediaImport_AddFilesLabel" />
+                          </StackPanel>
+                        </Button>
+                        <Button x:Name="AddFolderButton" x:Uid="MediaImport_AddFolder" MinWidth="{StaticResource KoukeiControlTargetSize}" AutomationProperties.AutomationId="MediaImportAddFolder" Click="AddFolderButton_Click">
+                          <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                            <FontIcon FontSize="16" Glyph="" />
+                            <TextBlock x:Name="AddFolderButtonLabel" x:Uid="MediaImport_AddFolderLabel" />
+                          </StackPanel>
+                        </Button>
+                      </StackPanel>
+                      <AutoSuggestBox x:Name="CandidateSearchBox" x:Uid="MediaImport_CandidateSearch" Grid.Column="2" MaxWidth="{StaticResource KoukeiLibrarySearchMaxWidth}" HorizontalAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.AutomationId="MediaImportCandidateSearch" QueryIcon="Find" Style="{StaticResource KoukeiSearchBoxStyle}" TextChanged="CandidateSearchBox_TextChanged" />
+                      <ComboBox x:Name="StatusFilter" x:Uid="MediaImport_StatusFilter" Grid.Column="3" MinHeight="{StaticResource KoukeiControlTargetSize}" VerticalAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.AutomationId="MediaImportStatusFilter" DisplayMemberPath="DisplayName" SelectionChanged="StatusFilter_SelectionChanged" />
+                      <Grid x:Name="BatchCommandHost" Grid.Row="1" Grid.ColumnSpan="4" AutomationProperties.AutomationId="MediaImportBatchActions">
+                        <TextBlock x:Name="BatchSelectionHint" AutomationProperties.AutomationId="MediaImportViewCount" VerticalAlignment="Center" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+                        <Grid x:Name="GroupCommands" Visibility="Collapsed" ColumnSpacing="{StaticResource KoukeiSpace8}" RowSpacing="{StaticResource KoukeiSpace8}">
+                          <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                          </Grid.RowDefinitions>
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock x:Name="SelectionCountText" AutomationProperties.AutomationId="MediaImportSelectionCount" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" TextWrapping="Wrap" />
+                          <Button x:Name="MergeButton" x:Uid="MediaImport_Merge" Grid.Column="1" AutomationProperties.AutomationId="MediaImportMerge" Click="MergeButton_Click" IsEnabled="False">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}" AutomationProperties.AccessibilityView="Raw">
+                              <FontIcon FontSize="16" Glyph="" />
+                              <TextBlock x:Uid="MediaImport_MergeLabel" AutomationProperties.AccessibilityView="Raw" />
+                            </StackPanel>
+                          </Button>
+                          <Button x:Name="RetryButton" x:Uid="MediaImport_Retry" Grid.Column="2" AutomationProperties.AutomationId="MediaImportRetry" Click="RetryButton_Click" IsEnabled="False">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}" AutomationProperties.AccessibilityView="Raw">
+                              <FontIcon FontSize="16" Glyph="" />
+                              <TextBlock x:Uid="MediaImport_RetryLabel" AutomationProperties.AccessibilityView="Raw" />
+                            </StackPanel>
+                          </Button>
+                          <Button x:Name="BatchMoreButton" x:Uid="MediaImport_MoreCommands" Grid.Column="3" AutomationProperties.AutomationId="MediaImportMoreCommands" IsEnabled="False">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}" AutomationProperties.AccessibilityView="Raw">
+                              <FontIcon FontSize="16" Glyph="" />
+                              <TextBlock x:Uid="MediaImport_MoreCommandsLabel" AutomationProperties.AccessibilityView="Raw" />
+                            </StackPanel>
+                            <Button.Flyout>
+                              <MenuFlyout>
+                                <MenuFlyoutItem x:Name="CompactMergeMenu" x:Uid="MediaImport_Merge" AutomationProperties.AutomationId="MediaImportMergeMenu" Click="MergeButton_Click" />
+                                <MenuFlyoutItem x:Name="CompactRetryMenu" x:Uid="MediaImport_Retry" AutomationProperties.AutomationId="MediaImportRetryMenu" Click="RetryButton_Click" />
+                                <MenuFlyoutItem x:Name="AlbumBatchMenuItem" AutomationProperties.AutomationId="MediaImportAlbumBatch" x:Uid="Album_BatchMenu" Click="AlbumBatch_Click" />
+                                <MenuFlyoutItem x:Name="IgnoreMenuItem" x:Uid="MediaImport_Ignore" AutomationProperties.AutomationId="MediaImportIgnore" Click="IgnoreButton_Click">
+                                  <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="" />
+                                  </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="RestoreMenuItem" x:Uid="MediaImport_Restore" AutomationProperties.AutomationId="MediaImportRestore" Click="RestoreButton_Click">
+                                  <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="" />
+                                  </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="SplitMenuItem" x:Uid="MediaImport_Split" AutomationProperties.AutomationId="MediaImportSplit" Click="SplitButton_Click">
+                                  <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="" />
+                                  </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="RemoveMenuItem" x:Uid="MediaImport_Remove" AutomationProperties.AutomationId="MediaImportRemove" Click="RemoveButton_Click">
+                                  <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="" />
+                                  </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                              </MenuFlyout>
+                            </Button.Flyout>
+                          </Button>
+                        </Grid>
+                      </Grid>
+                    </Grid>
+                    <InfoBar x:Name="GroupingSuggestionBar" AutomationProperties.AutomationId="MediaImportGroupingSuggestion" CloseButtonClick="GroupingSuggestionBar_CloseButtonClick" IsClosable="True" IsOpen="False" Severity="Informational" controls:InfoBarFeedback.Kind="Suggestion" Style="{StaticResource KoukeiInfoBarStyle}" Grid.Row="1">
+                      <InfoBar.ActionButton>
+                        <Button x:Uid="MediaImport_ReviewSuggestion" Click="ReviewSuggestionButton_Click" />
+                      </InfoBar.ActionButton>
+                    </InfoBar>
+                    <Border x:Name="QueuePane" Grid.Row="2">
+                      <Grid>
+                        <ListView x:Name="GroupList" Style="{StaticResource KoukeiMediaListStyle}" AutomationProperties.AutomationId="MediaImportQueue" IsItemClickEnabled="False" KeyDown="GroupList_KeyDown" SelectionChanged="GroupList_SelectionChanged" SelectionMode="Multiple" ItemContainerStyle="{StaticResource KoukeiWorkspaceListItemStyle}">
+                          <ListView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <ItemsStackPanel />
+                            </ItemsPanelTemplate>
+                          </ListView.ItemsPanel>
+                          <ListView.ItemTemplate>
+                            <DataTemplate>
+                              <Button x:Uid="MediaImport_EditQueueItem" AutomationProperties.Name="{Binding Title}" Click="QueueItemEditButton_Click" Style="{StaticResource KoukeiWorkspaceRowButtonStyle}">
+                                <Grid Style="{StaticResource KoukeiMediaListRowStyle}" Padding="{StaticResource KoukeiSelectableMediaListRowPadding}" AutomationProperties.HelpText="{Binding StatusText}" AutomationProperties.Name="{Binding Title}" ColumnSpacing="{StaticResource KoukeiSpace12}" MinHeight="{StaticResource KoukeiWorkspaceRowMinHeight}">
+                                  <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                  </Grid.ColumnDefinitions>
+                                  <Border Width="{StaticResource KoukeiWorkspaceArtworkSize}" Style="{StaticResource KoukeiMediaListArtworkStyle}" Background="{ThemeResource KoukeiCanvasBrush}" Height="{StaticResource KoukeiWorkspaceArtworkSize}">
+                                    <controls:MediaFileArtwork SourcePath="{Binding DisplayPath}" MediaKind="{Binding DetectedKind}" AccessibleName="{Binding Title}" Loaded="ImportArtwork_Loaded" Unloaded="ImportArtwork_Unloaded" />
+                                  </Border>
+                                  <StackPanel Grid.Column="1" Spacing="{StaticResource KoukeiSpace4}" VerticalAlignment="Center">
+                                    <Grid ColumnSpacing="{StaticResource KoukeiSpace8}">
+                                      <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                      </Grid.ColumnDefinitions>
+                                      <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
+                                        <Border Style="{StaticResource KoukeiAttentionTagStyle}" Visibility="{Binding NeedsAttention, Converter={StaticResource ImportVisibility}}">
+                                          <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
+                                            <FontIcon Style="{StaticResource KoukeiAttentionGlyphStyle}" Glyph="&#xE7BA;" AutomationProperties.AccessibilityView="Raw" />
+                                            <TextBlock x:Uid="MediaImport_FixDetails" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextPrimaryBrush}" />
+                                          </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource KoukeiStatusTagStyle}" Visibility="{Binding MetadataNeedsAttention, Converter={StaticResource ImportVisibility}}">
+                                          <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
+                                            <FontIcon Style="{StaticResource KoukeiStatusGlyphStyle}" Glyph="&#xE946;" AutomationProperties.AccessibilityView="Raw" />
+                                            <TextBlock x:Uid="MediaImport_MetadataAttentionTag" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextPrimaryBrush}" />
+                                          </StackPanel>
+                                        </Border>
+                                      </StackPanel>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource KoukeiCaptionTextStyle}" Text="{Binding ReviewDescription}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding DisplayPath}" />
+                                    <Grid ColumnSpacing="{StaticResource KoukeiSpace8}">
+                                      <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                      </Grid.ColumnDefinitions>
+                                      <FontIcon Style="{StaticResource KoukeiStatusGlyphStyle}" Glyph="{Binding StatusGlyph}" AutomationProperties.AccessibilityView="Raw" />
+                                      <TextBlock Grid.Column="1" Style="{StaticResource KoukeiCaptionTextStyle}" Text="{Binding ReviewStatus}" TextWrapping="Wrap" />
+                                      <TextBlock Grid.Column="2" Style="{StaticResource KoukeiCaptionTextStyle}">
+                                        <Run x:Uid="MediaImport_FileCountPrefix" />
+                                        <Run Text="{Binding FileCountText}" />
+                                      </TextBlock>
+                                    </Grid>
+                                  </StackPanel>
+                                </Grid>
+                              </Button>
+                            </DataTemplate>
+                          </ListView.ItemTemplate>
+                        </ListView>
+                        <controls:PageStatePresenter x:Name="QueueStatePresenter" x:Uid="MediaImport_NoResults" IsHitTestVisible="False" State="NoResults" Visibility="Collapsed" />
+                      </Grid>
+                    </Border>
+                  </Grid>
+                </controls:KoukeiMediaWorkspaceTemplate.ListContent>
+                <controls:KoukeiMediaWorkspaceTemplate.EditorContent>
+                  <Grid x:Name="EditorHost">
+                    <ContentControl x:Name="EditorInputHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                      <controls:KoukeiMediaEditorTemplate x:Name="ImportEditor" FormLayoutChanged="ImportEditor_FormLayoutChanged" SelectorAutomationId="MediaImportEditorSection">
+                        <controls:KoukeiMediaEditorTemplate.IdentityContent>
+                          <StackPanel Spacing="{StaticResource KoukeiSpace8}">
+                            <Grid ColumnSpacing="{StaticResource KoukeiSpace12}">
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                              </Grid.ColumnDefinitions>
+                              <Button x:Name="BackToQueueButton" x:Uid="MediaImport_BackToQueue" AutomationProperties.AutomationId="MediaImportBackToQueue" Click="BackToQueueButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                                  <FontIcon FontSize="16" Glyph="" />
+                                  <TextBlock x:Uid="MediaImport_BackToQueueLabel" />
+                                </StackPanel>
+                              </Button>
+                              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                                <Button x:Name="PreviousItemButton" x:Uid="MediaImport_PreviousItem" AutomationProperties.AutomationId="MediaImportPreviousItem" Click="PreviousItemButton_Click" Style="{StaticResource KoukeiIconButtonStyle}">
+                                  <FontIcon FontSize="16" Glyph="" />
+                                </Button>
+                                <TextBlock x:Name="EditorPositionText" AutomationProperties.AutomationId="MediaImportEditorPosition" AutomationProperties.LiveSetting="Polite" Style="{StaticResource KoukeiCaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button x:Name="NextItemButton" x:Uid="MediaImport_NextItem" AutomationProperties.AutomationId="MediaImportNextItem" Click="NextItemButton_Click" Style="{StaticResource KoukeiIconButtonStyle}">
+                                  <FontIcon FontSize="16" Glyph="" />
+                                </Button>
+                              </StackPanel>
+                            </Grid>
+                            <Grid x:Name="EditorIdentity" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                              </Grid.ColumnDefinitions>
+                              <Border Width="{StaticResource KoukeiWorkspaceArtworkSize}" Style="{StaticResource KoukeiMediaListArtworkStyle}" Background="{ThemeResource KoukeiCanvasBrush}" Height="{StaticResource KoukeiWorkspaceArtworkSize}">
+                                <controls:MediaFileArtwork x:Name="EditorArtwork" SourcePath="{Binding DisplayPath}" MediaKind="{Binding DetectedKind}" AccessibleName="{Binding Title}" Loaded="ImportArtwork_Loaded" Unloaded="ImportArtwork_Unloaded" />
+                              </Border>
+                              <StackPanel Grid.Column="1" Spacing="{StaticResource KoukeiSpace4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="EditingTitle" Style="{StaticResource KoukeiSectionTitleTextStyle}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="EditingPath" Style="{StaticResource KoukeiCaptionTextStyle}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="EditorStateText" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+                              </StackPanel>
+                            </Grid>
+                          </StackPanel>
+                        </controls:KoukeiMediaEditorTemplate.IdentityContent>
+                        <controls:KoukeiMediaEditorTemplate.Sections>
+                          <controls:MediaEditorSection x:Uid="Workspace_Information">
+                            <ScrollViewer x:Name="EditorScrollViewer" AutomationProperties.AutomationId="MediaImportEditor" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                              <StackPanel x:Name="EditorForm" Padding="{StaticResource KoukeiWorkspaceFormPadding}" Spacing="{StaticResource KoukeiSpace16}">
+                                <InfoBar x:Name="ValidationInfoBar" Visibility="Collapsed" IsClosable="False" IsOpen="False" Severity="Warning" controls:InfoBarFeedback.Kind="Condition" Style="{StaticResource KoukeiInfoBarStyle}" />
+                                <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+                                  <controls:KoukeiSectionHeader>
+                                    <controls:KoukeiSectionHeader.TitleContent>
+                                      <TextBlock x:Uid="MediaImport_EssentialsTitle" Style="{StaticResource KoukeiSectionTitleTextStyle}" />
+                                    </controls:KoukeiSectionHeader.TitleContent>
+                                  </controls:KoukeiSectionHeader>
+                                  <Grid x:Name="EssentialsGrid" ColumnSpacing="{StaticResource KoukeiSpace12}" RowSpacing="{StaticResource KoukeiSpace12}">
+                                    <Grid.ColumnDefinitions>
+                                      <ColumnDefinition Width="*" />
+                                      <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                      <RowDefinition Height="Auto" />
+                                      <RowDefinition Height="Auto" />
+                                      <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBox x:Name="TitleTextBox" Grid.ColumnSpan="2" x:Uid="MediaImport_Title" AutomationProperties.AutomationId="MediaImportTitle" TextChanged="EditorTextChanged" />
+                                    <ComboBox x:Name="CategoryComboBox" Grid.Row="1" Grid.Column="1" x:Uid="MediaImport_Category" AutomationProperties.AutomationId="MediaImportCategory" HorizontalAlignment="Stretch" DisplayMemberPath="DisplayName" SelectionChanged="EditorSelectionChanged" />
+                                  </Grid>
+                                  <NumberBox x:Name="YearNumberBox" x:Uid="MediaImport_Year" Maximum="9999" Minimum="1" SpinButtonPlacementMode="Inline" ValueChanged="EditorNumberChanged" />
+                                </StackPanel>
+                                <StackPanel x:Name="AudioFields" Spacing="{StaticResource KoukeiSpace12}" Visibility="Collapsed">
+                                  <controls:KoukeiSectionHeader>
+                                    <controls:KoukeiSectionHeader.TitleContent>
+                                      <TextBlock x:Uid="MediaImport_AudioTitle" Style="{StaticResource KoukeiSectionTitleTextStyle}" />
+                                    </controls:KoukeiSectionHeader.TitleContent>
+                                  </controls:KoukeiSectionHeader>
+                                  <TextBox x:Name="AlbumArtistTextBox" IsReadOnly="True" x:Uid="ImportLocal_AlbumArtist" AutomationProperties.AutomationId="MediaImportAlbumArtist" TextChanged="EditorTextChanged" />
+                                  <TextBlock x:Uid="Association_ImportHint" TextWrapping="Wrap" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                                  <NumberBox x:Name="AlbumYearNumberBox" x:Uid="ImportLocal_AlbumYear" AutomationProperties.AutomationId="MediaImportAlbumYear" Minimum="1" Maximum="9999" ValueChanged="EditorNumberChanged" />
+                                  <Grid x:Name="AudioFieldsGrid" ColumnSpacing="{StaticResource KoukeiSpace12}" RowSpacing="{StaticResource KoukeiSpace12}">
+                                    <Grid.RowDefinitions>
+                                      <RowDefinition Height="Auto" />
+                                      <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                      <ColumnDefinition Width="*" />
+                                      <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ArtistTextBox" IsReadOnly="True" x:Uid="MediaImport_Artist" TextChanged="EditorTextChanged" />
+                                    <Grid x:Name="AlbumField" Grid.Column="1"><TextBox x:Name="AlbumTextBox" x:Uid="MediaImport_Album" TextChanged="EditorTextChanged" /><controls:MediaCollectionTargetPicker x:Name="AlbumTargetPicker" Visibility="Collapsed" TargetChanged="AlbumTargetChanged" /></Grid>
+                                  </Grid>
+                                </StackPanel>
+                                <StackPanel x:Name="TvFields" Spacing="{StaticResource KoukeiSpace12}" Visibility="Collapsed">
+                                  <controls:KoukeiSectionHeader>
+                                    <controls:KoukeiSectionHeader.TitleContent>
+                                      <TextBlock x:Uid="ImportLocal_Structure" Style="{StaticResource KoukeiSectionTitleTextStyle}" />
+                                    </controls:KoukeiSectionHeader.TitleContent>
+                                    <controls:KoukeiSectionHeader.SubtitleContent>
+                                      <TextBlock x:Uid="ImportLocal_StructureHelp" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                                    </controls:KoukeiSectionHeader.SubtitleContent>
+                                  </controls:KoukeiSectionHeader>
+                                  <TextBox x:Name="SeriesTextBox" x:Uid="MediaImport_TvSeries" AutomationProperties.AutomationId="MediaImportTvSeries" IsReadOnly="True" />
+                                  <controls:MediaCollectionTargetPicker x:Name="CollectionTargetPicker" TargetChanged="CollectionTargetChanged" />
+                                  <Grid x:Name="TvNumberGrid" ColumnSpacing="{StaticResource KoukeiSpace12}" RowSpacing="{StaticResource KoukeiSpace12}">
+                                    <Grid.ColumnDefinitions>
+                                      <ColumnDefinition Width="*" />
+                                      <ColumnDefinition Width="*" />
+                                      <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                      <RowDefinition Height="Auto" />
+                                      <RowDefinition Height="Auto" />
+                                      <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBox x:Name="SeasonNameTextBox" x:Uid="MediaImport_TvSeasonName" TextChanged="EditorTextChanged" />
+                                    <NumberBox x:Name="SeasonNumberBox" Grid.Column="1" x:Uid="MediaImport_TvSeasonNumber" AutomationProperties.AutomationId="MediaImportTvSeasonNumber" Maximum="9999" Minimum="0" SpinButtonPlacementMode="Inline" ValueChanged="EditorNumberChanged" />
+                                    <NumberBox x:Name="EpisodeNumberBox" Grid.Column="2" x:Uid="MediaImport_TvEpisodeNumber" AutomationProperties.AutomationId="MediaImportTvEpisodeNumber" Maximum="99999" Minimum="1" SpinButtonPlacementMode="Inline" ValueChanged="EditorNumberChanged" />
+                                  </Grid>
+                                </StackPanel>
+                              </StackPanel>
+                            </ScrollViewer>
+                          </controls:MediaEditorSection>
+                          <controls:MediaEditorSection x:Uid="Workspace_Organization">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                              <StackPanel Spacing="{StaticResource KoukeiSpace16}" Padding="{StaticResource KoukeiWorkspaceFormPadding}">
+                                <ComboBox x:Name="IntentComboBox" x:Uid="MediaImport_Intent" AutomationProperties.AutomationId="MediaImportIntent" HorizontalAlignment="Stretch" DisplayMemberPath="DisplayName" SelectionChanged="EditorSelectionChanged" />
+                                <Expander x:Name="AdvancedImportExpander" x:Uid="Workspace_ImportRelationships" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="True">
+                                  <StackPanel Spacing="{StaticResource KoukeiSpace16}">
+                                    <StackPanel x:Name="TargetFields" Spacing="{StaticResource KoukeiSpace12}" Visibility="Collapsed">
+                                      <controls:KoukeiSectionHeader>
+                                        <controls:KoukeiSectionHeader.TitleContent>
+                                          <TextBlock x:Uid="MediaImport_TargetTitle" Style="{StaticResource KoukeiSectionTitleTextStyle}" />
+                                        </controls:KoukeiSectionHeader.TitleContent>
+                                        <controls:KoukeiSectionHeader.SubtitleContent>
+                                          <TextBlock x:Uid="MediaImport_TargetDescription" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                                        </controls:KoukeiSectionHeader.SubtitleContent>
+                                      </controls:KoukeiSectionHeader>
+                                      <Grid ColumnSpacing="{StaticResource KoukeiSpace8}">
+                                        <Grid.ColumnDefinitions>
+                                          <ColumnDefinition Width="*" />
+                                          <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TargetTextBox" x:Uid="MediaImport_Target" AutomationProperties.AutomationId="MediaImportTarget" IsReadOnly="True" />
+                                        <Button x:Name="ChooseTargetButton" Grid.Column="1" x:Uid="MediaImport_ChooseTarget" AutomationProperties.AutomationId="MediaImportChooseTarget" Click="ChooseTargetButton_Click" />
+                                      </Grid>
+                                      <ComboBox x:Name="RelatedKindComboBox" x:Uid="MediaImport_RelatedKind" DisplayMemberPath="DisplayName" SelectionChanged="EditorSelectionChanged" Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+                                      <controls:KoukeiSectionHeader>
+                                        <controls:KoukeiSectionHeader.TitleContent>
+                                          <TextBlock x:Uid="MediaImport_VersionsTitle" Style="{StaticResource KoukeiSectionTitleTextStyle}" />
+                                        </controls:KoukeiSectionHeader.TitleContent>
+                                        <controls:KoukeiSectionHeader.SubtitleContent>
+                                          <TextBlock x:Uid="MediaImport_VersionsDescription" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                                        </controls:KoukeiSectionHeader.SubtitleContent>
+                                      </controls:KoukeiSectionHeader>
+                                      <ItemsControl x:Name="VersionsList">
+                                        <ItemsControl.ItemTemplate>
+                                          <DataTemplate>
+                                            <Border Style="{StaticResource KoukeiPanelCardStyle}" Margin="{StaticResource KoukeiDetailItemMargin}" Background="{ThemeResource KoukeiSurfaceSecondaryBrush}">
+                                              <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+                                                <Grid ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                                  <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                  </Grid.ColumnDefinitions>
+                                                  <TextBox x:Uid="MediaImport_VersionEdition" Text="{Binding EditionName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                  <TextBox Grid.Column="1" x:Uid="MediaImport_VersionLabel" Text="{Binding VersionLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                </Grid>
+                                                <ItemsControl ItemsSource="{Binding Files}">
+                                                  <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                      <Grid MinHeight="{StaticResource KoukeiControlTargetSize}" Margin="{StaticResource KoukeiDetailItemMargin}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                                        <Grid.ColumnDefinitions>
+                                                          <ColumnDefinition Width="Auto" />
+                                                          <ColumnDefinition Width="*" />
+                                                          <ColumnDefinition Width="{StaticResource KoukeiCompactNumberFieldWidth}" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <FontIcon Style="{StaticResource KoukeiStatusGlyphStyle}" Glyph="{Binding StatusGlyph}" AutomationProperties.AccessibilityView="Raw" />
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace4}">
+                                                          <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Path}" />
+                                                          <TextBlock Style="{StaticResource KoukeiCaptionTextStyle}" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                        <TextBox Grid.Column="2" VerticalAlignment="Bottom" x:Uid="MediaImport_VersionPart" Text="{Binding PartText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                      </Grid>
+                                                    </DataTemplate>
+                                                  </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                              </StackPanel>
+                                            </Border>
+                                          </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                      </ItemsControl>
+                                    </StackPanel>
+                                  </StackPanel>
+                                </Expander>
+                              </StackPanel>
+                            </ScrollViewer>
+                          </controls:MediaEditorSection>
+                          <controls:MediaEditorSection x:Name="ImportImagesSection" x:Uid="Management_ImagesTab" AutomationProperties.AutomationId="MediaImportImagesTab">
+                            <ScrollViewer AutomationProperties.AutomationId="MediaImportImagesViewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                              <StackPanel Padding="{StaticResource KoukeiWorkspaceFormPadding}" Spacing="{StaticResource KoukeiSpace16}">
+                                <Border Style="{StaticResource KoukeiPanelCardStyle}" AutomationProperties.AutomationId="MediaImportImagesCard">
+                                  <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+                                    <Grid ColumnSpacing="{StaticResource KoukeiSpace8}" MinHeight="{StaticResource KoukeiSpace32}">
+                                      <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                      </Grid.ColumnDefinitions>
+                                      <TextBlock x:Uid="MediaImport_ImagesTitle" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level3" Style="{StaticResource KoukeiBodyStrongTextStyle}" />
+                                      <TextBlock x:Name="ImportImageCountText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" />
+                                    </Grid>
+                                    <TextBlock x:Name="ImportImagesCaption" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextWrapping="Wrap" />
+                                    <controls:WrappingCommandPanel x:Name="ImportImageGallery" AlignLeft="True" AutomationProperties.AutomationId="MediaImportImageList" Spacing="{StaticResource KoukeiSpace12}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                                      <FontIcon VerticalAlignment="Top" Margin="{StaticResource KoukeiManagementFootGlyphMargin}" FontSize="{StaticResource KoukeiStatusGlyphSize}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" Glyph="&#xE946;" AutomationProperties.AccessibilityView="Raw" />
+                                      <TextBlock x:Uid="MediaImport_ImagesFoot" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                  </StackPanel>
+                                </Border>
+                              </StackPanel>
+                            </ScrollViewer>
+                          </controls:MediaEditorSection>
+                          <controls:MediaEditorSection x:Name="ImportFilesSection" x:Uid="Management_FilesTab" AutomationProperties.AutomationId="MediaImportFilesTab">
+                            <ScrollViewer AutomationProperties.AutomationId="MediaImportFilesViewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                              <StackPanel Padding="{StaticResource KoukeiWorkspaceFormPadding}" Spacing="{StaticResource KoukeiSpace16}">
+                                <Border Style="{StaticResource KoukeiPanelCardStyle}">
+                                  <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+                                    <Grid ColumnSpacing="{StaticResource KoukeiSpace8}" MinHeight="{StaticResource KoukeiSpace32}">
+                                      <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                      </Grid.ColumnDefinitions>
+                                      <TextBlock x:Uid="Management_FileCardTitle" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level3" Style="{StaticResource KoukeiBodyStrongTextStyle}" />
+                                      <TextBlock x:Name="ImportFileCountText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" />
+                                      <Button x:Name="ImportRevealFileButton" Grid.Column="2" x:Uid="MediaImport_RevealFile" AutomationProperties.AutomationId="MediaImportRevealFile" Click="ImportRevealFile_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                                          <FontIcon FontSize="{StaticResource KoukeiStatusGlyphSize}" Glyph="&#xE838;" AutomationProperties.AccessibilityView="Raw" />
+                                          <TextBlock x:Uid="Management_RevealFileLabel" />
+                                        </StackPanel>
+                                      </Button>
+                                    </Grid>
+                                    <ItemsControl x:Name="ImportFileList" AutomationProperties.AutomationId="MediaImportFileList" ItemTemplate="{StaticResource ImportFileRowTemplate}" IsTabStop="False" />
+                                  </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource KoukeiPanelCardStyle}">
+                                  <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+                                    <Grid ColumnSpacing="{StaticResource KoukeiSpace8}" MinHeight="{StaticResource KoukeiSpace32}">
+                                      <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                      </Grid.ColumnDefinitions>
+                                      <TextBlock x:Uid="Management_AttachmentsCardTitle" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level3" Style="{StaticResource KoukeiBodyStrongTextStyle}" />
+                                      <TextBlock x:Name="ImportAttachmentCountText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" />
+                                    </Grid>
+                                    <ItemsControl x:Name="ImportAttachmentList" AutomationProperties.AutomationId="MediaImportAttachmentList" ItemTemplate="{StaticResource ImportFileRowTemplate}" IsTabStop="False" />
+                                    <TextBlock x:Name="ImportAttachmentsEmpty" x:Uid="MediaImport_AttachmentsEmpty" AutomationProperties.AutomationId="MediaImportAttachmentsEmpty" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextWrapping="Wrap" />
+                                  </StackPanel>
+                                </Border>
+                              </StackPanel>
+                            </ScrollViewer>
+                          </controls:MediaEditorSection>
+                          <controls:MediaEditorSection x:Uid="Workspace_Advanced">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                              <StackPanel Spacing="{StaticResource KoukeiSpace16}" Padding="{StaticResource KoukeiWorkspaceFormPadding}">
+                                <Expander x:Name="FileFactsExpander" x:Uid="MediaImport_FileFacts" IsExpanded="True">
+                                  <StackPanel Spacing="{StaticResource KoukeiSpace8}">
+                                    <TextBlock x:Name="FactsFormatText" Style="{StaticResource KoukeiBodyTextStyle}" />
+                                    <TextBlock x:Name="FactsTrackText" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="FactsAttachmentText" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+                                    <Grid x:Name="LocalMetadataIssuesPanel" ColumnSpacing="{StaticResource KoukeiSpace8}" Visibility="Collapsed">
+                                      <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                      </Grid.ColumnDefinitions>
+                                      <FontIcon Style="{StaticResource KoukeiAttentionGlyphStyle}" VerticalAlignment="Top" Glyph="&#xE7BA;" AutomationProperties.AccessibilityView="Raw" />
+                                      <TextBlock x:Name="LocalMetadataIssues" Grid.Column="1" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextPrimaryBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                    </Grid>
+                                  </StackPanel>
+                                </Expander>
+                                <Border x:Name="MetadataActions" Style="{StaticResource KoukeiPanelCardStyle}" Visibility="Collapsed">
+                                  <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+                                    <TextBlock x:Name="MetadataStateText" Style="{StaticResource KoukeiBodyTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                    <controls:WrappingCommandPanel HorizontalAlignment="Left" Spacing="{StaticResource KoukeiSpace8}">
+                                      <Button x:Name="ReviewMetadataButton" AutomationProperties.AutomationId="MediaImportReviewMetadata" x:Uid="MediaImport_ReviewMetadata" Click="ReviewMetadata_Click" Style="{StaticResource KoukeiPrimaryButtonStyle}" />
+                                      <Button x:Name="KeepLocalButton" x:Uid="MediaImport_KeepLocal" Click="KeepLocal_Click" />
+                                      <Button x:Uid="MediaImport_OpenResult" Click="OpenResult_Click" />
+                                    </controls:WrappingCommandPanel>
+                                  </StackPanel>
+                                </Border>
+                                <ContentControl x:Name="MetadataReviewHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" />
+                              </StackPanel>
+                            </ScrollViewer>
+                          </controls:MediaEditorSection>
+                        </controls:KoukeiMediaEditorTemplate.Sections>
+                      </controls:KoukeiMediaEditorTemplate>
+                    </ContentControl>
+                  </Grid>
+                </controls:KoukeiMediaWorkspaceTemplate.EditorContent>
+              </controls:KoukeiMediaWorkspaceTemplate>
+            </controls:PageStatePresenter.Body>
+          </controls:PageStatePresenter>
+        </Grid>
+      </controls:PageScaffold.Body>
+      <controls:PageScaffold.FooterActionsContent>
+        <controls:ResponsiveGrid x:Name="FooterActionHost" RowSpacing="{StaticResource KoukeiSpace4}" ColumnSpacing="{StaticResource KoukeiSpace12}" HorizontalAlignment="Stretch">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="CommitScopeText" controls:ResponsiveGrid.CompactColumnSpan="2" VerticalAlignment="Center" AutomationProperties.AutomationId="MediaImportCommitScope" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+          <controls:WrappingCommandPanel x:Name="FooterCommands" Grid.Column="1" controls:ResponsiveGrid.CompactRow="1" controls:ResponsiveGrid.CompactColumn="0" controls:ResponsiveGrid.CompactColumnSpan="2" HorizontalAlignment="Right" Spacing="{StaticResource KoukeiSpace8}">
+            <Button x:Name="ProcessPendingButton" x:Uid="MediaImport_ProcessPending" AutomationProperties.AutomationId="MediaImportProcessPending" Click="ProcessPendingButton_Click" Visibility="Collapsed" />
+            <Button x:Name="RetryFailedButton" x:Uid="MediaImport_RetryFailed" AutomationProperties.AutomationId="MediaImportRetryFailed" Click="RetryFailedButton_Click" Visibility="Collapsed" />
+            <Button x:Name="OpenMetadataEditorButton" x:Uid="MediaImport_OpenMetadataEditor" AutomationProperties.AutomationId="MediaImportOpenMetadataEditor" Click="OpenMetadataEditorButton_Click" Visibility="Collapsed" />
+            <Button x:Name="StopButton" x:Uid="MediaImport_Stop" AutomationProperties.AutomationId="MediaImportStop" Click="StopButton_Click" Visibility="Collapsed" />
+            <Button x:Name="FinishEditButton" x:Uid="MediaImport_FinishEdit" AutomationProperties.AutomationId="MediaImportFinishEdit" Click="BackToQueueButton_Click" Style="{StaticResource KoukeiPrimaryButtonStyle}" Visibility="Collapsed" />
+            <Button x:Name="ImportButton" x:Uid="MediaImport_Commit" AutomationProperties.AutomationId="MediaImportCommit" Click="ImportButton_Click" Style="{StaticResource KoukeiPrimaryButtonStyle}" />
+            <Button x:Name="WizardNextButton" x:Uid="MediaImport_AnalyzeAction" Click="WizardNext_Click" AutomationProperties.AutomationId="MediaImportNextStep" Style="{StaticResource KoukeiPrimaryButtonStyle}" />
+            <Button x:Name="WizardDoneButton" x:Uid="MediaImport_WizardDone" Style="{StaticResource KoukeiPrimaryButtonStyle}" Click="WizardDone_Click" AutomationProperties.AutomationId="MediaImportDone" />
+          </controls:WrappingCommandPanel>
+        </controls:ResponsiveGrid>
+      </controls:PageScaffold.FooterActionsContent>
+    </controls:PageScaffold>
+    <!-- 分析完成后：同一个媒体管理界面，读写的是这次添加的预览库。 -->
+    <Frame x:Name="PreviewFrame" Grid.Row="1" Visibility="Collapsed" AutomationProperties.AutomationId="MediaImportPreview" />
+  </Grid>
+</Window>
+
+

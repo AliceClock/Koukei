@@ -3,9 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Koukei.Data.Entities.Video;
 
-public class Video : BaseItem
+public class Video : MediaItem
 {
-    public override BaseItemKind Kind => BaseItemKind.Video;
+    public override MediaItemKind Kind => MediaItemKind.Video;
 
     public override MediaType MediaType => MediaType.Video;
 

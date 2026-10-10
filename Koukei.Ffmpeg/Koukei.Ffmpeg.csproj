@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -7,6 +7,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <Import Project="..\Koukei.Mpv\NativeAssets.props" />
+  <PropertyGroup><KoukeiValidateFfmpegAssets>true</KoukeiValidateFfmpegAssets></PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Shared\NativeRuntimeLocator.cs"
              Link="Native\NativeRuntimeLocator.cs" />
@@ -16,7 +18,7 @@
                       ExcludeAssets="runtime"
                       GeneratePathProperty="true"
                       PrivateAssets="all" />
-    <None Include="$(PkgFFmpeg_LGPL)\runtimes\win-x64\native\*.dll"
+    <None Include="@(KoukeiFfmpegAsset)"
           Link="ffmpeg\win-x64\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />

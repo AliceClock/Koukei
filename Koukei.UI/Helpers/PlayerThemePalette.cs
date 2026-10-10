@@ -59,26 +59,13 @@ internal sealed record PlayerThemePalette(
                 };
             }
 
-            return this with
-            {
-                Accent = accent,
-                AccentHover = Blend(accent, Foreground, 0.18)
-            };
+            // Outside high contrast the player keeps Koukei's accent rather than the system one.
+            return this;
         }
         catch
         {
             return this;
         }
-    }
-
-    private static Color Blend(Color source, Color target, double amount)
-    {
-        var inverse = 1 - amount;
-        return Color.FromArgb(
-            source.A,
-            (byte)Math.Round(source.R * inverse + target.R * amount),
-            (byte)Math.Round(source.G * inverse + target.G * amount),
-            (byte)Math.Round(source.B * inverse + target.B * amount));
     }
 
     public static PlayerThemePalette Dark { get; } = new(
@@ -96,8 +83,9 @@ internal sealed record PlayerThemePalette(
         SliderTrack: Color.FromArgb(82, 255, 255, 255),
         SliderTrackHover: Color.FromArgb(107, 255, 255, 255),
         SliderThumb: Color.FromArgb(255, 255, 255, 255),
-        Accent: Color.FromArgb(255, 255, 130, 50),
-        AccentHover: Color.FromArgb(255, 255, 150, 90),
+        // Koukei accent for the dark theme (KoukeiAccentBrush / KoukeiAccentHoverBrush).
+        Accent: Color.FromArgb(255, 0x91, 0xA9, 0xC9),
+        AccentHover: Color.FromArgb(255, 0xA4, 0xB9, 0xD3),
         ChapterMarker: Color.FromArgb(210, 255, 255, 255),
         PrimaryHoverBackground: Color.FromArgb(255, 255, 255, 255),
         PrimaryPressedBackground: Color.FromArgb(223, 255, 255, 255));
@@ -117,8 +105,9 @@ internal sealed record PlayerThemePalette(
         SliderTrack: Color.FromArgb(66, 0, 0, 0),
         SliderTrackHover: Color.FromArgb(92, 0, 0, 0),
         SliderThumb: Color.FromArgb(255, 27, 27, 29),
-        Accent: Color.FromArgb(255, 238, 104, 30),
-        AccentHover: Color.FromArgb(255, 255, 126, 54),
+        // Koukei accent for the light theme (KoukeiAccentBrush / KoukeiAccentHoverBrush).
+        Accent: Color.FromArgb(255, 0x53, 0x6F, 0x95),
+        AccentHover: Color.FromArgb(255, 0x49, 0x64, 0x86),
         ChapterMarker: Color.FromArgb(205, 23, 23, 25),
         PrimaryHoverBackground: Color.FromArgb(255, 17, 18, 20),
         PrimaryPressedBackground: Color.FromArgb(232, 17, 18, 20));

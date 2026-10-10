@@ -25,20 +25,9 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Run core tests
-        run: dotnet test tests/Koukei.Core.Tests/Koukei.Core.Tests.csproj -c Release --nologo --verbosity:minimal
-
-      - name: Run UI contract tests
-        run: >-
-          dotnet test tests/Koukei.UI.Tests/Koukei.UI.Tests.csproj
-          -m:1
-          -c Release
-          -p:Platform=x64
-          -p:WindowsPackageType=None
-          -p:WindowsAppSDKSelfContained=true
-          --filter "Category!=UIAutomation"
-          --nologo
-          --verbosity:minimal
+      - name: Run deterministic test suites
+        shell: pwsh
+        run: ./scripts/test.ps1 -Configuration Release -SkipUiAutomation
 
   ui-navigation-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.run_ui_automation

@@ -4,7 +4,7 @@ namespace Koukei.Data.Entities.Document;
 
 public abstract class Serial<TIssue> : Folder<TIssue> where TIssue : SerialIssue
 {
-    public override BaseItemKind Kind => BaseItemKind.Serial;
+    public override MediaItemKind Kind => MediaItemKind.Serial;
 
     public PublicationFrequency PublicationFrequency { get; set; } = PublicationFrequency.Unknown;
 

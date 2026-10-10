@@ -6,6 +6,10 @@ public class MediaLibraryScan
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    public Guid ScanRunId { get; set; }
+
+    public MediaLibraryScanRun ScanRun { get; set; } = null!;
+
     public Guid LibraryRootId { get; set; }
 
     public MediaLibraryRoot LibraryRoot { get; set; } = null!;
@@ -14,7 +18,9 @@ public class MediaLibraryScan
 
     public DateTimeOffset? CompletedAt { get; set; }
 
-    public LibraryScanStatus Status { get; set; } = LibraryScanStatus.Running;
+    public MediaLibraryScanStatus Status { get; set; }
+
+    public int Stage { get; set; }
 
     public int ItemsDiscovered { get; set; }
 
@@ -22,9 +28,17 @@ public class MediaLibraryScan
 
     public int ItemsUpdated { get; set; }
 
+    public int ItemsMoved { get; set; }
+
+    public int ItemsRecovered { get; set; }
+
+    public int ItemsMissing { get; set; }
+
     public int ItemsSkipped { get; set; }
 
     public int ItemsFailed { get; set; }
 
     public string? ErrorMessage { get; set; }
+
+    public ICollection<MediaLibraryScanIssue> Issues { get; set; } = [];
 }

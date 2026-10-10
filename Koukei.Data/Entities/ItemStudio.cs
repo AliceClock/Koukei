@@ -4,7 +4,7 @@ public class ItemStudio
 {
     public Guid ItemId { get; set; }
 
-    public BaseItem Item { get; set; } = null!;
+    public MediaItem Item { get; set; } = null!;
 
     public Guid StudioId { get; set; }
 

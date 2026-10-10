@@ -36,6 +36,10 @@ public sealed partial class PlayerSeekBar : UserControl
         nameof(TrackVerticalOffset), typeof(double), typeof(PlayerSeekBar),
         new PropertyMetadata(0d, OnTrackVerticalOffsetPropertyChanged));
 
+    public static readonly DependencyProperty ProgressBrushProperty = DependencyProperty.Register(
+        nameof(ProgressBrush), typeof(Brush), typeof(PlayerSeekBar),
+        new PropertyMetadata(null, OnProgressBrushPropertyChanged));
+
     private const double ThumbSize = 18;
     private const double TrackHeight = 4;
     private const double ChapterMarkerHeight = 10;
@@ -111,6 +115,12 @@ public sealed partial class PlayerSeekBar : UserControl
         set => SetValue(TrackVerticalOffsetProperty, value);
     }
 
+    public Brush? ProgressBrush
+    {
+        get => (Brush?)GetValue(ProgressBrushProperty);
+        set => SetValue(ProgressBrushProperty, value);
+    }
+
     public bool IsSeeking => _isSeeking;
 
     internal double EffectiveSmallChange =>
@@ -126,7 +136,7 @@ public sealed partial class PlayerSeekBar : UserControl
         Color chapterMarkerHoverColor)
     {
         TrackBackground.Background = new SolidColorBrush(trackColor);
-        ProgressTrack.Background = new SolidColorBrush(progressColor);
+        ProgressBrush = new SolidColorBrush(progressColor);
         Thumb.Fill = new SolidColorBrush(thumbColor);
         _chapterMarkerColor = chapterMarkerColor;
         _chapterMarkerHoverColor = chapterMarkerHoverColor;
@@ -269,6 +279,16 @@ public sealed partial class PlayerSeekBar : UserControl
 
         seekBar.UpdateGeometry();
         seekBar.UpdateChapterMarkers();
+    }
+
+    private static void OnProgressBrushPropertyChanged(
+        DependencyObject dependencyObject,
+        DependencyPropertyChangedEventArgs args)
+    {
+        if (dependencyObject is PlayerSeekBar seekBar && args.NewValue is Brush brush)
+        {
+            seekBar.ProgressTrack.Background = brush;
+        }
     }
 
     private void SetPlaybackValue(double value)

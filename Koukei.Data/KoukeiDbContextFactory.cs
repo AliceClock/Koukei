@@ -9,7 +9,7 @@ public sealed class KoukeiDbContextFactory : IDesignTimeDbContextFactory<KoukeiD
     {
         var databasePath = args.Length > 0 && !string.IsNullOrWhiteSpace(args[0])
             ? args[0]
-            : Path.Combine(Environment.CurrentDirectory, KoukeiDatabase.DefaultDatabaseFileName);
+            : Path.Combine(Environment.CurrentDirectory, KoukeiDataOptions.DefaultDatabaseFileName);
 
         var options = new DbContextOptionsBuilder<KoukeiDbContext>()
             .UseSqlite(KoukeiDatabase.CreateSqliteConnectionString(databasePath))

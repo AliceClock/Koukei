@@ -4,5 +4,5 @@ namespace Koukei.Data.Entities.Video.TV;
 
 public class TvSeries : Folder<TvSeason>
 {
-    public override BaseItemKind Kind => BaseItemKind.TvSeries;
+    public override MediaItemKind Kind => MediaItemKind.TvSeries;
 }

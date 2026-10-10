@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:controls="using:Koukei.UI.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Koukei.UI.Controls.KoukeiMediaDetailTemplate" x:Name="DetailTemplateRoot" HorizontalContentAlignment="Stretch" Loaded="DetailTemplateRoot_Loaded" SizeChanged="DetailTemplateRoot_SizeChanged">
+    <Grid Background="{ThemeResource KoukeiCanvasFallbackBrush}">
+        <ScrollViewer x:Name="DetailScrollViewer" HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Background="{ThemeResource KoukeiCanvasFallbackBrush}" AutomationProperties.AutomationId="MediaDetailScrollViewer">
+            <StackPanel x:Name="DetailContent">
+                <controls:KoukeiCinematicHero x:Name="Hero" Breakpoint="{Binding Breakpoint, ElementName=DetailTemplateRoot}"
+                    ArtworkContent="{Binding HeroArtworkContent, ElementName=DetailTemplateRoot}"
+                    IdentityContent="{Binding HeroIdentityContent, ElementName=DetailTemplateRoot}"
+                    ActionsContent="{Binding HeroActionsContent, ElementName=DetailTemplateRoot}"
+                    CoverContent="{Binding HeroCoverContent, ElementName=DetailTemplateRoot}" />
+                <StackPanel x:Name="DetailContentAxis" Padding="{StaticResource KoukeiPagePadding}" HorizontalAlignment="Stretch" Spacing="{StaticResource KoukeiSpace24}">
+                    <!-- Main column: overview, members and credits, then version and playback. Wide windows add an
+                         information column on the right; narrower ones place it below the main column. -->
+                    <Grid x:Name="IntroGrid" ColumnSpacing="{StaticResource KoukeiSpace24}" RowSpacing="{StaticResource KoukeiSpace24}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="IntroPrimaryColumn" Width="*" />
+                            <ColumnDefinition x:Name="IntroSecondaryColumn" Width="0" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="MainColumn" Spacing="{StaticResource KoukeiSpace24}">
+                            <ContentPresenter x:Name="OverviewHost" HorizontalContentAlignment="Stretch" Content="{Binding OverviewContent, ElementName=DetailTemplateRoot}" />
+                            <ContentPresenter x:Name="SectionsHost" HorizontalContentAlignment="Stretch" Content="{Binding SectionsContent, ElementName=DetailTemplateRoot}" />
+                            <ContentPresenter x:Name="VersionHost" HorizontalContentAlignment="Stretch" Content="{Binding VersionContent, ElementName=DetailTemplateRoot}" />
+                        </StackPanel>
+                        <ContentPresenter x:Name="FactsHost" Grid.Column="1" VerticalAlignment="Top" HorizontalContentAlignment="Stretch" Content="{Binding FactsContent, ElementName=DetailTemplateRoot}" />
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="ResponsiveStates">
+                <VisualState x:Name="CompactState">
+                    <VisualState.StateTriggers>
+                        <controls:PageBreakpointTrigger Breakpoint="{x:Bind Breakpoint, Mode=OneWay}" MinBreakpoint="Compact" MaxBreakpoint="Compact" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="DetailContentAxis.Padding" Value="{StaticResource KoukeiPagePaddingCompact}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="MediumState">
+                    <VisualState.StateTriggers>
+                        <controls:PageBreakpointTrigger Breakpoint="{x:Bind Breakpoint, Mode=OneWay}" MinBreakpoint="Medium" MaxBreakpoint="Medium" />
+                    </VisualState.StateTriggers>
+                </VisualState>
+                <VisualState x:Name="ExpandedState">
+                    <VisualState.StateTriggers>
+                        <controls:PageBreakpointTrigger Breakpoint="{x:Bind Breakpoint, Mode=OneWay}" MinBreakpoint="Expanded" MaxBreakpoint="Expanded" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="DetailContentAxis.Spacing" Value="{StaticResource KoukeiSpace32}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="WideState">
+                    <VisualState.StateTriggers>
+                        <controls:PageBreakpointTrigger Breakpoint="{x:Bind Breakpoint, Mode=OneWay}" MinBreakpoint="Wide" MaxBreakpoint="Wide" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="DetailContentAxis.Spacing" Value="{StaticResource KoukeiSpace32}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+    </Grid>
+</UserControl>

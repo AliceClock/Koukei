@@ -15,149 +15,256 @@ namespace Koukei.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.0");
+            modelBuilder.HasAnnotation("ProductVersion", "8.0.28");
 
-            modelBuilder.Entity("Koukei.Data.Entities.AppSetting", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.ImportCommitReceipt", b => {
+                b.Property<string>("OperationId").HasColumnType("TEXT");
+                b.Property<Guid>("ItemId").HasColumnType("TEXT");
+                b.Property<long>("ItemRevision").HasColumnType("INTEGER");
+                b.Property<bool>("Created").HasColumnType("INTEGER");
+                b.Property<bool>("Undone").HasColumnType("INTEGER");
+                b.Property<string>("RequestsJson").IsRequired().HasColumnType("TEXT");
+                b.HasKey("OperationId"); b.ToTable("ImportCommitReceipts");
+            });
+            modelBuilder.Entity("Koukei.Data.Entities.MediaNfoExport", b =>
                 {
-                    b.Property<string>("Key")
-                        .HasMaxLength(256)
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("DateModified")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Value")
-                        .HasMaxLength(65536)
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Key");
-
-                    b.HasIndex("Key")
-                        .IsUnique();
-
-                    b.ToTable("AppSettings", (string)null);
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
+                    b.Property<Guid>("ItemId").HasColumnType("TEXT");
+                    b.Property<long>("RequestedAt").HasColumnType("INTEGER");
+                    b.Property<long?>("LastAttemptAt").HasColumnType("INTEGER");
+                    b.Property<int>("Attempts").HasColumnType("INTEGER");
+                    b.HasKey("Id");
+                    b.HasIndex("ItemId");
+                    b.HasIndex("LastAttemptAt", "RequestedAt", "Id");
+                    b.ToTable("MediaNfoExports", t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaNfoExports_Times", "RequestedAt >= 0 AND (LastAttemptAt IS NULL OR LastAttemptAt >= 0)");
+                            t.HasCheckConstraint("CK_MediaNfoExports_Attempts", "Attempts >= 0");
+                        });
+                    b.HasOne("Koukei.Data.Entities.MediaItem", null).WithMany().HasForeignKey("ItemId").OnDelete(DeleteBehavior.Cascade).IsRequired();
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.BaseItem", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.ArtworkAsset", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Container")
-                        .HasMaxLength(512)
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<long>("DateCreated")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long?>("DateLastRefreshed")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long?>("DateLastSaved")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("ForcedSortName")
-                        .HasMaxLength(512)
+                    b.Property<string>("ContentType")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<long?>("FileSize")
+                    b.Property<long>("CreatedAt")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("Hash")
-                        .HasMaxLength(256)
+                    b.Property<long>("FileSize")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Height")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int?>("IndexNumber")
+                    b.Property<long?>("UnreferencedSince")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Width")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContentHash")
+                        .IsUnique();
+
+                    b.HasIndex("RelativePath")
+                        .IsUnique();
+
+                    b.HasIndex("UnreferencedSince");
+
+                    b.ToTable("ArtworkAssets", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ArtworkAssets_ContentType", "ContentType LIKE 'image/%'");
+
+                            t.HasCheckConstraint("CK_ArtworkAssets_Dimensions", "(Width IS NULL OR Width > 0) AND (Height IS NULL OR Height > 0)");
+
+                            t.HasCheckConstraint("CK_ArtworkAssets_Hash", "length(ContentHash) = 64 AND ContentHash NOT GLOB '*[^0-9a-f]*'");
+
+                            t.HasCheckConstraint("CK_ArtworkAssets_Path", "length(RelativePath) > 0 AND substr(RelativePath, 1, 1) <> '/' AND instr(RelativePath, char(92)) = 0 AND instr(RelativePath, ':') = 0 AND instr('/' || RelativePath || '/', '/../') = 0 AND instr('/' || RelativePath || '/', '/./') = 0 AND instr(RelativePath, '//') = 0");
+
+                            t.HasCheckConstraint("CK_ArtworkAssets_Size", "FileSize > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.ArtworkPlacement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BlurHash")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ImageIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ImageType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsUserSelected")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Language")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ModifiedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ProviderKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RemoteUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SourceKind")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssetId");
+
+                    b.ToTable((string)null);
+
+                    b.UseTpcMappingStrategy();
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.CreditExternalIdentity", b =>
+                {
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResourceType")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CanonicalUrl")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ProfileId", "ProviderKey", "ResourceType");
+
+                    b.HasIndex("ProviderKey", "ResourceType", "ExternalId")
+                        .IsUnique();
+
+                    b.ToTable("CreditExternalIdentities", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.CreditExternalLink", b =>
+                {
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ProfileId", "SortOrder");
+
+                    b.ToTable("CreditExternalLinks", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.CreditFieldState", b =>
+                {
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Field")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("AppliedAt")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsLocked")
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("ItemKind")
+                    b.Property<bool>("IsManual")
                         .HasColumnType("INTEGER");
 
-                    b.Property<long?>("LastModified")
+                    b.Property<string>("ProviderKey")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ProfileId", "Field");
+
+                    b.ToTable("CreditFieldStates", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.CreditMetadataProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("LastRefreshedAt")
                         .HasColumnType("INTEGER");
-
-                    b.Property<string>("LinkedFilePath")
-                        .HasMaxLength(2048)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("NormalizedPath")
-                        .HasMaxLength(2048)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("OriginalTitle")
-                        .HasMaxLength(512)
-                        .HasColumnType("TEXT");
 
                     b.Property<string>("Overview")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("ParentId")
+                    b.Property<Guid?>("PersonId")
                         .HasColumnType("TEXT");
 
-                    b.Property<int?>("ParentIndexNumber")
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("Path")
-                        .HasMaxLength(2048)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("ProductionYear")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("SortName")
-                        .HasMaxLength(512)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("SourceType")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid?>("TopParentId")
+                    b.Property<Guid?>("StudioId")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DateCreated");
+                    b.HasIndex("PersonId")
+                        .IsUnique();
 
-                    b.HasIndex("Hash");
+                    b.HasIndex("StudioId")
+                        .IsUnique();
 
-                    b.HasIndex("ItemKind");
+                    b.ToTable("CreditMetadataProfiles", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CreditMetadataProfiles_Owner", "(PersonId IS NOT NULL AND StudioId IS NULL) OR (PersonId IS NULL AND StudioId IS NOT NULL)");
+                        });
+                });
 
-                    b.HasIndex("ItemKind", "DateCreated");
+            modelBuilder.Entity("Koukei.Data.Entities.DatabaseIdentity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
 
-                    b.HasIndex("ItemKind", "LastModified");
+                    b.Property<Guid>("OriginId")
+                        .HasColumnType("TEXT");
 
-                    b.HasIndex("ItemKind", "Name");
+                    b.HasKey("Id");
 
-                    b.HasIndex("ItemKind", "SortName");
-
-                    b.HasIndex("Name");
-
-                    b.HasIndex("NormalizedPath")
-                        .IsUnique()
-                        .HasFilter("\"NormalizedPath\" IS NOT NULL");
-
-                    b.HasIndex("ParentId");
-
-                    b.HasIndex("Path");
-
-                    b.HasIndex("SortName");
-
-                    b.HasIndex("TopParentId");
-
-                    b.ToTable("Items", (string)null);
-
-                    b.HasDiscriminator<int>("ItemKind");
-
-                    b.UseTphMappingStrategy();
+                    b.ToTable("DatabaseIdentities");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.DocumentInfo", b =>
@@ -173,11 +280,11 @@ namespace Koukei.Data.Migrations
                     b.Property<bool?>("IsScanned")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid>("ItemId")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("Language")
                         .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MediaFileId")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("PageCount")
@@ -188,9 +295,70 @@ namespace Koukei.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ItemId");
+                    b.HasIndex("MediaFileId");
 
                     b.ToTable("DocumentInfos", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.FileAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AttachmentFileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OwnerFileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttachmentFileId");
+
+                    b.HasIndex("OwnerFileId", "AttachmentFileId", "Role")
+                        .IsUnique();
+
+                    b.HasIndex("OwnerFileId", "SortOrder", "Id");
+
+                    b.ToTable("FileAttachments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FileAttachments_NotSelf", "\"OwnerFileId\" <> \"AttachmentFileId\"");
+
+                            t.HasCheckConstraint("CK_FileAttachments_Order", "\"SortOrder\" >= 0");
+
+                            t.HasCheckConstraint("CK_FileAttachments_Role", "\"Role\" IN (1, 2, 3, 5)");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.FileDiscoveryState", b =>
+                {
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LibraryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RootId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ScanId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("FileId");
+
+                    b.HasIndex("LibraryId");
+
+                    b.HasIndex("RootId");
+
+                    b.HasIndex("ScanId");
+
+                    b.ToTable("FileDiscoveryStates", (string)null);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Genre", b =>
@@ -227,10 +395,6 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("Channels")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("ChannelLayout")
-                        .HasMaxLength(128)
-                        .HasColumnType("TEXT");
-
                     b.Property<int?>("ColorDepth")
                         .HasColumnType("INTEGER");
 
@@ -248,7 +412,7 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("Height")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid>("ItemId")
+                    b.Property<Guid>("MediaFileId")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("Width")
@@ -256,7 +420,7 @@ namespace Koukei.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ItemId");
+                    b.HasIndex("MediaFileId");
 
                     b.ToTable("ImageInfos", (string)null);
                 });
@@ -278,6 +442,17 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.ItemPerson", b =>
                 {
+                    b.Property<Guid>("CreditId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreditedAs")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("GroupOrder")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid>("ItemId")
                         .HasColumnType("TEXT");
 
@@ -287,14 +462,31 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("Role")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("RoleName")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RoleNameKey")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
-                    b.HasKey("ItemId", "PersonId", "Role", "SortOrder");
+                    b.HasKey("CreditId");
 
                     b.HasIndex("PersonId");
 
-                    b.ToTable("ItemPeople", (string)null);
+                    b.HasIndex("PersonId", "ItemId");
+
+                    b.HasIndex("ItemId", "PersonId", "Role", "RoleNameKey")
+                        .IsUnique();
+
+                    b.ToTable("ItemPeople", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ItemPeople_Order", "SortOrder >= 0 AND GroupOrder >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.ItemRating", b =>
@@ -326,11 +518,16 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
-                    b.HasKey("ItemId", "StudioId", "SortOrder");
+                    b.HasKey("ItemId", "StudioId");
 
                     b.HasIndex("StudioId");
 
-                    b.ToTable("ItemStudios", (string)null);
+                    b.HasIndex("StudioId", "ItemId");
+
+                    b.ToTable("ItemStudios", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ItemStudios_Order", "SortOrder >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.ItemTag", b =>
@@ -348,6 +545,24 @@ namespace Koukei.Data.Migrations
                     b.ToTable("ItemTags", (string)null);
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.LibraryMembership", b =>
+                {
+                    b.Property<Guid>("LibraryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateAdded")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("LibraryId", "ItemId");
+
+                    b.HasIndex("ItemId", "LibraryId");
+
+                    b.ToTable("LibraryMembership", (string)null);
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.LinkedImage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -358,7 +573,14 @@ namespace Koukei.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ContentHash")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("DateModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Height")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("ImageIndex")
@@ -367,20 +589,42 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("ImageType")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsUserSelected")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("ItemId")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Path")
-                        .HasMaxLength(2048)
+                    b.Property<string>("Language")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("MediaFileId")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("PersonId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ProviderKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RemoteUrl")
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SourceKind")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("StudioId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Width")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("MediaFileId");
 
                     b.HasIndex("ItemId", "ImageType", "ImageIndex")
                         .IsUnique()
@@ -397,84 +641,356 @@ namespace Koukei.Data.Migrations
                     b.ToTable("LinkedImages", (string)null);
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.LinkedText", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.MediaFile", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<long?>("DateModified")
+                    b.Property<int>("Availability")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid?>("DocumentId")
+                    b.Property<string>("Container")
+                        .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("GenreId")
+                    b.Property<long>("ContentRevision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("DateDiscovered")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Extension")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("ImageId")
+                    b.Property<long?>("FileCreatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FileIdentity")
+                        .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("ItemId")
+                    b.Property<long?>("FileModifiedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("PersonId")
+                    b.Property<long?>("FileSize")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Hash")
+                        .HasMaxLength(256)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("RatingId")
+                    b.Property<long?>("LastProbeAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MimeType")
+                        .HasMaxLength(256)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("StudioId")
+                    b.Property<long?>("MissingSince")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("NormalizedRelativePath")
+                        .IsRequired()
+                        .HasMaxLength(2048)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("TagId")
+                    b.Property<string>("ProbeError")
+                        .HasMaxLength(4096)
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Text")
+                    b.Property<string>("ProbeErrorCode")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProbeEvidenceJson")
                         .HasMaxLength(65536)
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("TextIndex")
+                    b.Property<int>("ProbeStatus")
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("TextType")
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SourceType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("StorageRootId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Availability");
+
+                    b.HasIndex("ProbeStatus");
+
+                    b.HasIndex("DateDiscovered", "Id")
+                        .IsDescending(true, false);
+
+                    b.HasIndex("StorageRootId", "NormalizedRelativePath")
+                        .IsUnique();
+
+                    b.ToTable("MediaFiles", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaFiles_ContentRevision", "ContentRevision > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaFileMetadataSnapshot", b =>
+                {
+                    b.Property<Guid>("MediaFileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateExtracted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasMaxLength(1048576)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("MediaFileId");
+
+                    b.ToTable("MediaFileMetadataSnapshots", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("DateLastRefreshed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("DateLastSaved")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Disambiguation")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ForcedSortName")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("IdentificationStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("IndexNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsLocked")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MetadataStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OfficialRating")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OrganizationStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OriginalTitle")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Overview")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ParentIndexNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ProductionYear")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SortName")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Tagline")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DateCreated");
+
+                    b.HasIndex("IdentificationStatus");
+
+                    b.HasIndex("ItemKind");
+
+                    b.HasIndex("MetadataStatus");
+
+                    b.HasIndex("Name");
+
+                    b.HasIndex("OrganizationStatus");
+
+                    b.HasIndex("SortName");
+
+                    b.HasIndex("ItemKind", "DateCreated");
+
+                    b.HasIndex("ItemKind", "Name");
+
+                    b.HasIndex("ItemKind", "SortName");
+
+                    b.ToTable("MediaItems", (string)null);
+
+                    b.HasDiscriminator<int>("ItemKind");
+
+                    b.UseTphMappingStrategy();
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibrary", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ConfigurationStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("ContentTypeLockedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("DateCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("DateLastSaved")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Disambiguation")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("EnableRealtimeMonitoring")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ScanOnStartup")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DocumentId", "TextType", "TextIndex")
-                        .IsUnique()
-                        .HasFilter("\"DocumentId\" IS NOT NULL");
+                    b.HasIndex("ConfigurationStatus");
 
-                    b.HasIndex("GenreId", "TextType", "TextIndex")
-                        .IsUnique()
-                        .HasFilter("\"GenreId\" IS NOT NULL");
+                    b.HasIndex("IsEnabled");
 
-                    b.HasIndex("ImageId", "TextType", "TextIndex")
-                        .IsUnique()
-                        .HasFilter("\"ImageId\" IS NOT NULL");
+                    b.HasIndex("ItemKind");
 
-                    b.HasIndex("ItemId", "TextType", "TextIndex")
-                        .IsUnique()
-                        .HasFilter("\"ItemId\" IS NOT NULL");
+                    b.HasIndex("Name");
 
-                    b.HasIndex("PersonId", "TextType", "TextIndex")
-                        .IsUnique()
-                        .HasFilter("\"PersonId\" IS NOT NULL");
+                    b.ToTable("MediaLibraries", (string)null);
+                });
 
-                    b.HasIndex("RatingId", "TextType", "TextIndex")
-                        .IsUnique()
-                        .HasFilter("\"RatingId\" IS NOT NULL");
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryMetadataOptions", b =>
+                {
+                    b.Property<Guid>("MediaLibraryId")
+                        .HasColumnType("TEXT");
 
-                    b.HasIndex("StudioId", "TextType", "TextIndex")
-                        .IsUnique()
-                        .HasFilter("\"StudioId\" IS NOT NULL");
+                    b.Property<int>("AutoMatchMode")
+                        .HasColumnType("INTEGER");
 
-                    b.HasIndex("TagId", "TextType", "TextIndex")
-                        .IsUnique()
-                        .HasFilter("\"TagId\" IS NOT NULL");
+                    b.Property<bool>("AutomaticallySearchAfterImport")
+                        .HasColumnType("INTEGER");
 
-                    b.ToTable("LinkedTexts", (string)null);
+                    b.Property<long>("DateModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("DiscoverLocalImages")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EnabledProviderKeys")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ImagePolicy")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ImageProviderOrderJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("MinimumAutoMatchScore")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("MinimumAutoMatchScoreGap")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("PreferredLanguage")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderOrderJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("ReadLocalNfo")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Region")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("WriteLocalNfo")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("MediaLibraryId");
+
+                    b.ToTable("MediaLibraryMetadataOptions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaLibraryMetadataOptions_MinimumAutoMatchScore", "\"MinimumAutoMatchScore\" >= 0 AND \"MinimumAutoMatchScore\" <= 1");
+
+                            t.HasCheckConstraint("CK_MediaLibraryMetadataOptions_MinimumAutoMatchScoreGap", "\"MinimumAutoMatchScoreGap\" >= 0 AND \"MinimumAutoMatchScoreGap\" <= 1");
+                        });
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryRoot", b =>
@@ -508,6 +1024,12 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("LastScanStatus")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("LastStatusChangedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("MediaLibraryId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(512)
@@ -526,14 +1048,21 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("SourceType")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("IsEnabled");
 
                     b.HasIndex("LastScanStatus");
 
+                    b.HasIndex("MediaLibraryId");
+
                     b.HasIndex("NormalizedPath")
                         .IsUnique();
+
+                    b.HasIndex("Status");
 
                     b.ToTable("MediaLibraryRoots", (string)null);
                 });
@@ -560,6 +1089,15 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("ItemsFailed")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("ItemsMissing")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemsMoved")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemsRecovered")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("ItemsSkipped")
                         .HasColumnType("INTEGER");
 
@@ -568,6 +1106,12 @@ namespace Koukei.Data.Migrations
 
                     b.Property<Guid>("LibraryRootId")
                         .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ScanRunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Stage")
+                        .HasColumnType("INTEGER");
 
                     b.Property<long>("StartedAt")
                         .HasColumnType("INTEGER");
@@ -579,11 +1123,649 @@ namespace Koukei.Data.Migrations
 
                     b.HasIndex("LibraryRootId");
 
+                    b.HasIndex("ScanRunId");
+
                     b.HasIndex("StartedAt");
 
                     b.HasIndex("Status");
 
                     b.ToTable("MediaLibraryScans", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryScanIssue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("MediaLibraryScanId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Path")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Severity")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind");
+
+                    b.HasIndex("MediaLibraryScanId");
+
+                    b.HasIndex("Severity");
+
+                    b.ToTable("MediaLibraryScanIssues", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryScanRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("CompletedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("CreatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MediaLibraryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("StartedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Trigger")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("MediaLibraryId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("Status", "CompletedAt", "Id");
+
+                    b.ToTable("MediaLibraryScanRuns", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMembership", b =>
+                {
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ParentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("ChildId");
+
+                    b.HasIndex("ParentId", "SortOrder", "ChildId");
+
+                    b.ToTable("MediaMembership", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaMembership_NotSelf", "\"ChildId\" <> \"ParentId\"");
+
+                            t.HasCheckConstraint("CK_MediaMembership_Order", "\"SortOrder\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMetadataDocument", b =>
+                {
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ItemId");
+
+                    b.HasIndex("FileId");
+
+                    b.ToTable("MediaMetadataDocuments", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMetadataExternalId", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CanonicalUri")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateVerified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExternalId")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResourceType")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId", "ProviderKey")
+                        .IsUnique();
+
+                    b.HasIndex("ProviderKey", "ExternalId");
+
+                    b.HasIndex("ProviderKey", "ResourceType", "ExternalId");
+
+                    b.ToTable("MediaMetadataExternalIds", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMetadataFieldLock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateLocked")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Field")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId", "Field")
+                        .IsUnique();
+
+                    b.ToTable("MediaMetadataFieldLocks", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMetadataFieldSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateApplied")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Field")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PayloadHash")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SourceKind")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProviderKey");
+
+                    b.HasIndex("ItemId", "Field")
+                        .IsUnique();
+
+                    b.ToTable("MediaMetadataFieldSources", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationEvidence", b =>
+                {
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateObserved")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ItemId");
+
+                    b.HasIndex("Fingerprint");
+
+                    b.ToTable("MediaOrganizationEvidences", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AppliedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("DateCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ExcludedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("RelatedOperationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DateCreated");
+
+                    b.HasIndex("Kind");
+
+                    b.HasIndex("RelatedOperationId");
+
+                    b.ToTable("MediaOrganizationOperations", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationOperationItem", b =>
+                {
+                    b.Property<Guid>("MediaOrganizationOperationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AfterSnapshotJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BeforeSnapshotJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExpectedAfterFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("MediaOrganizationOperationId", "ItemId");
+
+                    b.HasIndex("ItemId");
+
+                    b.ToTable("MediaOrganizationOperationItems", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationOperationStructure", b =>
+                {
+                    b.Property<Guid>("MediaOrganizationOperationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CollectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CollectionKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExpectedFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("WasCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("MediaOrganizationOperationId", "CollectionId");
+
+                    b.HasIndex("CollectionId");
+
+                    b.ToTable("MediaOrganizationOperationStructures", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationResolution", b =>
+                {
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EvidenceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("OperationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Origin")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("ItemId");
+
+                    b.HasIndex("Kind");
+
+                    b.HasIndex("OperationId");
+
+                    b.HasIndex("Origin");
+
+                    b.ToTable("MediaOrganizationResolutions", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationSuggestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CollectionDraftKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CollectionName")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Confidence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("DateCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EvidenceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ExistingCollectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ExistingSeasonId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("IndexNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ParentIndexNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ProviderExternalId")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SeasonDraftKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SeasonName")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SeasonProviderExternalId")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SeasonProviderKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TargetKind")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Confidence");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("ItemId", "SortOrder");
+
+                    b.ToTable("MediaOrganizationSuggestions", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationSuggestionTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("CompletedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("DateCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ProcessedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("StartedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Trigger")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DateCreated");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("Status", "CompletedAt", "Id");
+
+                    b.ToTable("MediaOrganizationSuggestionTasks", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationSuggestionTaskItem", b =>
+                {
+                    b.Property<Guid>("MediaOrganizationSuggestionTaskId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("DateModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("MediaOrganizationSuggestionTaskId", "ItemId");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("MediaOrganizationSuggestionTaskItems", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaRelatedVideo", b =>
+                {
+                    b.Property<Guid>("VideoItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("OwnerItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("VideoItemId");
+
+                    b.HasIndex("OwnerItemId", "Kind", "SortOrder");
+
+                    b.ToTable("MediaRelatedVideos", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaRelatedVideos_NoSelfReference", "\"OwnerItemId\" <> \"VideoItemId\"");
+
+                            t.HasCheckConstraint("CK_MediaRelatedVideos_SortOrder", "\"SortOrder\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaRelation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceId", "TargetId", "Kind")
+                        .IsUnique();
+
+                    b.HasIndex("TargetId", "Kind", "SortOrder", "Id");
+
+                    b.ToTable("MediaRelations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaRelations_Kind", "\"Kind\" IN (0, 1)");
+
+                            t.HasCheckConstraint("CK_MediaRelations_NotSelf", "\"SourceId\" <> \"TargetId\"");
+
+                            t.HasCheckConstraint("CK_MediaRelations_Order", "\"SortOrder\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaRoot", b =>
+                {
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RootId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ItemId");
+
+                    b.HasIndex("RootId");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("MediaRoots", (string)null);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.MediaStreamInfo", b =>
@@ -608,11 +1790,11 @@ namespace Koukei.Data.Migrations
                     b.Property<bool>("IsForced")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid>("ItemId")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("Language")
                         .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MediaFileId")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("StreamIndex")
@@ -629,7 +1811,7 @@ namespace Koukei.Data.Migrations
 
                     b.HasIndex("StreamType");
 
-                    b.HasIndex("ItemId", "StreamIndex")
+                    b.HasIndex("MediaFileId", "StreamIndex")
                         .IsUnique();
 
                     b.ToTable("MediaStreams", (string)null);
@@ -639,10 +1821,230 @@ namespace Koukei.Data.Migrations
                     b.UseTphMappingStrategy();
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.MediaVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Edition")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_MediaVersions_Default")
+                        .HasFilter("\"IsDefault\" = 1");
+
+                    b.HasIndex("ItemId", "Id");
+
+                    b.ToTable("MediaVersions", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MetadataProviderCache", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Culture")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ETag")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ExpiresAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("FailureUntil")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasMaxLength(4194304)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("ResponseLastModified")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("FailureUntil");
+
+                    b.HasIndex("ProviderKey", "RequestKey", "Culture")
+                        .IsUnique();
+
+                    b.ToTable("MetadataProviderCaches", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MetadataRefreshJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AmbiguousItems")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("CancellationRequestedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("CompletedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CompletedItems")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("CreatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FailedItems")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("MediaLibraryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreferredLanguage")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("StartedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TotalItems")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Trigger")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("MediaLibraryId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("Status", "CompletedAt", "Id");
+
+                    b.ToTable("MetadataRefreshJobs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MetadataRefreshJobs_AmbiguousItems", "\"AmbiguousItems\" >= 0");
+
+                            t.HasCheckConstraint("CK_MetadataRefreshJobs_CompletedItems", "\"CompletedItems\" >= 0");
+
+                            t.HasCheckConstraint("CK_MetadataRefreshJobs_FailedItems", "\"FailedItems\" >= 0");
+
+                            t.HasCheckConstraint("CK_MetadataRefreshJobs_TotalItems", "\"TotalItems\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MetadataRefreshJobItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("CandidateScore")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("ChangeSummaryJson")
+                        .HasMaxLength(65536)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("CompletedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MetadataRefreshJobId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("StartedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("MetadataRefreshJobId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("MetadataRefreshJobItems", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MetadataRefreshJobItems_CandidateScore", "\"CandidateScore\" IS NULL OR (\"CandidateScore\" >= 0 AND \"CandidateScore\" <= 1)");
+                        });
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.Person", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Disambiguation")
+                        .HasMaxLength(1024)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -656,8 +2058,7 @@ namespace Koukei.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
-                        .IsUnique();
+                    b.HasIndex("Name");
 
                     b.HasIndex("SortName");
 
@@ -680,10 +2081,18 @@ namespace Koukei.Data.Migrations
                         .HasMaxLength(4096)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Disambiguation")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(512)
                         .HasColumnType("TEXT");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("SortName")
                         .HasMaxLength(512)
@@ -752,10 +2161,48 @@ namespace Koukei.Data.Migrations
                     b.ToTable("Ratings", (string)null);
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.StorageRoot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("NormalizedPath")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedPath")
+                        .IsUnique();
+
+                    b.ToTable("StorageRoots", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StorageRoots_Revision", "Revision > 0");
+                        });
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.Studio", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Disambiguation")
+                        .HasMaxLength(1024)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -769,8 +2216,7 @@ namespace Koukei.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
-                        .IsUnique();
+                    b.HasIndex("Name");
 
                     b.HasIndex("SortName");
 
@@ -802,6 +2248,25 @@ namespace Koukei.Data.Migrations
                     b.ToTable("Tags", (string)null);
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.UserMediaFileState", b =>
+                {
+                    b.Property<Guid>("MediaFileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DateModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("LyricsOffsetMilliseconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreferredLyricsPath")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("MediaFileId");
+
+                    b.ToTable("UserMediaFileStates", (string)null);
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.UserMediaState", b =>
                 {
                     b.Property<Guid>("ItemId")
@@ -822,9 +2287,6 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("PlayCount")
                         .HasColumnType("INTEGER");
 
-                    b.Property<long?>("PlaybackPositionTicks")
-                        .HasColumnType("INTEGER");
-
                     b.Property<int?>("UserRating")
                         .HasColumnType("INTEGER");
 
@@ -842,15 +2304,132 @@ namespace Koukei.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.Audio.Audio", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.UserMediaVersionState", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
-
-                    b.Property<string>("AlbumTitle")
-                        .HasMaxLength(512)
+                    b.Property<Guid>("VersionId")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("ArtistName")
+                    b.Property<long>("DateModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LastOpenedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LastPlayedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PlayCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("PlaybackPositionTicks")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("VersionId");
+
+                    b.HasIndex("LastPlayedAt");
+
+                    b.HasIndex("VersionId", "PartId");
+
+                    b.ToTable("UserMediaVersionStates", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_UserMediaVersionStates_PlayCount", "\"PlayCount\" >= 0");
+
+                            t.HasCheckConstraint("CK_UserMediaVersionStates_Position", "\"PlaybackPositionTicks\" IS NULL OR \"PlaybackPositionTicks\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.VersionPart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AssociationConfidence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AssociationSource")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileId");
+
+                    b.HasIndex("VersionId", "FileId")
+                        .IsUnique();
+
+                    b.HasIndex("VersionId", "SortOrder")
+                        .IsUnique();
+
+                    b.ToTable("VersionParts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_VersionParts_Order", "\"SortOrder\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaArtwork", b =>
+                {
+                    b.HasBaseType("Koukei.Data.Entities.ArtworkPlacement");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.HasIndex("ItemId", "ImageType", "ImageIndex")
+                        .IsUnique();
+
+                    b.ToTable("MediaArtwork", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaArtwork_Position", "ImageIndex >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.PersonArtwork", b =>
+                {
+                    b.HasBaseType("Koukei.Data.Entities.ArtworkPlacement");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("TEXT");
+
+                    b.HasIndex("PersonId", "ImageType", "ImageIndex")
+                        .IsUnique();
+
+                    b.ToTable("PersonArtwork", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PersonArtwork_Position", "ImageIndex >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.StudioArtwork", b =>
+                {
+                    b.HasBaseType("Koukei.Data.Entities.ArtworkPlacement");
+
+                    b.Property<Guid>("StudioId")
+                        .HasColumnType("TEXT");
+
+                    b.HasIndex("StudioId", "ImageType", "ImageIndex")
+                        .IsUnique();
+
+                    b.ToTable("StudioArtwork", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StudioArtwork_Position", "ImageIndex >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.Audio.Audio", b =>
+                {
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
+
+                    b.Property<string>("AlbumTitle")
                         .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
@@ -859,19 +2438,14 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.Audio.AudioBook.AudioBookSeries", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
-
-                    b.Property<Guid?>("LinkedBookSeriesId")
-                        .HasColumnType("TEXT");
-
-                    b.HasIndex("LinkedBookSeriesId");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(15);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Audio.Music.MusicAlbum", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.Property<long?>("ReleaseDate")
                         .HasColumnType("INTEGER")
@@ -882,41 +2456,50 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.Audio.Radio.Radio", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(17);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Document.Book.BookSeries", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(10003);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Document.Document", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(10000);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Document.Journal.Journal", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.Property<string>("Issn")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("PublicationFrequency")
                         .HasColumnType("INTEGER");
+
+                    b.ToTable("MediaItems", t =>
+                        {
+                            t.Property("Issn")
+                                .HasColumnName("Journal_Issn");
+
+                            t.Property("PublicationFrequency")
+                                .HasColumnName("Journal_PublicationFrequency");
+                        });
 
                     b.HasDiscriminator().HasValue(10011);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Document.Magazine.Magazine", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.Property<string>("Issn")
                         .HasColumnType("TEXT");
@@ -924,7 +2507,7 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("PublicationFrequency")
                         .HasColumnType("INTEGER");
 
-                    b.ToTable("Items", t =>
+                    b.ToTable("MediaItems", t =>
                         {
                             t.Property("Issn")
                                 .HasColumnName("Magazine_Issn");
@@ -938,7 +2521,7 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.Document.Newspaper.Newspaper", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.Property<string>("Issn")
                         .HasColumnType("TEXT");
@@ -946,21 +2529,12 @@ namespace Koukei.Data.Migrations
                     b.Property<int>("PublicationFrequency")
                         .HasColumnType("INTEGER");
 
-                    b.ToTable("Items", t =>
-                        {
-                            t.Property("Issn")
-                                .HasColumnName("Newspaper_Issn");
-
-                            t.Property("PublicationFrequency")
-                                .HasColumnName("Newspaper_PublicationFrequency");
-                        });
-
                     b.HasDiscriminator().HasValue(10009);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Image.Comic.Comic", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.Property<int?>("ChapterNumber")
                         .HasColumnType("INTEGER");
@@ -977,56 +2551,47 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("VolumeNumber")
                         .HasColumnType("INTEGER");
 
-                    b.ToTable("Items", t =>
-                        {
-                            t.Property("IssueNumber")
-                                .HasColumnName("Comic_IssueNumber");
-
-                            t.Property("VolumeNumber")
-                                .HasColumnName("Comic_VolumeNumber");
-                        });
-
                     b.HasDiscriminator().HasValue(1005);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Image.Comic.ComicSeries", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(1006);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Image.Illustration.IllustrationCollection", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(1004);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Image.Image", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(1000);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Image.Photo.PhotoAlbum", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(1002);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Video.Movie.MovieSeries", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(103);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Video.TV.TvSeason", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.Property<string>("AirDays")
                         .IsRequired()
@@ -1035,30 +2600,19 @@ namespace Koukei.Data.Migrations
                     b.Property<TimeOnly?>("AirTime")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("SeriesId")
-                        .HasColumnType("TEXT");
-
-                    b.HasIndex("SeriesId");
-
-                    b.ToTable("Items", t =>
-                        {
-                            t.Property("SeriesId")
-                                .HasColumnName("TvSeason_SeriesId");
-                        });
-
                     b.HasDiscriminator().HasValue(105);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Video.TV.TvSeries", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(106);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Video.Video", b =>
                 {
-                    b.HasBaseType("Koukei.Data.Entities.BaseItem");
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
 
                     b.HasDiscriminator().HasValue(100);
                 });
@@ -1070,6 +2624,10 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("BitDepth")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("ChannelLayout")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("Channels")
                         .HasColumnType("INTEGER");
 
@@ -1079,15 +2637,22 @@ namespace Koukei.Data.Migrations
                     b.HasDiscriminator().HasValue(2);
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.SubtitleStreamInfo", b =>
+                {
+                    b.HasBaseType("Koukei.Data.Entities.MediaStreamInfo");
+
+                    b.HasDiscriminator().HasValue(3);
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.VideoStreamInfo", b =>
                 {
                     b.HasBaseType("Koukei.Data.Entities.MediaStreamInfo");
 
-                    b.Property<string>("ColorDepth")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("CodecProfile")
                         .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ColorDepth")
                         .HasColumnType("TEXT");
 
                     b.Property<double?>("FrameRate")
@@ -1119,12 +2684,6 @@ namespace Koukei.Data.Migrations
                 {
                     b.HasBaseType("Koukei.Data.Entities.Audio.Audio");
 
-                    b.Property<Guid?>("AudioBookSeriesId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("LinkedBookId")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateOnly?>("ReleaseDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("AudioBookReleaseDate");
@@ -1132,9 +2691,11 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("VolumeNumber")
                         .HasColumnType("INTEGER");
 
-                    b.HasIndex("AudioBookSeriesId");
-
-                    b.HasIndex("LinkedBookId");
+                    b.ToTable("MediaItems", t =>
+                        {
+                            t.Property("VolumeNumber")
+                                .HasColumnName("AudioBook_VolumeNumber");
+                        });
 
                     b.HasDiscriminator().HasValue(14);
                 });
@@ -1153,17 +2714,12 @@ namespace Koukei.Data.Migrations
                 {
                     b.HasBaseType("Koukei.Data.Entities.Audio.Audio");
 
-                    b.Property<Guid?>("AlbumId")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateOnly?>("ReleaseDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("MusicReleaseDate");
 
                     b.Property<int?>("TrackNumber")
                         .HasColumnType("INTEGER");
-
-                    b.HasIndex("AlbumId");
 
                     b.HasDiscriminator().HasValue(12);
                 });
@@ -1178,13 +2734,8 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("EpisodeNumber")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid?>("RadioId")
-                        .HasColumnType("TEXT");
-
                     b.Property<int?>("SeasonNumber")
                         .HasColumnType("INTEGER");
-
-                    b.HasIndex("RadioId");
 
                     b.HasDiscriminator().HasValue(16);
                 });
@@ -1192,9 +2743,6 @@ namespace Koukei.Data.Migrations
             modelBuilder.Entity("Koukei.Data.Entities.Document.Book.Book", b =>
                 {
                     b.HasBaseType("Koukei.Data.Entities.Document.Document");
-
-                    b.Property<Guid?>("BookSeriesId")
-                        .HasColumnType("TEXT");
 
                     b.Property<string>("Isbn")
                         .HasColumnType("TEXT");
@@ -1206,9 +2754,7 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("VolumeNumber")
                         .HasColumnType("INTEGER");
 
-                    b.HasIndex("BookSeriesId");
-
-                    b.ToTable("Items", t =>
+                    b.ToTable("MediaItems", t =>
                         {
                             t.Property("VolumeNumber")
                                 .HasColumnName("Book_VolumeNumber");
@@ -1224,9 +2770,6 @@ namespace Koukei.Data.Migrations
                     b.Property<DateTime>("PublicationDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("SerialPublicationDate");
-
-                    b.Property<Guid?>("SerialId")
-                        .HasColumnType("TEXT");
 
                     b.HasDiscriminator().HasValue(10006);
                 });
@@ -1249,14 +2792,9 @@ namespace Koukei.Data.Migrations
                 {
                     b.HasBaseType("Koukei.Data.Entities.Video.Video");
 
-                    b.Property<Guid?>("MovieSeriesId")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateOnly?>("PremiereDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("MoviePremiereDate");
-
-                    b.HasIndex("MovieSeriesId");
 
                     b.HasDiscriminator().HasValue(102);
                 });
@@ -1264,11 +2802,6 @@ namespace Koukei.Data.Migrations
             modelBuilder.Entity("Koukei.Data.Entities.Video.MusicVideo", b =>
                 {
                     b.HasBaseType("Koukei.Data.Entities.Video.Video");
-
-                    b.Property<Guid?>("LinkedMusicId")
-                        .HasColumnType("TEXT");
-
-                    b.HasIndex("LinkedMusicId");
 
                     b.HasDiscriminator().HasValue(108);
                 });
@@ -1281,16 +2814,6 @@ namespace Koukei.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("TvEpisodePremiereDate");
 
-                    b.Property<Guid?>("SeasonId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("SeriesId")
-                        .HasColumnType("TEXT");
-
-                    b.HasIndex("SeasonId");
-
-                    b.HasIndex("SeriesId");
-
                     b.HasDiscriminator().HasValue(104);
                 });
 
@@ -1301,7 +2824,7 @@ namespace Koukei.Data.Migrations
                     b.Property<DateTime?>("RecordingDate")
                         .HasColumnType("TEXT");
 
-                    b.ToTable("Items", t =>
+                    b.ToTable("MediaItems", t =>
                         {
                             t.Property("RecordingDate")
                                 .HasColumnName("VideoRecording_RecordingDate");
@@ -1317,19 +2840,17 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("IssueNumber")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid?>("JournalId")
-                        .HasColumnType("TEXT");
-
                     b.Property<int?>("VolumeNumber")
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("Year")
                         .HasColumnType("INTEGER");
 
-                    b.HasIndex("JournalId");
-
-                    b.ToTable("Items", t =>
+                    b.ToTable("MediaItems", t =>
                         {
+                            t.Property("IssueNumber")
+                                .HasColumnName("JournalIssue_IssueNumber");
+
                             t.Property("VolumeNumber")
                                 .HasColumnName("JournalIssue_VolumeNumber");
                         });
@@ -1344,15 +2865,10 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("IssueNumber")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid?>("MagazineId")
-                        .HasColumnType("TEXT");
-
                     b.Property<int?>("Year")
                         .HasColumnType("INTEGER");
 
-                    b.HasIndex("MagazineId");
-
-                    b.ToTable("Items", t =>
+                    b.ToTable("MediaItems", t =>
                         {
                             t.Property("IssueNumber")
                                 .HasColumnName("MagazineIssue_IssueNumber");
@@ -1374,15 +2890,10 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("Month")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid?>("NewspaperId")
-                        .HasColumnType("TEXT");
-
                     b.Property<int?>("Year")
                         .HasColumnType("INTEGER");
 
-                    b.HasIndex("NewspaperId");
-
-                    b.ToTable("Items", t =>
+                    b.ToTable("MediaItems", t =>
                         {
                             t.Property("Year")
                                 .HasColumnName("NewspaperIssue_Year");
@@ -1391,43 +2902,128 @@ namespace Koukei.Data.Migrations
                     b.HasDiscriminator().HasValue(10008);
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.BaseItem", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.ArtworkPlacement", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Parent")
-                        .WithMany("Children")
-                        .HasForeignKey("ParentId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "TopParent")
+                    b.HasOne("Koukei.Data.Entities.ArtworkAsset", "Asset")
                         .WithMany()
-                        .HasForeignKey("TopParentId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
-                    b.Navigation("Parent");
+                    b.Navigation("Asset");
+                });
 
-                    b.Navigation("TopParent");
+            modelBuilder.Entity("Koukei.Data.Entities.CreditExternalIdentity", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.CreditMetadataProfile", null)
+                        .WithMany("Identities")
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.CreditExternalLink", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.CreditMetadataProfile", null)
+                        .WithMany("Links")
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.CreditFieldState", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.CreditMetadataProfile", null)
+                        .WithMany("Fields")
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.CreditMetadataProfile", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Koukei.Data.Entities.Studio", null)
+                        .WithMany()
+                        .HasForeignKey("StudioId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.DocumentInfo", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.Document.Document", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "MediaFile")
                         .WithMany("DocumentInfo")
-                        .HasForeignKey("ItemId")
+                        .HasForeignKey("MediaFileId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Item");
+                    b.Navigation("MediaFile");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.FileAttachment", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "AttachmentFile")
+                        .WithMany("AttachedToFiles")
+                        .HasForeignKey("AttachmentFileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "OwnerFile")
+                        .WithMany("AttachmentLinks")
+                        .HasForeignKey("OwnerFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AttachmentFile");
+
+                    b.Navigation("OwnerFile");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.FileDiscoveryState", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "File")
+                        .WithOne("Discovery")
+                        .HasForeignKey("Koukei.Data.Entities.FileDiscoveryState", "FileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaLibrary", "Library")
+                        .WithMany("DiscoveredFiles")
+                        .HasForeignKey("LibraryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Koukei.Data.Entities.MediaLibraryRoot", "Root")
+                        .WithMany("DiscoveredFiles")
+                        .HasForeignKey("RootId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Koukei.Data.Entities.MediaLibraryScan", "Scan")
+                        .WithMany()
+                        .HasForeignKey("ScanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("File");
+
+                    b.Navigation("Library");
+
+                    b.Navigation("Root");
+
+                    b.Navigation("Scan");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.ImageInfo", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.Image.Image", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "MediaFile")
                         .WithMany("ImageInfo")
-                        .HasForeignKey("ItemId")
+                        .HasForeignKey("MediaFileId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Item");
+                    b.Navigation("MediaFile");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.ItemGenre", b =>
@@ -1438,7 +3034,7 @@ namespace Koukei.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
                         .WithMany("Genres")
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1451,7 +3047,7 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.ItemPerson", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
                         .WithMany("RelatedPeople")
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1470,7 +3066,7 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.ItemRating", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
                         .WithMany("Ratings")
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1489,7 +3085,7 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.ItemStudio", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
                         .WithMany("Studios")
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1508,7 +3104,7 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.ItemTag", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
                         .WithMany("Tags")
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1525,76 +3121,96 @@ namespace Koukei.Data.Migrations
                     b.Navigation("Tag");
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.LibraryMembership", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany("LibraryMemberships")
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaLibrary", "Library")
+                        .WithMany("Memberships")
+                        .HasForeignKey("LibraryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+
+                    b.Navigation("Library");
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.LinkedImage", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
                         .WithMany("Images")
-                        .HasForeignKey("ItemId");
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "MediaFile")
+                        .WithMany("LinkedImages")
+                        .HasForeignKey("MediaFileId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Koukei.Data.Entities.Person", "Person")
-                        .WithMany("Images")
+                        .WithMany()
                         .HasForeignKey("PersonId");
 
                     b.HasOne("Koukei.Data.Entities.Studio", "Studio")
-                        .WithMany("Images")
+                        .WithMany()
                         .HasForeignKey("StudioId");
 
                     b.Navigation("Item");
+
+                    b.Navigation("MediaFile");
 
                     b.Navigation("Person");
 
                     b.Navigation("Studio");
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.LinkedText", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.MediaFile", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.DocumentInfo", "Document")
-                        .WithMany()
-                        .HasForeignKey("DocumentId");
+                    b.HasOne("Koukei.Data.Entities.StorageRoot", "StorageRoot")
+                        .WithMany("Files")
+                        .HasForeignKey("StorageRootId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
-                    b.HasOne("Koukei.Data.Entities.Genre", "Genre")
-                        .WithMany("Texts")
-                        .HasForeignKey("GenreId");
+                    b.Navigation("StorageRoot");
+                });
 
-                    b.HasOne("Koukei.Data.Entities.ImageInfo", "Image")
-                        .WithMany()
-                        .HasForeignKey("ImageId");
+            modelBuilder.Entity("Koukei.Data.Entities.MediaFileMetadataSnapshot", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "MediaFile")
+                        .WithOne("MetadataSnapshot")
+                        .HasForeignKey("Koukei.Data.Entities.MediaFileMetadataSnapshot", "MediaFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
-                        .WithMany("Texts")
-                        .HasForeignKey("ItemId");
+                    b.Navigation("MediaFile");
+                });
 
-                    b.HasOne("Koukei.Data.Entities.Person", "Person")
-                        .WithMany("Texts")
-                        .HasForeignKey("PersonId");
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryMetadataOptions", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaLibrary", "MediaLibrary")
+                        .WithOne("MetadataOptions")
+                        .HasForeignKey("Koukei.Data.Entities.MediaLibraryMetadataOptions", "MediaLibraryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.HasOne("Koukei.Data.Entities.Rating", "Rating")
-                        .WithMany("Texts")
-                        .HasForeignKey("RatingId");
+                    b.Navigation("MediaLibrary");
+                });
 
-                    b.HasOne("Koukei.Data.Entities.Studio", "Studio")
-                        .WithMany("Texts")
-                        .HasForeignKey("StudioId");
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryRoot", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaLibrary", "MediaLibrary")
+                        .WithMany("Roots")
+                        .HasForeignKey("MediaLibraryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.HasOne("Koukei.Data.Entities.Tag", "Tag")
-                        .WithMany("Texts")
-                        .HasForeignKey("TagId");
-
-                    b.Navigation("Document");
-
-                    b.Navigation("Genre");
-
-                    b.Navigation("Image");
-
-                    b.Navigation("Item");
-
-                    b.Navigation("Person");
-
-                    b.Navigation("Rating");
-
-                    b.Navigation("Studio");
-
-                    b.Navigation("Tag");
+                    b.Navigation("MediaLibrary");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryScan", b =>
@@ -1602,16 +3218,84 @@ namespace Koukei.Data.Migrations
                     b.HasOne("Koukei.Data.Entities.MediaLibraryRoot", "LibraryRoot")
                         .WithMany("Scans")
                         .HasForeignKey("LibraryRootId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaLibraryScanRun", "ScanRun")
+                        .WithMany("RootScans")
+                        .HasForeignKey("ScanRunId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("LibraryRoot");
+
+                    b.Navigation("ScanRun");
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.MediaStreamInfo", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryScanIssue", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
-                        .WithMany("MediaStreams")
+                    b.HasOne("Koukei.Data.Entities.MediaLibraryScan", "MediaLibraryScan")
+                        .WithMany("Issues")
+                        .HasForeignKey("MediaLibraryScanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MediaLibraryScan");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryScanRun", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaLibrary", "MediaLibrary")
+                        .WithMany("ScanRuns")
+                        .HasForeignKey("MediaLibraryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MediaLibrary");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMembership", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Child")
+                        .WithOne("Membership")
+                        .HasForeignKey("Koukei.Data.Entities.MediaMembership", "ChildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Parent")
+                        .WithMany("Members")
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Child");
+
+                    b.Navigation("Parent");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMetadataDocument", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "File")
+                        .WithMany("MetadataDocuments")
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithOne("MetadataDocument")
+                        .HasForeignKey("Koukei.Data.Entities.MediaMetadataDocument", "ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("File");
+
+                    b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMetadataExternalId", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany("MetadataExternalIds")
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -1619,9 +3303,210 @@ namespace Koukei.Data.Migrations
                     b.Navigation("Item");
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMetadataFieldLock", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany("MetadataFieldLocks")
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaMetadataFieldSource", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany("MetadataFieldSources")
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationEvidence", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithOne()
+                        .HasForeignKey("Koukei.Data.Entities.MediaOrganizationEvidence", "ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationOperationItem", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaOrganizationOperation", "Operation")
+                        .WithMany("Items")
+                        .HasForeignKey("MediaOrganizationOperationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Operation");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationOperationStructure", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaOrganizationOperation", "Operation")
+                        .WithMany("Structures")
+                        .HasForeignKey("MediaOrganizationOperationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Operation");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationResolution", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithOne()
+                        .HasForeignKey("Koukei.Data.Entities.MediaOrganizationResolution", "ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationSuggestion", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationSuggestionTaskItem", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaOrganizationSuggestionTask", "Task")
+                        .WithMany("Items")
+                        .HasForeignKey("MediaOrganizationSuggestionTaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+
+                    b.Navigation("Task");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaRelatedVideo", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "OwnerItem")
+                        .WithMany("RelatedVideos")
+                        .HasForeignKey("OwnerItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "VideoItem")
+                        .WithOne("RelatedVideoOwner")
+                        .HasForeignKey("Koukei.Data.Entities.MediaRelatedVideo", "VideoItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("OwnerItem");
+
+                    b.Navigation("VideoItem");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaRelation", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Source")
+                        .WithMany("OutgoingRelations")
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Target")
+                        .WithMany("IncomingRelations")
+                        .HasForeignKey("TargetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Source");
+
+                    b.Navigation("Target");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaRoot", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", null)
+                        .WithOne("Ancestry")
+                        .HasForeignKey("Koukei.Data.Entities.MediaRoot", "ItemId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Root")
+                        .WithMany()
+                        .HasForeignKey("RootId")
+                        .OnDelete(DeleteBehavior.ClientNoAction);
+
+                    b.Navigation("Root");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaStreamInfo", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "MediaFile")
+                        .WithMany("MediaStreams")
+                        .HasForeignKey("MediaFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MediaFile");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaVersion", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany("Versions")
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MetadataRefreshJob", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaLibrary", "MediaLibrary")
+                        .WithMany("MetadataRefreshJobs")
+                        .HasForeignKey("MediaLibraryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("MediaLibrary");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MetadataRefreshJobItem", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany("MetadataRefreshItems")
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Koukei.Data.Entities.MetadataRefreshJob", "MetadataRefreshJob")
+                        .WithMany("Items")
+                        .HasForeignKey("MetadataRefreshJobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+
+                    b.Navigation("MetadataRefreshJob");
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.PlaylistItem", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
                         .WithMany()
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1638,9 +3523,20 @@ namespace Koukei.Data.Migrations
                     b.Navigation("Playlist");
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.UserMediaFileState", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "MediaFile")
+                        .WithOne("UserState")
+                        .HasForeignKey("Koukei.Data.Entities.UserMediaFileState", "MediaFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MediaFile");
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.UserMediaState", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.BaseItem", "Item")
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
                         .WithOne()
                         .HasForeignKey("Koukei.Data.Entities.UserMediaState", "ItemId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1649,171 +3545,216 @@ namespace Koukei.Data.Migrations
                     b.Navigation("Item");
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.Audio.AudioBook.AudioBookSeries", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.UserMediaVersionState", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.Document.Book.BookSeries", "LinkedBookSeries")
-                        .WithMany()
-                        .HasForeignKey("LinkedBookSeriesId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                    b.HasOne("Koukei.Data.Entities.MediaVersion", "Version")
+                        .WithOne("UserState")
+                        .HasForeignKey("Koukei.Data.Entities.UserMediaVersionState", "VersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.Navigation("LinkedBookSeries");
+                    b.HasOne("Koukei.Data.Entities.VersionPart", "Part")
+                        .WithMany()
+                        .HasForeignKey("VersionId", "PartId")
+                        .HasPrincipalKey("VersionId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Part");
+
+                    b.Navigation("Version");
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.Video.TV.TvSeason", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.VersionPart", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.Video.TV.TvSeries", "Series")
-                        .WithMany()
-                        .HasForeignKey("SeriesId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                    b.HasOne("Koukei.Data.Entities.MediaFile", "File")
+                        .WithMany("VersionParts")
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
-                    b.Navigation("Series");
+                    b.HasOne("Koukei.Data.Entities.MediaVersion", "Version")
+                        .WithMany("Parts")
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("File");
+
+                    b.Navigation("Version");
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.Audio.AudioBook.AudioBook", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.MediaArtwork", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.Audio.AudioBook.AudioBookSeries", "AudioBookSeries")
-                        .WithMany()
-                        .HasForeignKey("AudioBookSeriesId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                    b.HasOne("Koukei.Data.Entities.MediaItem", "Item")
+                        .WithMany("Artwork")
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.HasOne("Koukei.Data.Entities.Document.Book.Book", "LinkedBook")
-                        .WithMany()
-                        .HasForeignKey("LinkedBookId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("AudioBookSeries");
-
-                    b.Navigation("LinkedBook");
+                    b.Navigation("Item");
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.Audio.Music.Music", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.PersonArtwork", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.Audio.Music.MusicAlbum", "Album")
-                        .WithMany()
-                        .HasForeignKey("AlbumId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                    b.HasOne("Koukei.Data.Entities.Person", "Person")
+                        .WithMany("Images")
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.Navigation("Album");
+                    b.Navigation("Person");
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.Audio.Radio.RadioEpisode", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.StudioArtwork", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.Audio.Radio.Radio", "Radio")
-                        .WithMany()
-                        .HasForeignKey("RadioId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                    b.HasOne("Koukei.Data.Entities.Studio", "Studio")
+                        .WithMany("Images")
+                        .HasForeignKey("StudioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.Navigation("Radio");
+                    b.Navigation("Studio");
                 });
 
-            modelBuilder.Entity("Koukei.Data.Entities.Document.Book.Book", b =>
+            modelBuilder.Entity("Koukei.Data.Entities.CreditMetadataProfile", b =>
                 {
-                    b.HasOne("Koukei.Data.Entities.Document.Book.BookSeries", "BookSeries")
-                        .WithMany()
-                        .HasForeignKey("BookSeriesId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                    b.Navigation("Fields");
 
-                    b.Navigation("BookSeries");
-                });
+                    b.Navigation("Identities");
 
-            modelBuilder.Entity("Koukei.Data.Entities.Video.Movie.Movie", b =>
-                {
-                    b.HasOne("Koukei.Data.Entities.Video.Movie.MovieSeries", "MovieSeries")
-                        .WithMany()
-                        .HasForeignKey("MovieSeriesId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("MovieSeries");
-                });
-
-            modelBuilder.Entity("Koukei.Data.Entities.Video.MusicVideo", b =>
-                {
-                    b.HasOne("Koukei.Data.Entities.Audio.Music.Music", "LinkedMusic")
-                        .WithMany()
-                        .HasForeignKey("LinkedMusicId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("LinkedMusic");
-                });
-
-            modelBuilder.Entity("Koukei.Data.Entities.Video.TV.TvEpisode", b =>
-                {
-                    b.HasOne("Koukei.Data.Entities.Video.TV.TvSeason", "Season")
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.HasOne("Koukei.Data.Entities.Video.TV.TvSeries", "Series")
-                        .WithMany()
-                        .HasForeignKey("SeriesId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("Season");
-
-                    b.Navigation("Series");
-                });
-
-            modelBuilder.Entity("Koukei.Data.Entities.Document.Journal.JournalIssue", b =>
-                {
-                    b.HasOne("Koukei.Data.Entities.Document.Journal.Journal", "Journal")
-                        .WithMany()
-                        .HasForeignKey("JournalId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("Journal");
-                });
-
-            modelBuilder.Entity("Koukei.Data.Entities.Document.Magazine.MagazineIssue", b =>
-                {
-                    b.HasOne("Koukei.Data.Entities.Document.Magazine.Magazine", "Magazine")
-                        .WithMany()
-                        .HasForeignKey("MagazineId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("Magazine");
-                });
-
-            modelBuilder.Entity("Koukei.Data.Entities.Document.Newspaper.NewspaperIssue", b =>
-                {
-                    b.HasOne("Koukei.Data.Entities.Document.Newspaper.Newspaper", "Newspaper")
-                        .WithMany()
-                        .HasForeignKey("NewspaperId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("Newspaper");
-                });
-
-            modelBuilder.Entity("Koukei.Data.Entities.BaseItem", b =>
-                {
-                    b.Navigation("Children");
-
-                    b.Navigation("Genres");
-
-                    b.Navigation("Images");
-
-                    b.Navigation("MediaStreams");
-
-                    b.Navigation("Ratings");
-
-                    b.Navigation("RelatedPeople");
-
-                    b.Navigation("Studios");
-
-                    b.Navigation("Tags");
-
-                    b.Navigation("Texts");
+                    b.Navigation("Links");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Genre", b =>
                 {
                     b.Navigation("ItemLinks");
+                });
 
-                    b.Navigation("Texts");
+            modelBuilder.Entity("Koukei.Data.Entities.MediaFile", b =>
+                {
+                    b.Navigation("AttachedToFiles");
+
+                    b.Navigation("AttachmentLinks");
+
+                    b.Navigation("Discovery");
+
+                    b.Navigation("DocumentInfo");
+
+                    b.Navigation("ImageInfo");
+
+                    b.Navigation("LinkedImages");
+
+                    b.Navigation("MediaStreams");
+
+                    b.Navigation("MetadataDocuments");
+
+                    b.Navigation("MetadataSnapshot");
+
+                    b.Navigation("UserState");
+
+                    b.Navigation("VersionParts");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaItem", b =>
+                {
+                    b.Navigation("Ancestry");
+
+                    b.Navigation("Artwork");
+
+                    b.Navigation("Genres");
+
+                    b.Navigation("Images");
+
+                    b.Navigation("IncomingRelations");
+
+                    b.Navigation("LibraryMemberships");
+
+                    b.Navigation("Members");
+
+                    b.Navigation("Membership");
+
+                    b.Navigation("MetadataDocument");
+
+                    b.Navigation("MetadataExternalIds");
+
+                    b.Navigation("MetadataFieldLocks");
+
+                    b.Navigation("MetadataFieldSources");
+
+                    b.Navigation("MetadataRefreshItems");
+
+                    b.Navigation("OutgoingRelations");
+
+                    b.Navigation("Ratings");
+
+                    b.Navigation("RelatedPeople");
+
+                    b.Navigation("RelatedVideoOwner");
+
+                    b.Navigation("RelatedVideos");
+
+                    b.Navigation("Studios");
+
+                    b.Navigation("Tags");
+
+                    b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibrary", b =>
+                {
+                    b.Navigation("DiscoveredFiles");
+
+                    b.Navigation("Memberships");
+
+                    b.Navigation("MetadataOptions");
+
+                    b.Navigation("MetadataRefreshJobs");
+
+                    b.Navigation("Roots");
+
+                    b.Navigation("ScanRuns");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryRoot", b =>
                 {
+                    b.Navigation("DiscoveredFiles");
+
                     b.Navigation("Scans");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryScan", b =>
+                {
+                    b.Navigation("Issues");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaLibraryScanRun", b =>
+                {
+                    b.Navigation("RootScans");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationOperation", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Structures");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationSuggestionTask", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaVersion", b =>
+                {
+                    b.Navigation("Parts");
+
+                    b.Navigation("UserState");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MetadataRefreshJob", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Person", b =>
@@ -1821,8 +3762,6 @@ namespace Koukei.Data.Migrations
                     b.Navigation("Images");
 
                     b.Navigation("ItemLinks");
-
-                    b.Navigation("Texts");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Playlist", b =>
@@ -1833,8 +3772,11 @@ namespace Koukei.Data.Migrations
             modelBuilder.Entity("Koukei.Data.Entities.Rating", b =>
                 {
                     b.Navigation("ItemLinks");
+                });
 
-                    b.Navigation("Texts");
+            modelBuilder.Entity("Koukei.Data.Entities.StorageRoot", b =>
+                {
+                    b.Navigation("Files");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Studio", b =>
@@ -1842,25 +3784,11 @@ namespace Koukei.Data.Migrations
                     b.Navigation("Images");
 
                     b.Navigation("ItemLinks");
-
-                    b.Navigation("Texts");
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.Tag", b =>
                 {
                     b.Navigation("ItemLinks");
-
-                    b.Navigation("Texts");
-                });
-
-            modelBuilder.Entity("Koukei.Data.Entities.Document.Document", b =>
-                {
-                    b.Navigation("DocumentInfo");
-                });
-
-            modelBuilder.Entity("Koukei.Data.Entities.Image.Image", b =>
-                {
-                    b.Navigation("ImageInfo");
                 });
 #pragma warning restore 612, 618
         }

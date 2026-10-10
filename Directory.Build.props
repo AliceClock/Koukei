@@ -1,5 +1,9 @@
 <Project>
   <PropertyGroup>
+    <!-- Keep generated XAML, NuGet assets and build caches separate from packaged builds. -->
+    <BaseIntermediateOutputPath Condition="'$(KoukeiBuildFlavor)' == 'UnpackagedTests' or '$(KoukeiBuildFlavor)' == 'UnpackagedDebug'">obj/$(KoukeiBuildFlavor)/</BaseIntermediateOutputPath>
+    <!-- Alternate BaseOutputPath builds must never collect another build's output as resources. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);**\bin\**;**\obj\**</DefaultItemExcludes>
     <KoukeiNativeRoot Condition="'$(KoukeiNativeRoot)' == ''">$(MSBuildThisFileDirectory)native</KoukeiNativeRoot>
     <KoukeiMpvHome Condition="'$(KoukeiMpvHome)' == '' and '$(KOUKEI_MPV_HOME)' != ''">$(KOUKEI_MPV_HOME)</KoukeiMpvHome>
     <KoukeiMpvHome Condition="'$(KoukeiMpvHome)' == ''">$(KoukeiNativeRoot)\mpv\win-x64</KoukeiMpvHome>

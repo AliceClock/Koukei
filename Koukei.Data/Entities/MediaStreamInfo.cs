@@ -6,9 +6,9 @@ public abstract class MediaStreamInfo
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
-    public Guid ItemId { get; set; }
+    public Guid MediaFileId { get; set; }
 
-    public BaseItem Item { get; set; } = null!;
+    public MediaFile MediaFile { get; set; } = null!;
 
     public int StreamIndex { get; set; }
 

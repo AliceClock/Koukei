@@ -4,5 +4,5 @@ namespace Koukei.Data.Entities.Document.Journal;
 
 public class Journal : Serial<JournalIssue>
 {
-    public override BaseItemKind Kind => BaseItemKind.Journal;
+    public override MediaItemKind Kind => MediaItemKind.Journal;
 }

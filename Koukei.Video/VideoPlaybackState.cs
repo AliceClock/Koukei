@@ -11,6 +11,8 @@ public sealed record VideoPlaybackState(
     long PlaylistPosition,
     long PlaylistCount)
 {
+    public Guid SessionId { get; init; }
+    public string? ErrorMessage { get; init; }
     public static VideoPlaybackState Empty { get; } = new(
         IsPaused: false,
         Position: 0,

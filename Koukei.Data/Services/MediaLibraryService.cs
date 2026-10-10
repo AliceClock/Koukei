@@ -1,459 +1,547 @@
-using Koukei.Data.Dtos;
+﻿using Koukei.Data.Dtos;
 using Koukei.Data.Entities;
+using Koukei.Data.Entities.Video.TV;
 using Koukei.Data.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Koukei.Data.Services;
 
-public sealed class MediaLibraryService(KoukeiDbContext context) : IMediaLibraryService
+internal sealed class MediaLibraryService(KoukeiDbContext context)
 {
-    private const int PathLookupBatchSize = 400;
+    private static readonly MediaItemKind[] PlayableAudioKinds =
+    [
+        MediaItemKind.Audio,
+        MediaItemKind.AudioRecording,
+        MediaItemKind.Music,
+        MediaItemKind.AudioBook,
+        MediaItemKind.RadioEpisode
+    ];
 
-    public async Task<PagedResult<BaseItem>> SearchAsync(
+    private static readonly MediaItemKind[] PlayableVideoKinds =
+    [
+        MediaItemKind.Video,
+        MediaItemKind.VideoRecording,
+        MediaItemKind.Movie,
+        MediaItemKind.TvEpisode,
+        MediaItemKind.MusicVideo
+    ];
+
+    public Task<PagedResult<MediaLibraryCard>> SearchAsync(MediaLibraryQuery query, CancellationToken cancellationToken = default) =>
+        DataReadSnapshot.RunAsync(context, () => SearchCoreAsync(query, cancellationToken), cancellationToken);
+
+    public Task<IReadOnlyList<MediaLibraryPlaybackItem>> GetPlaybackItemsAsync(MediaLibraryQuery query, CancellationToken cancellationToken = default) =>
+        DataReadSnapshot.RunAsync(context, () => GetPlaybackItemsCoreAsync(query, cancellationToken), cancellationToken);
+
+    public Task<IReadOnlyList<MediaLibraryCard>> GetSimilarAsync(Guid itemId, int take = 12, CancellationToken cancellationToken = default) =>
+        DataReadSnapshot.RunAsync(context, () => GetSimilarCoreAsync(itemId, take, cancellationToken), cancellationToken);
+
+    public Task<IReadOnlyList<MediaLibraryKindSummary>> GetKindSummariesAsync(IReadOnlyCollection<MediaItemKind> kinds, int thumbnailLimit = 4, CancellationToken cancellationToken = default) =>
+        DataReadSnapshot.RunAsync(context, () => GetKindSummariesCoreAsync(kinds, thumbnailLimit, cancellationToken), cancellationToken);
+
+    public Task<MediaItem?> GetAsync(Guid id, bool includeDetails = true, CancellationToken cancellationToken = default) =>
+        DataReadSnapshot.RunAsync(context, () => GetCoreAsync(id, includeDetails, cancellationToken), cancellationToken);
+
+    private async Task<PagedResult<MediaLibraryCard>> SearchCoreAsync(
         MediaLibraryQuery query,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var skip = Math.Max(0, query.Skip);
+        var cursor = MediaLibraryCursor.Read(query);
+        var skip = cursor?.Offset ?? 0;
         var take = Math.Clamp(query.Take, 1, 500);
-        var items = ApplyQuery(context.Items.AsNoTracking(), query);
-        var totalCount = await items.CountAsync(cancellationToken);
-        var page = await ApplySort(IncludeMediaLibraryDetails(items), query.SortField, query.SortDirection)
-            .Skip(skip)
-            .Take(take)
-            .AsSplitQuery()
+        var items = ApplyQuery(context.MediaItems.AsNoTracking(), query);
+        var totalCount = cursor?.Total ?? await ApplyQuery(context.MediaItems.AsNoTracking(), query,
+            useSetBasedVisibility: true).CountAsync(cancellationToken);
+        if (totalCount == 0)
+            return new PagedResult<MediaLibraryCard> { Items = [], TotalCount = 0, Skip = skip, Take = take };
+        if (cursor is not null) items = cursor.Apply(items, query);
+        // Resolve page keys once. Split includes must not repeat the full filter/sort
+        // against the entire library for every collection navigation.
+        var page = await ApplySort(items, query.SortField, query.SortDirection)
+            .Take(take + 1)
+            .Select(item => new MediaLibraryPageKey(item.Id, item.Name,
+                item.ForcedSortName ?? item.SortName ?? item.Name, item.ProductionYear, item.DateCreated,
+                query.SortField == MediaLibrarySortField.LastModified ? item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Max(file => file.FileModifiedAt) : null))
             .ToListAsync(cancellationToken);
 
-        return new PagedResult<BaseItem>
+        var hasMore = page.Count > take;
+        if (hasMore) page.RemoveAt(page.Count - 1);
+        var pageIds = page.Select(item => item.Id).ToArray();
+        var cards = await GetCardsAsync(pageIds, cancellationToken);
+        return new PagedResult<MediaLibraryCard>
         {
-            Items = page,
+            NextCursor = hasMore ? MediaLibraryCursor.Create(query, page[^1], totalCount, skip + page.Count) : null,
+            Items = cards,
             TotalCount = totalCount,
             Skip = skip,
             Take = take
         };
     }
 
-    public async Task<IReadOnlyList<MediaLibraryPlaybackItem>> GetPlaybackItemsAsync(
+    public async Task<IReadOnlyList<MediaGenreFacet>> GetGenreFacetsAsync(
         MediaLibraryQuery query,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        return await ApplyQuery(context.Items.AsNoTracking(), query)
-            .Select(item => new MediaLibraryPlaybackItem
+        return await ApplyQuery(context.MediaItems.AsNoTracking(), query, includeGenreFilter: false)
+            .SelectMany(item => item.Genres.Select(link => link.Genre.Name))
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .GroupBy(name => name)
+            .Select(group => new MediaGenreFacet
             {
-                Id = item.Id,
-                Name = item.Name,
-                Path = item.Path ?? string.Empty,
-                LinkedFilePath = item.LinkedFilePath,
-                DateCreated = item.DateCreated,
-                DurationSeconds = item.MediaStreams
-                    .Where(stream => stream.Duration > 0)
-                    .OrderBy(stream => stream.StreamIndex)
-                    .Select(stream => stream.Duration)
-                    .FirstOrDefault(),
-                Kind = EF.Property<BaseItemKind>(item, "ItemKind"),
-                Artist = (item as Koukei.Data.Entities.Audio.Audio)!.ArtistName,
-                Album = (item as Koukei.Data.Entities.Audio.Audio)!.AlbumTitle,
-                ThumbnailPath = item.Images
-                    .Where(image => image.ImageType == LinkedImageType.Thumb)
-                    .OrderBy(image => image.ImageIndex)
-                    .Select(image => image.Path)
-                    .FirstOrDefault()
+                Name = group.Key,
+                Count = group.Count()
             })
+            .OrderBy(facet => facet.Name)
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<MediaLibraryPlaybackItem>> GetPlaybackItemsByPathsAsync(
-        IReadOnlyCollection<string> paths,
+    public async Task<IReadOnlyList<MediaTagFacet>> GetTagFacetsAsync(
+        MediaLibraryQuery query,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(paths);
-        var normalizedPaths = paths
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .Select(PathNormalizer.Normalize)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (normalizedPaths.Length == 0)
+        ArgumentNullException.ThrowIfNull(query);
+
+        return await ApplyQuery(context.MediaItems.AsNoTracking(), query, includeTagFilter: false)
+            .SelectMany(item => item.Tags.Select(link => link.Tag.Name))
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .GroupBy(name => name)
+            .Select(group => new MediaTagFacet
+            {
+                Name = group.Key,
+                Count = group.Count()
+            })
+            .OrderBy(facet => facet.Name)
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<MediaLibraryPlaybackItem>> GetPlaybackItemsCoreAsync(
+        MediaLibraryQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var items = await ApplyQuery(context.MediaItems.AsNoTracking(), query)
+            .Include(item => item.RelatedPeople).ThenInclude(link => link.Person)
+            .Include(item => item.Versions).ThenInclude(version => version.Parts).ThenInclude(part => part.File).ThenInclude(file => file.MediaStreams)
+            .Include(item => item.Versions).ThenInclude(version => version.Parts).ThenInclude(part => part.File).ThenInclude(file => file.AttachmentLinks).ThenInclude(link => link.AttachmentFile)
+            .Include(item => item.Images).ThenInclude(image => image.MediaFile)
+            .Include(item => item.Artwork).ThenInclude(image => image.Asset)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        return items.Select(item => ToPlaybackItem(item)).Where(item => item is not null).Cast<MediaLibraryPlaybackItem>().ToList();
+    }
+
+    private async Task<IReadOnlyList<MediaLibraryCard>> GetSimilarCoreAsync(
+        Guid itemId,
+        int take = 12,
+        CancellationToken cancellationToken = default)
+    {
+        if (itemId == Guid.Empty)
+        {
+            throw new ArgumentException("A media item id is required.", nameof(itemId));
+        }
+
+        var source = await ReadSimilaritySourceAsync(itemId, cancellationToken);
+        if (source is null)
         {
             return [];
         }
 
-        var items = new List<MediaLibraryPlaybackItem>(normalizedPaths.Length);
-        for (var offset = 0; offset < normalizedPaths.Length; offset += PathLookupBatchSize)
+        var representativeId = source.Kind is MediaItemKind.TvEpisode or MediaItemKind.TvSeason
+            ? source.RootId ?? source.ParentId ?? source.Id
+            : source.Id;
+        if (representativeId != source.Id)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var batch = normalizedPaths
-                .Skip(offset)
-                .Take(PathLookupBatchSize)
-                .ToArray();
-            items.AddRange(await context.Items
-                .AsNoTracking()
-                .Where(item => item.NormalizedPath != null && batch.Contains(item.NormalizedPath))
-                .Select(item => new MediaLibraryPlaybackItem
-                {
-                    Id = item.Id,
-                    Name = item.Name,
-                    Path = item.Path ?? string.Empty,
-                    LinkedFilePath = item.LinkedFilePath,
-                    DateCreated = item.DateCreated,
-                    DurationSeconds = item.MediaStreams
-                        .Where(stream => stream.Duration > 0)
-                        .OrderBy(stream => stream.StreamIndex)
-                        .Select(stream => stream.Duration)
-                        .FirstOrDefault(),
-                    Kind = EF.Property<BaseItemKind>(item, "ItemKind"),
-                    Artist = (item as Koukei.Data.Entities.Audio.Audio)!.ArtistName,
-                    Album = (item as Koukei.Data.Entities.Audio.Audio)!.AlbumTitle,
-                    ThumbnailPath = item.Images
-                        .Where(image => image.ImageType == LinkedImageType.Thumb)
-                        .OrderBy(image => image.ImageIndex)
-                        .Select(image => image.Path)
-                        .FirstOrDefault()
-                })
-                .ToListAsync(cancellationToken));
+            source = await ReadSimilaritySourceAsync(representativeId, cancellationToken) ?? source;
         }
 
-        return items;
+        var candidateKind = source.Kind switch
+        {
+            MediaItemKind.Movie => MediaItemKind.Movie,
+            MediaItemKind.MovieSeries => MediaItemKind.MovieSeries,
+            _ => MediaItemKind.TvSeries
+        };
+        var libraryIds = await context.LibraryMemberships
+            .Where(link => link.ItemId == itemId || link.ItemId == source.Id)
+            .Select(link => link.LibraryId).Distinct().ToArrayAsync(cancellationToken);
+
+        if (libraryIds.Length == 0)
+        {
+            return [];
+        }
+
+        var sourceHierarchy = new[] { source.Id, source.ParentId, source.RootId }
+            .Where(id => id is not null && id != Guid.Empty)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
+        var sourceTerms = await context.ItemGenres.Where(link => link.ItemId == source.Id)
+            .Select(link => new { IsGenre = true, Id = link.GenreId })
+            .Concat(context.ItemTags.Where(link => link.ItemId == source.Id)
+                .Select(link => new { IsGenre = false, Id = link.TagId }))
+            .ToListAsync(cancellationToken);
+        var sourceGenres = sourceTerms.Where(term => term.IsGenre).Select(term => term.Id).ToArray();
+        var sourceTags = sourceTerms.Where(term => !term.IsGenre).Select(term => term.Id).ToArray();
+        var rankedIds = await SimilarityCandidateQuery.ReadAsync(context, candidateKind, sourceHierarchy, libraryIds,
+            sourceGenres, sourceTags, source.ProductionYear, source.Name, take, cancellationToken);
+        return await GetCardsAsync(rankedIds, cancellationToken);
     }
 
-    public Task<BaseItem?> GetAsync(
+    internal Task<IReadOnlyList<MediaLibraryCard>> GetCardsAsync(IReadOnlyList<Guid> ids, CancellationToken token) =>
+        new MediaLibraryCardQuery(context).ReadAsync(ids, token);
+
+    private sealed record SimilaritySource(Guid Id, string Name, MediaItemKind Kind, int? ProductionYear, Guid? ParentId, Guid? RootId);
+
+    private Task<SimilaritySource?> ReadSimilaritySourceAsync(Guid id, CancellationToken token) =>
+        context.MediaItems.IgnoreAutoIncludes().AsNoTracking().Where(item => item.Id == id)
+            .Select(item => new SimilaritySource(item.Id, item.Name, EF.Property<MediaItemKind>(item, "ItemKind"), item.ProductionYear,
+                item.Membership == null ? null : (Guid?)item.Membership.ParentId,
+                item.Ancestry == null ? null : item.Ancestry.RootId))
+            .SingleOrDefaultAsync(token);
+    private async Task<IReadOnlyList<MediaLibraryKindSummary>> GetKindSummariesCoreAsync(
+        IReadOnlyCollection<MediaItemKind> kinds,
+        int thumbnailLimit = 4,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(kinds);
+
+        var requestedKinds = kinds.Distinct().ToArray();
+        if (requestedKinds.Length == 0)
+        {
+            return [];
+        }
+
+        var counts = await context.MediaItems
+            .AsNoTracking()
+            .Where(item => (!item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Any() ||
+                    item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Any(file => file.Availability != MediaFileAvailability.Excluded)) &&
+                requestedKinds.Contains(EF.Property<MediaItemKind>(item, "ItemKind")))
+            .GroupBy(item => EF.Property<MediaItemKind>(item, "ItemKind"))
+            .Select(group => new
+            {
+                Kind = group.Key,
+                ItemCount = group.Count()
+            })
+            .ToDictionaryAsync(row => row.Kind, row => row.ItemCount, cancellationToken);
+
+        var cappedThumbnailLimit = Math.Clamp(thumbnailLimit, 0, 4);
+        var covers = await new ArtworkCoverQuery(context).CategoriesAsync(requestedKinds, cappedThumbnailLimit, cancellationToken);
+        var summaries = new List<MediaLibraryKindSummary>(requestedKinds.Length);
+        foreach (var kind in requestedKinds)
+        {
+            IReadOnlyList<string> thumbnailPaths = covers.TryGetValue(((int)kind).ToString(System.Globalization.CultureInfo.InvariantCulture), out var paths)
+                ? paths : [];
+            summaries.Add(new MediaLibraryKindSummary
+            {
+                Kind = kind,
+                ItemCount = counts.GetValueOrDefault(kind),
+                ThumbnailPaths = thumbnailPaths
+            });
+        }
+
+        return summaries;
+    }
+
+    private Task<MediaItem?> GetCoreAsync(
         Guid id,
         bool includeDetails = true,
         CancellationToken cancellationToken = default)
     {
-        var query = includeDetails ? IncludeDetails(context.Items) : context.Items;
-        return query.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+        var query = includeDetails ? IncludeDetails(context.MediaItems.AsNoTracking()) : context.MediaItems.AsNoTracking();
+        return query.AsSplitQuery().FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
     }
 
-    public Task<BaseItem?> GetByPathAsync(
-        string path,
-        bool includeDetails = true,
+    internal bool HasTransaction => context.Database.CurrentTransaction is not null;
+
+    private sealed record ReclassificationRevision(Guid Id, long Revision);
+    public async Task<IReadOnlyDictionary<Guid, long>> ReadReclassificationRevisionsAsync(
+        IReadOnlyCollection<Guid> itemIds, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(itemIds);
+        var json = System.Text.Json.JsonSerializer.Serialize(itemIds.Distinct().Select(id => id.ToString().ToUpperInvariant()));
+        var rows = await context.Database.SqlQuery<ReclassificationRevision>($"""
+            WITH RECURSIVE selected(Id) AS (SELECT value FROM json_each({json})),
+            seeds(Id) AS (
+                SELECT Id FROM selected
+                UNION SELECT r.SourceId FROM MediaRelations r JOIN selected s ON r.TargetId = s.Id
+                UNION SELECT r.TargetId FROM MediaRelations r JOIN selected s ON r.SourceId = s.Id
+                UNION SELECT r.OwnerItemId FROM MediaRelatedVideos r JOIN selected s ON r.VideoItemId = s.Id
+                UNION SELECT r.VideoItemId FROM MediaRelatedVideos r JOIN selected s ON r.OwnerItemId = s.Id
+            ), affected(Id) AS (
+                SELECT Id FROM seeds UNION SELECT edge.ParentId FROM MediaMembership edge JOIN affected a ON edge.ChildId = a.Id
+            ) SELECT item.Id, item.Revision FROM MediaItems item JOIN affected a ON item.Id = a.Id
+            """).ToListAsync(token);
+        return rows.ToDictionary(row => row.Id, row => row.Revision);
+    }
+
+    private async Task PruneRelatedVideosAsync(Guid itemId, CancellationToken token)
+    {
+        var links = await context.MediaRelatedVideos.AsNoTracking()
+            .Where(link => link.VideoItemId == itemId || link.OwnerItemId == itemId)
+            .Select(link => new { link.VideoItemId, link.OwnerItemId,
+                VideoKind = EF.Property<MediaItemKind>(link.VideoItem, "ItemKind"),
+                OwnerKind = EF.Property<MediaItemKind>(link.OwnerItem, "ItemKind") }).ToListAsync(token);
+        var invalid = links.Where(link => link.VideoKind is not (MediaItemKind.Video or MediaItemKind.VideoRecording) ||
+            link.OwnerKind is not (MediaItemKind.Movie or MediaItemKind.TvSeason)).ToArray();
+        if (invalid.Length == 0) return;
+        var videoIds = invalid.Select(link => link.VideoItemId).ToArray();
+        await context.MediaRelatedVideos.Where(link => videoIds.Contains(link.VideoItemId)).ExecuteDeleteAsync(token);
+        var ids = invalid.SelectMany(link => new[] { link.VideoItemId, link.OwnerItemId }).Distinct().ToArray();
+        var now = DateTimeOffset.UtcNow;
+        await context.MediaItems.Where(item => ids.Contains(item.Id)).ExecuteUpdateAsync(setters =>
+            setters.SetProperty(item => item.Revision, item => item.Revision + 1).SetProperty(item => item.DateLastSaved, now), token);
+    }
+
+    public async Task<bool> ReclassifyAsync(
+        IReadOnlyList<MediaLibraryKindAssignment> assignments,
+        IReadOnlyDictionary<Guid, long> expectedRevisions,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-
-        var normalizedPath = PathNormalizer.Normalize(path);
-        var query = includeDetails ? IncludeDetails(context.Items) : context.Items;
-        return query.FirstOrDefaultAsync(item => item.NormalizedPath == normalizedPath, cancellationToken);
-    }
-
-    public Task<bool> PathExistsAsync(string path, CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-
-        var normalizedPath = PathNormalizer.Normalize(path);
-        return context.Items.AnyAsync(item => item.NormalizedPath == normalizedPath, cancellationToken);
-    }
-
-    public async Task<IReadOnlySet<string>> GetExistingPathsAsync(
-        IReadOnlyCollection<string> paths,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(paths);
-
-        var normalizedToOriginalPaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var path in paths)
-        {
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                continue;
-            }
-
-            var normalizedPath = PathNormalizer.Normalize(path);
-            if (!normalizedToOriginalPaths.TryGetValue(normalizedPath, out var originalPaths))
-            {
-                originalPaths = [];
-                normalizedToOriginalPaths.Add(normalizedPath, originalPaths);
-            }
-
-            originalPaths.Add(path);
-        }
-
-        var existingNormalizedPaths = await FindExistingNormalizedPathsAsync(
-            normalizedToOriginalPaths.Keys,
-            cancellationToken);
-        var existingPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var normalizedPath in existingNormalizedPaths)
-        {
-            if (normalizedToOriginalPaths.TryGetValue(normalizedPath, out var originalPaths))
-            {
-                existingPaths.UnionWith(originalPaths);
-            }
-        }
-
-        return existingPaths;
-    }
-
-    public async Task<BaseItem> AddAsync(
-        BaseItem item,
-        bool rejectDuplicatePath = true,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-
-        item.NormalizedPath = PathNormalizer.NormalizeNullable(item.Path);
-
-        if (rejectDuplicatePath && item.NormalizedPath is not null &&
-            await context.Items.AnyAsync(existing => existing.NormalizedPath == item.NormalizedPath, cancellationToken))
-        {
-            throw new InvalidOperationException($"An item with path '{item.Path}' already exists.");
-        }
-
-        context.Items.Add(item);
-        await context.SaveChangesAsync(cancellationToken);
-        return item;
-    }
-
-    public async Task<MediaLibraryImportResult> ImportAsync(
-        IReadOnlyList<BaseItem> items,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-        if (items.Count == 0)
-        {
-            return new MediaLibraryImportResult
-            {
-                AddedItems = [],
-                SkippedDuplicateCount = 0
-            };
-        }
-
-        var uniqueItems = new List<BaseItem>(items.Count);
-        var seenNormalizedPaths = new HashSet<string>(StringComparer.Ordinal);
-        var skippedDuplicateCount = 0;
-        foreach (var item in items)
-        {
-            ArgumentNullException.ThrowIfNull(item);
-            PrepareImportedItem(item);
-            if (!seenNormalizedPaths.Add(item.NormalizedPath!))
-            {
-                skippedDuplicateCount++;
-                continue;
-            }
-
-            uniqueItems.Add(item);
-        }
-
-        var existingNormalizedPaths = await FindExistingNormalizedPathsAsync(
-            seenNormalizedPaths,
-            cancellationToken);
-        var newItems = uniqueItems
-            .Where(item => !existingNormalizedPaths.Contains(item.NormalizedPath!))
-            .ToList();
-        skippedDuplicateCount += uniqueItems.Count - newItems.Count;
-
-        if (newItems.Count > 0)
-        {
-            context.Items.AddRange(newItems);
-            await context.SaveChangesAsync(cancellationToken);
-        }
-
-        return new MediaLibraryImportResult
-        {
-            AddedItems = newItems,
-            SkippedDuplicateCount = skippedDuplicateCount
-        };
-    }
-
-    public async Task UpdateImportedMetadataAsync(
-        IReadOnlyList<BaseItem> updates,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(updates);
-        if (updates.Count == 0)
-        {
-            return;
-        }
-
-        var updatesById = new Dictionary<Guid, BaseItem>(updates.Count);
-        foreach (var update in updates)
-        {
-            ArgumentNullException.ThrowIfNull(update);
-            if (update.Id == Guid.Empty || !updatesById.TryAdd(update.Id, update))
-            {
-                throw new ArgumentException(
-                    "Metadata updates require distinct, non-empty media item ids.",
-                    nameof(updates));
-            }
-
-            PrepareImportedItem(update);
-        }
-
-        var itemIds = updatesById.Keys.ToArray();
-        var existingItems = await context.Items
-            .Include(item => item.MediaStreams)
-            .Where(item => itemIds.Contains(item.Id))
-            .ToListAsync(cancellationToken);
-        if (existingItems.Count != updatesById.Count)
-        {
-            var foundIds = existingItems.Select(item => item.Id).ToHashSet();
-            var missingIds = updatesById.Keys.Where(id => !foundIds.Contains(id));
-            throw new InvalidOperationException(
-                $"Media metadata update targets were not found: {string.Join(", ", missingIds)}");
-        }
-
-        var refreshedAt = DateTimeOffset.UtcNow;
-        foreach (var existingItem in existingItems)
-        {
-            var update = updatesById[existingItem.Id];
-            existingItem.Name = update.Name;
-            if (string.IsNullOrWhiteSpace(existingItem.ForcedSortName))
-            {
-                existingItem.SortName = update.SortName;
-            }
-
-            existingItem.Path = update.Path;
-            existingItem.NormalizedPath = update.NormalizedPath;
-            existingItem.Container = update.Container;
-            existingItem.FileSize = update.FileSize;
-            existingItem.LastModified = update.LastModified;
-            existingItem.DateLastRefreshed = refreshedAt;
-
-            if (existingItem is Koukei.Data.Entities.Audio.Audio existingAudio &&
-                update is Koukei.Data.Entities.Audio.Audio updatedAudio)
-            {
-                existingAudio.ArtistName = updatedAudio.ArtistName;
-                existingAudio.AlbumTitle = updatedAudio.AlbumTitle;
-            }
-
-            context.MediaStreams.RemoveRange(existingItem.MediaStreams);
-            existingItem.MediaStreams.Clear();
-            foreach (var stream in update.MediaStreams)
-            {
-                existingItem.MediaStreams.Add(stream);
-            }
-        }
-
-        await context.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var item = await context.Items.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
-        if (item is null)
+        ArgumentNullException.ThrowIfNull(assignments);
+        ArgumentNullException.ThrowIfNull(expectedRevisions);
+        var expected = expectedRevisions.ToDictionary(x => x.Key, x => x.Value);
+        if (assignments.Count == 0)
         {
             return false;
         }
 
-        var linkedImages = await context.LinkedImages
-            .Where(image => image.ItemId == id)
-            .ToListAsync(cancellationToken);
-        var linkedTexts = await context.LinkedTexts
-            .Where(text => text.ItemId == id)
-            .ToListAsync(cancellationToken);
-
-        context.LinkedImages.RemoveRange(linkedImages);
-        context.LinkedTexts.RemoveRange(linkedTexts);
-        context.Items.Remove(item);
-        await context.SaveChangesAsync(cancellationToken);
-        return true;
-    }
-
-    public async Task SetTagsAsync(
-        Guid itemId,
-        IEnumerable<string> tagNames,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(tagNames);
-
-        var itemExists = await context.Items.AnyAsync(item => item.Id == itemId, cancellationToken);
-        if (!itemExists)
+        var assignmentsById = new Dictionary<Guid, MediaItemKind>(assignments.Count);
+        foreach (var assignment in assignments)
         {
-            throw new InvalidOperationException($"Item '{itemId}' does not exist.");
-        }
-
-        var normalizedNames = tagNames
-            .Select(name => name.Trim())
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .Distinct(StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-
-        var existingLinks = await context.ItemTags
-            .Where(link => link.ItemId == itemId)
-            .ToListAsync(cancellationToken);
-
-        context.ItemTags.RemoveRange(existingLinks);
-
-        foreach (var name in normalizedNames)
-        {
-            var tag = await context.Tags.FirstOrDefaultAsync(tag => tag.Name == name, cancellationToken);
-            if (tag is null)
+            ArgumentNullException.ThrowIfNull(assignment);
+            if (assignment.ItemId == Guid.Empty ||
+                !assignmentsById.TryAdd(assignment.ItemId, assignment.Kind))
             {
-                tag = new Tag { Name = name };
-                context.Tags.Add(tag);
+                throw new ArgumentException(
+                    "Reclassification assignments require distinct, non-empty media item ids.",
+                    nameof(assignments));
             }
 
-            context.ItemTags.Add(new ItemTag
+            if (!IsPlayableKind(assignment.Kind))
             {
-                ItemId = itemId,
-                Tag = tag
-            });
-        }
-
-        await context.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task SetRatingAsync(
-        Guid itemId,
-        string source,
-        float? value,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(source);
-
-        var itemExists = await context.Items.AnyAsync(item => item.Id == itemId, cancellationToken);
-        if (!itemExists)
-        {
-            throw new InvalidOperationException($"Item '{itemId}' does not exist.");
-        }
-
-        var rating = await context.Ratings.FirstOrDefaultAsync(rating => rating.Source == source, cancellationToken);
-        if (rating is null)
-        {
-            rating = new Rating { Source = source };
-            context.Ratings.Add(rating);
-        }
-
-        var link = await context.ItemRatings.FirstOrDefaultAsync(
-            link => link.ItemId == itemId && link.RatingId == rating.Id,
-            cancellationToken);
-
-        if (value is null)
-        {
-            if (link is not null)
-            {
-                context.ItemRatings.Remove(link);
+                throw new ArgumentOutOfRangeException(
+                    nameof(assignments),
+                    assignment.Kind,
+                    "Only playable audio and video categories can be assigned.");
             }
         }
-        else if (link is null)
+
+        if (context.HasPendingChanges)
         {
-            context.ItemRatings.Add(new ItemRating
-            {
-                ItemId = itemId,
-                Rating = rating,
-                Value = value
-            });
-        }
-        else
-        {
-            link.Value = value;
+            throw new InvalidOperationException(
+                "Pending database changes must be saved before media items can be reclassified.");
         }
 
-        await context.SaveChangesAsync(cancellationToken);
+        context.ChangeTracker.Clear();
+        await using var owned = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+        var transaction = owned ?? context.Database.CurrentTransaction!;
+        var savepoint = "reclassify_" + Guid.NewGuid().ToString("N");
+        if (owned is null) await transaction.CreateSavepointAsync(savepoint, cancellationToken);
+        try
+        {
+            var itemIds = assignmentsById.Keys.ToArray();
+            var existingItems = await context.MediaItems
+                .AsNoTracking()
+                .Where(item => itemIds.Contains(item.Id))
+                .Select(item => new ItemKindRow(
+                    item.Id,
+                    EF.Property<MediaItemKind>(item, "ItemKind")))
+                .ToListAsync(cancellationToken);
+            if (existingItems.Count != assignmentsById.Count)
+            {
+                var foundIds = existingItems.Select(item => item.Id).ToHashSet();
+                var missingIds = assignmentsById.Keys.Where(id => !foundIds.Contains(id));
+                throw new InvalidOperationException(
+                    $"Media reclassification targets were not found: {string.Join(", ", missingIds)}");
+            }
+
+            var affected = await ReadReclassificationRevisionsAsync(itemIds, cancellationToken);
+            foreach (var pair in affected)
+                if (!expected.TryGetValue(pair.Key, out var revision) || revision <= 0 || revision != pair.Value)
+                    throw new DbUpdateConcurrencyException("Media or its relations changed after they were read.");
+
+            foreach (var existingItem in existingItems)
+            {
+                var targetKind = assignmentsById[existingItem.Id];
+                if (targetKind == MediaItemKind.Music && existingItem.Kind != targetKind)
+                    throw new InvalidOperationException(MusicAlbumRules.Required);
+                if (GetPlayableFamily(existingItem.Kind) != GetPlayableFamily(targetKind))
+                {
+                    throw new InvalidOperationException(
+                        $"Media item '{existingItem.Id}' cannot be moved from " +
+                        $"'{existingItem.Kind}' to the '{targetKind}' media family.");
+                }
+            }
+
+            foreach (var existingItem in existingItems)
+            {
+                var targetKind = assignmentsById[existingItem.Id];
+                if (existingItem.Kind == targetKind)
+                {
+                    continue;
+                }
+
+                // Related members in this same batch may already have touched this version.
+                // The original snapshot was checked before any write in this transaction.
+                var currentRevision = await context.MediaItems.Where(item => item.Id == existingItem.Id)
+                    .Select(item => item.Revision).SingleAsync(cancellationToken);
+                var rowsChanged = await context.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE "MediaItems"
+                    SET "ItemKind" = {(int)targetKind},
+                        "Revision" = "Revision" + 1,
+                        "DateLastSaved" = {DateTimeOffset.UtcNow},
+                        "ParentIndexNumber" = NULL,
+                        "AlbumTitle" = CASE
+                            WHEN "ItemKind" = 12 AND EXISTS (SELECT 1 FROM MediaMembership WHERE ChildId = MediaItems.Id) THEN NULL
+                            ELSE "AlbumTitle"
+                        END,
+                        "AudioBookReleaseDate" = NULL,
+                        "VolumeNumber" = NULL,
+                        "RecordingDate" = NULL,
+                        "MusicReleaseDate" = NULL,
+                        "TrackNumber" = NULL,
+                        "AirDate" = NULL,
+                        "SeasonNumber" = NULL,
+                        "EpisodeNumber" = NULL,
+                        "MoviePremiereDate" = NULL,
+                        "TvEpisodePremiereDate" = NULL,
+                        "VideoRecording_RecordingDate" = NULL
+                    WHERE "Id" = {existingItem.Id} AND "ItemKind" = {(int)existingItem.Kind} AND "Revision" = {currentRevision}
+                    """, cancellationToken);
+                if (rowsChanged != 1)
+                {
+                    throw new DbUpdateConcurrencyException(
+                        $"Media item '{existingItem.Id}' changed while being reclassified.");
+                }
+                await MediaMembershipWriter.SetAsync(context, existingItem.Id, null, cancellationToken);
+                await new MediaRelationStore(context).PruneInvalidAsync(existingItem.Id, cancellationToken);
+                await PruneRelatedVideosAsync(existingItem.Id, cancellationToken);
+            }
+
+            if (owned is not null) await transaction.CommitAsync(cancellationToken);
+            else await transaction.ReleaseSavepointAsync(savepoint, cancellationToken);
+            return existingItems.Any(item => item.Kind != assignmentsById[item.Id]);
+        }
+        catch
+        {
+            if (owned is not null) await transaction.RollbackAsync(CancellationToken.None);
+            else
+            {
+                await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
+                await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None);
+            }
+            throw;
+        }
+        finally
+        {
+            context.ChangeTracker.Clear();
+        }
     }
 
-    public async Task SetThumbnailAsync(
+    private string ThumbnailDatabaseKey => context.Database.GetDbConnection().DataSource is "" or ":memory:"
+        ? ":memory:" : Path.GetFullPath(context.Database.GetDbConnection().DataSource);
+
+    public async Task<PreparedThumbnailWrite> PrepareThumbnailAsync(Guid itemId, string? path, CancellationToken token = default)
+    {
+        if (context.HasPendingChanges) throw new InvalidOperationException("Save pending edits before preparing a thumbnail.");
+        if (context.Database.CurrentTransaction is not null)
+            throw new InvalidOperationException("Prepare thumbnail file facts before opening the write transaction.");
+        long revision;
+        Guid databaseId;
+        ThumbnailWriteSnapshot? thumbnail;
+        ArtworkInventoryConfirmation? confirmation = null;
+        await using (var snapshot = await context.Database.BeginTransactionAsync(token))
+        {
+            revision = await context.MediaItems.IgnoreAutoIncludes().AsNoTracking().Where(x => x.Id == itemId)
+                .Select(x => (long?)x.Revision).SingleOrDefaultAsync(token)
+                ?? throw new InvalidOperationException($"Item '{itemId}' does not exist.");
+            databaseId = await context.DatabaseIdentities.AsNoTracking().Select(x => x.OriginId).SingleAsync(token);
+            thumbnail = await ReadThumbnailSnapshotAsync(itemId, token);
+            if (thumbnail?.IsUserSelected != true && !string.IsNullOrWhiteSpace(path))
+                confirmation = await new ArtworkInventoryPreparation(context).ReadConfirmationAsync(Path.GetFullPath(path.Trim()), token);
+            await snapshot.CommitAsync(token);
+        }
+        token.ThrowIfCancellationRequested();
+        return new(itemId, revision, ThumbnailDatabaseKey, databaseId, thumbnail, confirmation?.Observe());
+    }
+
+    private Task<ThumbnailWriteSnapshot?> ReadThumbnailSnapshotAsync(Guid itemId, CancellationToken token) =>
+        context.LinkedImages.AsNoTracking().Where(x => x.ItemId == itemId && x.ImageType == LinkedImageType.Thumb && x.ImageIndex == 0)
+            .Select(x => new ThumbnailWriteSnapshot(x.Id, x.MediaFileId, x.IsUserSelected, x.DateModified)).SingleOrDefaultAsync(token);
+
+    public async Task<MediaFile?> RegisterThumbnailAsync(Guid itemId, string? path, CancellationToken cancellationToken = default) =>
+        await SavePreparedThumbnailAsync(await PrepareThumbnailAsync(itemId, path, cancellationToken), cancellationToken);
+
+    public async Task<MediaFile?> SavePreparedThumbnailAsync(PreparedThumbnailWrite prepared, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);
+        var itemId = prepared.ItemId;
+        if (context.HasPendingChanges) throw new InvalidOperationException("Save pending edits before registering a thumbnail.");
+        context.ChangeTracker.Clear();
+        await using var owned = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken) : null;
+        var transaction = owned ?? context.Database.CurrentTransaction!;
+        var savepoint = "thumbnail_" + Guid.NewGuid().ToString("N");
+        if (owned is null) await transaction.CreateSavepointAsync(savepoint, cancellationToken);
+        try
+        {
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            if (!comparer.Equals(ThumbnailDatabaseKey, prepared.DatabaseKey) || prepared.DatabaseId !=
+                await context.DatabaseIdentities.AsNoTracking().Select(x => x.OriginId).SingleAsync(cancellationToken))
+                throw new InvalidOperationException("The thumbnail request belongs to another database.");
+            var revision = await context.MediaItems.IgnoreAutoIncludes().AsNoTracking().Where(x => x.Id == itemId)
+                .Select(x => (long?)x.Revision).SingleOrDefaultAsync(cancellationToken);
+            if (revision != prepared.ExpectedRevision || await ReadThumbnailSnapshotAsync(itemId, cancellationToken) != prepared.Thumbnail)
+                throw new DbUpdateConcurrencyException("The thumbnail target changed after preparation.");
+            var manualThumbnail = await context.LinkedImages.AsNoTracking()
+                .Include(image => image.MediaFile)
+                .SingleOrDefaultAsync(image => image.ItemId == itemId && image.ImageType == LinkedImageType.Thumb &&
+                    image.ImageIndex == 0 && image.IsUserSelected, cancellationToken);
+            if (manualThumbnail is not null)
+            {
+                if (owned is not null) await transaction.CommitAsync(cancellationToken);
+                else await transaction.ReleaseSavepointAsync(savepoint, cancellationToken);
+                return manualThumbnail.MediaFile;
+            }
+            MediaFile? file = null;
+            if (prepared.Artwork is { } artwork)
+            {
+                await new ArtworkInventoryPreparation(context).ValidateAsync(artwork, cancellationToken);
+                file = await ArtworkMediaFileInventory.ResolvePreparedAsync(context, artwork.Observation, cancellationToken);
+            }
+            if (file is not null) await context.SaveChangesAsync(cancellationToken);
+            await SetThumbnailFileCoreAsync(itemId, file?.Id, cancellationToken);
+            if (owned is not null) await transaction.CommitAsync(cancellationToken);
+            else await transaction.ReleaseSavepointAsync(savepoint, cancellationToken);
+            return file;
+        }
+        catch
+        {
+            if (owned is not null) await transaction.RollbackAsync(CancellationToken.None);
+            else
+            {
+                await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
+                await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None);
+            }
+            throw;
+        }
+        finally { context.ChangeTracker.Clear(); }
+    }
+
+    private async Task SetThumbnailFileCoreAsync(
         Guid itemId,
-        string? thumbnailPath,
+        Guid? mediaFileId,
         CancellationToken cancellationToken = default)
     {
-        var itemExists = await context.Items.AnyAsync(item => item.Id == itemId, cancellationToken);
-        if (!itemExists)
-        {
-            throw new InvalidOperationException($"Item '{itemId}' does not exist.");
-        }
+        var item = await context.MediaItems.IgnoreAutoIncludes().AsNoTracking()
+            .Where(entity => entity.Id == itemId)
+            .Select(entity => new { entity.Id })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException($"Item '{itemId}' does not exist.");
 
         var thumbnail = await context.LinkedImages.FirstOrDefaultAsync(
             image => image.ItemId == itemId &&
@@ -461,7 +549,9 @@ public sealed class MediaLibraryService(KoukeiDbContext context) : IMediaLibrary
                 image.ImageIndex == 0,
             cancellationToken);
 
-        if (string.IsNullOrWhiteSpace(thumbnailPath))
+        if (thumbnail?.IsUserSelected == true) return;
+
+        if (mediaFileId is null)
         {
             if (thumbnail is not null)
             {
@@ -472,6 +562,11 @@ public sealed class MediaLibraryService(KoukeiDbContext context) : IMediaLibrary
             return;
         }
 
+        var mediaFile = await context.MediaFiles
+            .SingleOrDefaultAsync(file => file.Id == mediaFileId, cancellationToken)
+            ?? throw new InvalidOperationException($"Media file '{mediaFileId}' does not exist.");
+
+
         if (thumbnail is null)
         {
             context.LinkedImages.Add(new LinkedImage
@@ -479,195 +574,155 @@ public sealed class MediaLibraryService(KoukeiDbContext context) : IMediaLibrary
                 ItemId = itemId,
                 ImageType = LinkedImageType.Thumb,
                 ImageIndex = 0,
-                Path = thumbnailPath,
+                MediaFileId = mediaFile.Id,
+                MediaFile = mediaFile,
+                SourceKind = MetadataImageSourceKind.LocalFile,
                 DateModified = DateTimeOffset.UtcNow
             });
         }
         else
         {
-            thumbnail.Path = thumbnailPath;
+            thumbnail.MediaFileId = mediaFile.Id;
+            thumbnail.MediaFile = mediaFile;
+            thumbnail.SourceKind = MetadataImageSourceKind.LocalFile;
             thumbnail.DateModified = DateTimeOffset.UtcNow;
         }
 
         await context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task SetLinkedFilePathAsync(
-        Guid itemId,
-        string? linkedFilePath,
-        CancellationToken cancellationToken = default)
-    {
-        var item = await context.Items.FirstOrDefaultAsync(
-            item => item.Id == itemId,
-            cancellationToken);
-        if (item is null)
-        {
-            throw new InvalidOperationException($"Item '{itemId}' does not exist.");
-        }
-
-        item.LinkedFilePath = string.IsNullOrWhiteSpace(linkedFilePath)
-            ? null
-            : Path.GetFullPath(linkedFilePath.Trim());
-        await context.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task<int> ClearThumbnailPathsUnderAsync(
-        string rootPath,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
-        var thumbnails = await context.LinkedImages
-            .Where(image =>
-                image.ImageType == LinkedImageType.Thumb &&
-                image.Path != null)
-            .ToListAsync(cancellationToken);
-        var matchingThumbnails = thumbnails
-            .Where(image => IsPathUnderRoot(image.Path, rootPath))
-            .ToList();
-        if (matchingThumbnails.Count == 0)
-        {
-            return 0;
-        }
-
-        context.LinkedImages.RemoveRange(matchingThumbnails);
-        await context.SaveChangesAsync(cancellationToken);
-        return matchingThumbnails.Count;
-    }
-
-    private static bool IsPathUnderRoot(string? candidatePath, string rootPath)
-    {
-        if (string.IsNullOrWhiteSpace(candidatePath))
-        {
-            return false;
-        }
-
-        try
-        {
-            var normalizedRoot = Path.GetFullPath(rootPath)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) +
-                Path.DirectorySeparatorChar;
-            var normalizedCandidate = Path.GetFullPath(candidatePath);
-            return normalizedCandidate.StartsWith(
-                normalizedRoot,
-                StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    public Task<List<BaseItem>> GetChildrenAsync(Guid parentId, CancellationToken cancellationToken = default)
-    {
-        return context.Items.AsNoTracking()
-            .Where(item => item.ParentId == parentId)
-            .OrderBy(item => item.ParentIndexNumber)
-            .ThenBy(item => item.SortName ?? item.Name)
-            .ToListAsync(cancellationToken);
-    }
-
-    public Task<List<BaseItem>> GetByKindAsync(BaseItemKind kind, CancellationToken cancellationToken = default)
-    {
-        return context.Items.AsNoTracking()
-            .Where(item => EF.Property<BaseItemKind>(item, "ItemKind") == kind)
-            .OrderBy(item => item.SortName ?? item.Name)
-            .ToListAsync(cancellationToken);
-    }
-
-    public async Task<MediaLibraryStatistics> GetStatisticsAsync(CancellationToken cancellationToken = default)
-    {
-        return new MediaLibraryStatistics
-        {
-            TotalItems = await context.Items.CountAsync(cancellationToken),
-            AudioItems = await context.AudioItems.CountAsync(cancellationToken),
-            VideoItems = await context.Videos.CountAsync(cancellationToken),
-            ImageItems = await context.Images.CountAsync(cancellationToken),
-            DocumentItems = await context.Documents.CountAsync(cancellationToken),
-            Tags = await context.Tags.CountAsync(cancellationToken),
-            Genres = await context.Genres.CountAsync(cancellationToken),
-            People = await context.People.CountAsync(cancellationToken),
-            Studios = await context.Studios.CountAsync(cancellationToken)
-        };
-    }
-
-    private async Task<HashSet<string>> FindExistingNormalizedPathsAsync(
-        IEnumerable<string> normalizedPaths,
-        CancellationToken cancellationToken)
-    {
-        var paths = normalizedPaths.Distinct(StringComparer.Ordinal).ToArray();
-        var existingPaths = new HashSet<string>(StringComparer.Ordinal);
-        for (var offset = 0; offset < paths.Length; offset += PathLookupBatchSize)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var batch = paths
-                .Skip(offset)
-                .Take(PathLookupBatchSize)
-                .ToArray();
-            var matches = await context.Items
-                .AsNoTracking()
-                .Where(item => item.NormalizedPath != null && batch.Contains(item.NormalizedPath))
-                .Select(item => item.NormalizedPath!)
-                .ToListAsync(cancellationToken);
-            existingPaths.UnionWith(matches);
-        }
-
-        return existingPaths;
-    }
-
-    private static void PrepareImportedItem(BaseItem item)
-    {
-        if (string.IsNullOrWhiteSpace(item.Path))
-        {
-            throw new ArgumentException("Imported media items require a file path.", nameof(item));
-        }
-
-        item.Path = Path.GetFullPath(item.Path.Trim());
-        item.NormalizedPath = PathNormalizer.Normalize(item.Path);
-        item.LinkedFilePath = string.IsNullOrWhiteSpace(item.LinkedFilePath)
-            ? null
-            : Path.GetFullPath(item.LinkedFilePath.Trim());
-        item.Name = string.IsNullOrWhiteSpace(item.Name)
-            ? Path.GetFileNameWithoutExtension(item.Path)
-            : item.Name.Trim();
-        item.SortName = string.IsNullOrWhiteSpace(item.SortName)
-            ? item.Name
-            : item.SortName.Trim();
-        item.Container = string.IsNullOrWhiteSpace(item.Container)
-            ? null
-            : item.Container.Trim();
-        item.FileSize = item.FileSize is >= 0 ? item.FileSize : null;
-    }
-
-    private static IQueryable<BaseItem> ApplyQuery(IQueryable<BaseItem> items, MediaLibraryQuery query)
+    private IQueryable<MediaItem> ApplyQuery(
+        IQueryable<MediaItem> items,
+        MediaLibraryQuery query,
+        bool includeGenreFilter = true,
+        bool includeTagFilter = true,
+        bool useSetBasedVisibility = false)
     {
         if (!string.IsNullOrWhiteSpace(query.SearchText))
         {
-            var searchText = query.SearchText.Trim();
-            items = items.Where(item =>
-                item.Name.Contains(searchText) ||
-                (item.SortName != null && item.SortName.Contains(searchText)) ||
-                (item.OriginalTitle != null && item.OriginalTitle.Contains(searchText)) ||
-                (item.Path != null && item.Path.Contains(searchText)));
+            var matches = SqliteSearchIndex.MatchMedia(context, query.SearchText);
+            items = items.Where(item => matches.Contains(item.Id));
         }
 
-        if (query.Kind is { } kind)
+        if (query.Kinds is { } kinds)
         {
-            items = items.Where(item => EF.Property<BaseItemKind>(item, "ItemKind") == kind);
+            var distinctKinds = kinds.Distinct().ToArray();
+            items = items.Where(item => distinctKinds.Contains(EF.Property<MediaItemKind>(item, "ItemKind")));
+        }
+        else if (query.Kind is { } kind)
+        {
+            items = items.Where(item => EF.Property<MediaItemKind>(item, "ItemKind") == kind);
         }
 
         if (query.ParentId is { } parentId)
         {
-            items = items.Where(item => item.ParentId == parentId);
+            items = items.Where(item => (item.Membership == null ? (Guid?)null : item.Membership.ParentId) == parentId);
         }
 
-        if (query.TopParentId is { } topParentId)
+        if (query.RootAncestorId is { } topParentId)
         {
-            items = items.Where(item => item.TopParentId == topParentId);
+            items = items.Where(item => (item.Ancestry == null ? (Guid?)null : item.Ancestry.RootId) == topParentId);
         }
 
         if (query.SourceType is { } sourceType)
         {
-            items = items.Where(item => item.SourceType == sourceType);
+            items = items.Where(item => item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Any(file => file.SourceType == sourceType));
+        }
+
+        if (query.LibraryId is { } libraryId)
+        {
+            items = items.Where(item => item.LibraryMemberships.Any(link => link.LibraryId == libraryId));
+        }
+
+        if (query.RootId is { } rootId)
+        {
+            items = items.Where(item => item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Any(file => file.Discovery!.RootId == rootId));
+        }
+
+        if (query.OnlyUnmanaged)
+        {
+            items = items.Where(item => !item.LibraryMemberships.Any());
+        }
+
+        if (query.OnlyManaged)
+        {
+            items = items.Where(item => item.LibraryMemberships.Any());
+        }
+
+        if (query.TopLevelOnly)
+        {
+            items = items.Where(item => item.Membership == null);
+        }
+
+        if (query.RelatedVideoScope == MediaRelatedVideoScope.UnrelatedOnly)
+        {
+            items = items.Where(item => !context.MediaRelatedVideos.Any(relation => relation.VideoItemId == item.Id));
+        }
+        else if (query.RelatedVideoScope == MediaRelatedVideoScope.RelatedOnly)
+        {
+            items = items.Where(item => context.MediaRelatedVideos.Any(relation => relation.VideoItemId == item.Id));
+        }
+
+        if (query.OnlyFavorite)
+        {
+            items = items.Where(item => context.UserMediaStates.Any(state =>
+                state.ItemId == item.Id && state.IsFavorite));
+        }
+
+        if (includeGenreFilter && !string.IsNullOrWhiteSpace(query.GenreName))
+        {
+            var genreName = query.GenreName.Trim();
+            items = items.Where(item => item.Genres.Any(link => link.Genre.Name == genreName));
+        }
+
+        if (includeTagFilter)
+        {
+            var tagNames = query.TagNames?
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToArray() ?? [];
+            if (tagNames.Length > 0)
+            {
+                items = items.Where(item =>
+                    item.Tags.Any(link => tagNames.Contains(link.Tag.Name)));
+            }
+            else if (!string.IsNullOrWhiteSpace(query.TagName))
+            {
+                var tagName = query.TagName.Trim();
+                items = items.Where(item => item.Tags.Any(link => link.Tag.Name == tagName));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.NameInitial))
+        {
+            items = ApplyNameInitial(items, query.NameInitial);
+        }
+
+        if (query.Availability is { } availability)
+        {
+            var fileAvailability = (MediaFileAvailability)availability;
+            items = items.Where(item => item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Any(file => file.Availability == fileAvailability));
+        }
+        else if (useSetBasedVisibility)
+        {
+            // Count scans every candidate: build excluded ownership once. Page reads keep
+            // correlated probes so a small page does not rescan the physical file inventory.
+            var excludedOwners = context.VersionParts
+                .Where(part => part.File.Availability == MediaFileAvailability.Excluded)
+                .Select(part => part.Version.ItemId);
+            var visibleOwners = context.VersionParts
+                // Two ranges preserve every non-excluded value, including unknown states,
+                // while allowing SQLite to seek the existing Availability index.
+                .Where(part => (int)part.File.Availability < (int)MediaFileAvailability.Excluded ||
+                    (int)part.File.Availability > (int)MediaFileAvailability.Excluded)
+                .Select(part => part.Version.ItemId);
+            items = items.Where(item => !excludedOwners.Contains(item.Id) || visibleOwners.Contains(item.Id));
+        }
+        else
+        {
+            items = items.Where(item => !item.Versions.SelectMany(version => version.Parts).Any() ||
+                item.Versions.SelectMany(version => version.Parts).Any(part => part.File.Availability != MediaFileAvailability.Excluded));
         }
 
         if (!query.IncludeLocked)
@@ -678,8 +733,47 @@ public sealed class MediaLibraryService(KoukeiDbContext context) : IMediaLibrary
         return items;
     }
 
-    private static IOrderedQueryable<BaseItem> ApplySort(
-        IQueryable<BaseItem> items,
+    private static IQueryable<MediaItem> ApplyNameInitial(
+        IQueryable<MediaItem> items,
+        string initial)
+    {
+        var normalized = initial.Trim().ToUpperInvariant();
+        if (normalized == "#")
+        {
+            return items.Where(item =>
+                !(item.SortName ?? item.Name).StartsWith("A") &&
+                !(item.SortName ?? item.Name).StartsWith("B") &&
+                !(item.SortName ?? item.Name).StartsWith("C") &&
+                !(item.SortName ?? item.Name).StartsWith("D") &&
+                !(item.SortName ?? item.Name).StartsWith("E") &&
+                !(item.SortName ?? item.Name).StartsWith("F") &&
+                !(item.SortName ?? item.Name).StartsWith("G") &&
+                !(item.SortName ?? item.Name).StartsWith("H") &&
+                !(item.SortName ?? item.Name).StartsWith("I") &&
+                !(item.SortName ?? item.Name).StartsWith("J") &&
+                !(item.SortName ?? item.Name).StartsWith("K") &&
+                !(item.SortName ?? item.Name).StartsWith("L") &&
+                !(item.SortName ?? item.Name).StartsWith("M") &&
+                !(item.SortName ?? item.Name).StartsWith("N") &&
+                !(item.SortName ?? item.Name).StartsWith("O") &&
+                !(item.SortName ?? item.Name).StartsWith("P") &&
+                !(item.SortName ?? item.Name).StartsWith("Q") &&
+                !(item.SortName ?? item.Name).StartsWith("R") &&
+                !(item.SortName ?? item.Name).StartsWith("S") &&
+                !(item.SortName ?? item.Name).StartsWith("T") &&
+                !(item.SortName ?? item.Name).StartsWith("U") &&
+                !(item.SortName ?? item.Name).StartsWith("V") &&
+                !(item.SortName ?? item.Name).StartsWith("W") &&
+                !(item.SortName ?? item.Name).StartsWith("X") &&
+                !(item.SortName ?? item.Name).StartsWith("Y") &&
+                !(item.SortName ?? item.Name).StartsWith("Z"));
+        }
+
+        return items.Where(item => (item.SortName ?? item.Name).StartsWith(normalized));
+    }
+
+    private static IOrderedQueryable<MediaItem> ApplySort(
+        IQueryable<MediaItem> items,
         MediaLibrarySortField sortField,
         SortDirection sortDirection)
     {
@@ -691,14 +785,14 @@ public sealed class MediaLibraryService(KoukeiDbContext context) : IMediaLibrary
                 ? items.OrderByDescending(item => item.Name)
                 : items.OrderBy(item => item.Name),
             MediaLibrarySortField.SortName => descending
-                ? items.OrderByDescending(item => item.SortName ?? item.Name)
-                : items.OrderBy(item => item.SortName ?? item.Name),
+                ? items.OrderByDescending(item => item.ForcedSortName ?? item.SortName ?? item.Name)
+                : items.OrderBy(item => item.ForcedSortName ?? item.SortName ?? item.Name),
             MediaLibrarySortField.ProductionYear => descending
                 ? items.OrderByDescending(item => item.ProductionYear)
                 : items.OrderBy(item => item.ProductionYear),
             MediaLibrarySortField.LastModified => descending
-                ? items.OrderByDescending(item => item.LastModified)
-                : items.OrderBy(item => item.LastModified),
+                ? items.OrderByDescending(item => item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Max(file => (DateTimeOffset?)file.FileModifiedAt))
+                : items.OrderBy(item => item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Max(file => (DateTimeOffset?)file.FileModifiedAt)),
             _ => descending
                 ? items.OrderByDescending(item => item.DateCreated)
                 : items.OrderBy(item => item.DateCreated)
@@ -707,23 +801,139 @@ public sealed class MediaLibraryService(KoukeiDbContext context) : IMediaLibrary
         return orderedItems.ThenBy(item => item.Id);
     }
 
-    private static IQueryable<BaseItem> IncludeDetails(IQueryable<BaseItem> items)
+    private static IQueryable<MediaItem> IncludeDetails(IQueryable<MediaItem> items)
     {
         return items
             .Include(item => item.Tags).ThenInclude(link => link.Tag)
             .Include(item => item.Genres).ThenInclude(link => link.Genre)
-            .Include(item => item.RelatedPeople).ThenInclude(link => link.Person)
-            .Include(item => item.Studios).ThenInclude(link => link.Studio)
+            .Include(item => item.RelatedPeople).ThenInclude(link => link.Person).ThenInclude(person => person.Images).ThenInclude(image => image.Asset)
+            .Include(item => item.Studios).ThenInclude(link => link.Studio).ThenInclude(studio => studio.Images).ThenInclude(image => image.Asset)
             .Include(item => item.Ratings).ThenInclude(link => link.Rating)
-            .Include(item => item.Images)
-            .Include(item => item.Texts)
-            .Include(item => item.MediaStreams);
+            .Include(item => item.MetadataDocument!).ThenInclude(document => document.File)
+            .Include(item => item.MetadataExternalIds)
+            .Include(item => item.Versions).ThenInclude(version => version.Parts).ThenInclude(part => part.File).ThenInclude(file => file.MediaStreams)
+            .Include(item => item.RelatedPeople).ThenInclude(link => link.Person)
+            .Include(item => item.Images).ThenInclude(image => image.MediaFile)
+            .Include(item => item.Artwork).ThenInclude(image => image.Asset)
+            .Include(item => item.Versions).ThenInclude(version => version.Parts).ThenInclude(part => part.File).ThenInclude(file => file.AttachmentLinks).ThenInclude(link => link.AttachmentFile)
+            .Include(item => item.Ancestry).ThenInclude(ancestry => ancestry!.Root)
+            .Include(item => item.Membership).ThenInclude(membership => membership!.Parent)
+            .Include(item => item.RelatedVideos).ThenInclude(relation => relation.VideoItem).ThenInclude(video => video.Versions).ThenInclude(version => version.Parts).ThenInclude(part => part.File).ThenInclude(file => file.MediaStreams)
+            .Include(item => item.RelatedVideos).ThenInclude(relation => relation.VideoItem).ThenInclude(video => video.Images).ThenInclude(image => image.MediaFile)
+            .Include(item => item.RelatedVideos).ThenInclude(relation => relation.VideoItem).ThenInclude(video => video.Artwork).ThenInclude(image => image.Asset)
+            .Include(item => item.RelatedVideoOwner!).ThenInclude(relation => relation.OwnerItem)
+            .Include(item => item.LibraryMemberships);
     }
 
-    private static IQueryable<BaseItem> IncludeMediaLibraryDetails(IQueryable<BaseItem> items)
+    private static MediaLibraryPlaybackItem? ToPlaybackItem(
+        MediaItem item,
+        IReadOnlyCollection<string>? requestedPaths = null)
     {
-        return items
-            .Include(item => item.Images)
-            .Include(item => item.MediaStreams);
+        var candidates = GetLinkedFiles(item)
+            .Where(file => file.Availability is MediaFileAvailability.Available or MediaFileAvailability.Unmanaged &&
+                (requestedPaths is null || requestedPaths.Contains(file.NormalizedPath)))
+            .ToList();
+        var file = candidates.FirstOrDefault(candidate => candidate.Id == (item.GetPlaybackPart()?.FileId ?? item.GetDefaultFileId())) ??
+            (PlayableVideoKinds.Contains(item.Kind)
+                ? candidates
+                    .OrderByDescending(candidate => candidate.MediaStreams.OfType<VideoStreamInfo>()
+                        .Select(stream => (long)(stream.Width ?? 0) * (stream.Height ?? 0)).DefaultIfEmpty().Max())
+                    .ThenByDescending(candidate => candidate.MediaStreams.Sum(stream => stream.BitRate ?? 0))
+                    .ThenBy(candidate => candidate.DateDiscovered)
+                    .ThenBy(candidate => candidate.Id)
+                    .FirstOrDefault()
+                : candidates
+                    .OrderByDescending(candidate => candidate.MediaStreams.OfType<AudioStreamInfo>()
+                        .Any(stream => stream.Codec == "flac" || stream.Codec == "alac" ||
+                            stream.Codec == "ape" || (stream.Codec != null && stream.Codec.StartsWith("pcm_"))))
+                    .ThenByDescending(candidate => candidate.MediaStreams.OfType<AudioStreamInfo>()
+                        .Select(stream => stream.BitDepth ?? 0).DefaultIfEmpty().Max())
+                    .ThenByDescending(candidate => candidate.MediaStreams.OfType<AudioStreamInfo>()
+                        .Select(stream => stream.SampleRate ?? 0).DefaultIfEmpty().Max())
+                    .ThenByDescending(candidate => candidate.MediaStreams.Sum(stream => stream.BitRate ?? 0))
+                    .ThenBy(candidate => candidate.DateDiscovered)
+                    .ThenBy(candidate => candidate.Id)
+                    .FirstOrDefault());
+        if (file is null) return null;
+
+        var part = item.Versions.OrderByDescending(version => version.IsDefault).ThenBy(version => version.Id)
+            .SelectMany(version => version.Parts.OrderBy(part => part.SortOrder).ThenBy(part => part.Id))
+            .First(value => value.FileId == file.Id);
+        var audio = item as Koukei.Data.Entities.Audio.Audio;
+        return new MediaLibraryPlaybackItem
+        {
+            MediaItemId = item.Id,
+            MediaFileId = file.Id,
+            VersionId = part.VersionId,
+            VersionPartId = part.Id,
+            Name = item.Name,
+            Path = file.Path,
+            Attachments = file.AttachmentLinks
+                .Where(attachment => attachment.AttachmentFile.Availability is
+                    MediaFileAvailability.Available or MediaFileAvailability.Unmanaged)
+                .OrderBy(attachment => attachment.SortOrder)
+                .ThenBy(attachment => attachment.Id)
+                .Select(ToPlaybackAttachment)
+                .ToList(),
+            DateCreated = item.DateCreated,
+            DurationSeconds = file.MediaStreams
+                .Where(stream => stream.Duration > 0)
+                .OrderBy(stream => stream.StreamIndex)
+                .Select(stream => stream.Duration)
+                .FirstOrDefault(),
+            Kind = item.Kind,
+            LibraryId = item.LibraryMemberships.Count == 1 ? item.LibraryMemberships.Single().LibraryId : null,
+            RootId = file.Discovery?.RootId,
+            Availability = (MediaItemAvailability)file.Availability,
+            Artist = MediaCreditProjection.Artist(item),
+            Album = audio?.AlbumTitle,
+            ThumbnailPath = item.GetThumbnailPath()
+        };
+    }
+
+    private static MediaFileAttachment ToPlaybackAttachment(FileAttachment link) => new()
+    {
+        Id = link.AttachmentFileId,
+        AttachmentLinkId = link.Id,
+        OwnerFileId = link.OwnerFileId,
+        Role = link.Role,
+        Path = link.AttachmentFile.Path,
+        FileSize = link.AttachmentFile.FileSize,
+        FileModifiedAt = link.AttachmentFile.FileModifiedAt,
+        Availability = link.AttachmentFile.Availability
+    };
+
+    private static IReadOnlyList<MediaFile> GetLinkedFiles(MediaItem item) => item.Versions
+        .SelectMany(version => version.Parts).Select(part => part.File).DistinctBy(file => file.Id).ToList();
+
+    private static bool IsPlayableKind(MediaItemKind kind)
+    {
+        return PlayableAudioKinds.Contains(kind) || PlayableVideoKinds.Contains(kind);
+    }
+
+    private static MediaFamily GetPlayableFamily(MediaItemKind kind)
+    {
+        if (PlayableAudioKinds.Contains(kind))
+        {
+            return MediaFamily.Audio;
+        }
+
+        if (PlayableVideoKinds.Contains(kind))
+        {
+            return MediaFamily.Video;
+        }
+
+        return MediaFamily.Unknown;
+    }
+
+    private readonly record struct ItemKindRow(
+        Guid Id,
+        MediaItemKind Kind);
+
+    private enum MediaFamily
+    {
+        Unknown = 0,
+        Audio = 1,
+        Video = 2
     }
 }

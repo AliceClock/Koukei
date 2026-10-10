@@ -1,4 +1,4 @@
-using Koukei.Mpv;
+﻿using Koukei.Mpv;
 using Koukei.Mpv.Interop;
 using System.Globalization;
 using System.Collections.Concurrent;
@@ -52,6 +52,8 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
     private MpvHandle _eventLoopHandle;
     private Task? _eventLoopTask;
     private MpvHandle _handle;
+    private Guid _sessionId;
+    public Guid SessionId { get { lock (_playbackStateLock) return _sessionId; } }
     private IReadOnlyList<VideoChapterInfo> _chapters = Array.Empty<VideoChapterInfo>();
     private IntPtr _windowHandle;
     private bool _areBundledScriptsLoaded;
@@ -84,7 +86,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
 
     public event EventHandler<VideoPlaybackEndedEventArgs>? PlaybackEnded;
 
-    public event EventHandler? PlaybackClosed;
+    public event EventHandler<VideoPlaybackClosedEventArgs>? PlaybackClosed;
 
     public Task PlayAsync(string filePath, CancellationToken cancellationToken = default)
     {
@@ -227,6 +229,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
                 return;
             }
 
+            CancelPendingFileLoad();
             ThrowIfError("mpv stop failed", MpvCommandInvoker.Invoke(_handle, "stop"));
         }, cancellationToken);
     }
@@ -471,9 +474,25 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         }, cancellationToken);
     }
 
-    public Task<IReadOnlyList<VideoTrackInfo>> GetTracksAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VideoTrackInfo>> GetTracksAsync(CancellationToken cancellationToken = default)
     {
-        return ExecuteAsync<IReadOnlyList<VideoTrackInfo>>(ReadTracksCore, cancellationToken);
+        Task? pendingLoad = null;
+        lock (_fileLoadLock)
+        {
+            if (!_isCurrentFileLoaded && _fileLoadedCompletion is not null)
+            {
+                pendingLoad = _fileLoadedCompletion.Task;
+            }
+        }
+
+        if (pendingLoad is not null)
+        {
+            await pendingLoad.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+        }
+
+        return await ExecuteAsync<IReadOnlyList<VideoTrackInfo>>(
+            ReadTracksCore,
+            cancellationToken).ConfigureAwait(false);
     }
 
     public Task SelectAudioTrackAsync(long trackId, CancellationToken cancellationToken = default)
@@ -500,7 +519,15 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
 
     public Task AddSubtitleTrackAsync(string filePath, CancellationToken cancellationToken = default)
     {
-        return AddExternalTrackAsync("sub-add", filePath, cancellationToken);
+        return AddSubtitleTrackAsync(filePath, select: true, cancellationToken);
+    }
+
+    public Task AddSubtitleTrackAsync(
+        string filePath,
+        bool select,
+        CancellationToken cancellationToken = default)
+    {
+        return AddExternalTrackAsync("sub-add", filePath, select, cancellationToken);
     }
 
     public Task CycleAudioTrackAsync(CancellationToken cancellationToken = default)
@@ -655,7 +682,14 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             gateEntered = true;
             ObjectDisposedException.ThrowIf(_isDisposed, this);
+            var closedState = CapturePlaybackState();
             await Task.Run(() => DestroyCore(terminate: true), CancellationToken.None).ConfigureAwait(false);
+            PublishClosed(closedState);
+            lock (_playbackStateLock)
+            {
+                _sessionId = Guid.Empty;
+                _playbackState = VideoPlaybackState.Empty with { Volume = closedState.Volume, IsMuted = closedState.IsMuted, Speed = closedState.Speed };
+            }
         }
         catch (DllNotFoundException ex)
         {
@@ -768,18 +802,11 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             ? MpvPlaybackMode.Standalone
             : MpvPlaybackMode.Window;
 
-        if (_isInitialized &&
-            !_isShutdown &&
-            _handle.Handle != IntPtr.Zero &&
-            _windowHandle == windowHandle &&
-            _playbackMode == playbackMode)
-        {
-            return;
-        }
-
+        var controls = CapturePlaybackState();
         DestroyCore(terminate: false);
         MpvNativeLibraryResolver.EnsureRegistered();
 
+        lock (_playbackStateLock) _sessionId = Guid.NewGuid();
         _handle = MpvNative.MpvCreate();
         if (_handle.Handle == IntPtr.Zero)
         {
@@ -794,6 +821,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             SetOptionInt64("wid", windowHandle.ToInt64());
         }
 
+        RestorePlaybackControls(controls);
         SetOption("idle", "yes");
         SetOption("keep-open", "yes");
         SetOption("input-default-bindings", "yes");
@@ -835,6 +863,9 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
                     _handle,
                     "playlist-play-index",
                     startIndex.ToString(CultureInfo.InvariantCulture)));
+            ThrowIfError(
+                "mpv resume requested playlist failed",
+                MpvNative.MpvSetPropertyString(_handle, "pause", "no"));
             RefreshPlaylistStateFromNative();
 
             if (!TryGetPropertyInt64(_handle, "playlist-count", out var playlistCount) ||
@@ -929,18 +960,11 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
 
     private void EnsureD3D11CompositionInitialized(int pixelWidth, int pixelHeight)
     {
-        if (_isInitialized &&
-            !_isShutdown &&
-            _handle.Handle != IntPtr.Zero &&
-            _playbackMode == MpvPlaybackMode.D3D11Composition)
-        {
-            SetD3D11CompositionSize(pixelWidth, pixelHeight);
-            return;
-        }
-
+        var controls = CapturePlaybackState();
         DestroyCore(terminate: false);
         MpvNativeLibraryResolver.EnsureRegistered();
 
+        lock (_playbackStateLock) _sessionId = Guid.NewGuid();
         _handle = MpvNative.MpvCreate();
         if (_handle.Handle == IntPtr.Zero)
         {
@@ -956,6 +980,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         SetOption("gpu-context", "d3d11");
         SetOption("d3d11-output-mode", "composition");
         SetD3D11CompositionSizeOption(pixelWidth, pixelHeight);
+        RestorePlaybackControls(controls);
         SetOption("idle", "yes");
         SetOption("keep-open", "yes");
         SetOption("input-default-bindings", "yes");
@@ -974,6 +999,28 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         _isInitialized = true;
         ObserveWindowStateProperties();
         StartEventLoop();
+    }
+
+    private VideoPlaybackState CapturePlaybackState()
+    {
+        VideoPlaybackState state;
+        lock (_playbackStateLock) state = _playbackState;
+        if (!_isInitialized || _handle.Handle == IntPtr.Zero || _isShutdown) return state;
+        return state with {
+            Position = TryGetPropertyDouble(_handle, "time-pos", out var position) ? position : state.Position,
+            Duration = TryGetPropertyDouble(_handle, "duration", out var duration) ? duration : state.Duration,
+            Volume = TryGetPropertyDouble(_handle, "volume", out var volume) ? Math.Clamp(volume, 0, 100) : state.Volume,
+            IsMuted = TryGetPropertyFlag(_handle, "mute", out var mute) ? mute : state.IsMuted,
+            Speed = TryGetPropertyDouble(_handle, "speed", out var speed) ? speed : state.Speed
+        };
+    }
+    private void RestorePlaybackControls(VideoPlaybackState controls)
+    {
+        lock (_playbackStateLock)
+            _playbackState = _playbackState with { Volume = controls.Volume, IsMuted = controls.IsMuted, Speed = controls.Speed };
+        SetOption("volume", FormatDouble(controls.Volume));
+        SetOption("mute", controls.IsMuted ? "yes" : "no");
+        SetOption("speed", FormatDouble(controls.Speed));
     }
 
     private void SetOption(string name, string value)
@@ -1100,6 +1147,19 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         string filePath,
         CancellationToken cancellationToken)
     {
+        await AddExternalTrackAsync(
+            command,
+            filePath,
+            select: true,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task AddExternalTrackAsync(
+        string command,
+        string filePath,
+        bool select,
+        CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         if (!File.Exists(filePath))
         {
@@ -1112,7 +1172,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             cancellationToken,
             command,
             filePath,
-            "select").ConfigureAwait(false);
+            select ? "select" : "auto").ConfigureAwait(false);
     }
 
     private Task WaitForCurrentFileLoadedAsync(CancellationToken cancellationToken)
@@ -1129,7 +1189,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             pendingLoad = _fileLoadedCompletion.Task;
         }
 
-        return pendingLoad.WaitAsync(cancellationToken);
+        return pendingLoad.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
     }
 
     private void BeginRequestedFileLoad()
@@ -1182,48 +1242,6 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
     private static TaskCompletionSource<bool> CreateFileLoadedCompletion() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private async Task LoadMatchingSubtitleAfterFileLoadedAsync(
-        string loadedFilePath,
-        long fileLoadVersion)
-    {
-        var subtitlePath = VideoSubtitleSidecar.FindMatch(loadedFilePath);
-        if (string.IsNullOrWhiteSpace(subtitlePath))
-        {
-            return;
-        }
-
-        try
-        {
-            await ExecuteAsync(() =>
-            {
-                lock (_fileLoadLock)
-                {
-                    if (!_isCurrentFileLoaded || _fileLoadVersion != fileLoadVersion)
-                    {
-                        return;
-                    }
-                }
-
-                if (!string.Equals(
-                        Path.GetFullPath(_currentFilePath ?? string.Empty),
-                        Path.GetFullPath(loadedFilePath),
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    return;
-                }
-
-                ThrowIfError(
-                    "mpv automatic subtitle load failed",
-                    MpvCommandInvoker.Invoke(_handle, "sub-add", subtitlePath, "select"));
-            }, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine(
-                $"Failed to automatically load subtitle '{subtitlePath}': {ex.Message}");
-        }
-    }
-
     private IReadOnlyList<VideoTrackInfo> ReadTracksCore()
     {
         if (!_isInitialized || _handle.Handle == IntPtr.Zero || _isShutdown ||
@@ -1260,7 +1278,23 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             _ = TryGetPropertyString(_handle, $"{propertyPrefix}/codec", out var codec);
             var isSelected = TryGetPropertyFlag(_handle, $"{propertyPrefix}/selected", out var selected) && selected;
 
-            tracks.Add(new VideoTrackInfo(id, type.Value, title, language, codec, isSelected));
+            var ffIndex = TryGetPropertyInt64(_handle, $"{propertyPrefix}/ff-index", out var ffIndexValue) &&
+                          ffIndexValue is >= 0 and <= int.MaxValue
+                ? (int?)ffIndexValue
+                : null;
+            _ = TryGetPropertyString(
+                _handle,
+                $"{propertyPrefix}/external-filename",
+                out var externalPath);
+            tracks.Add(new VideoTrackInfo(
+                id,
+                type.Value,
+                title,
+                language,
+                codec,
+                isSelected,
+                ffIndex,
+                externalPath));
         }
 
         return tracks;
@@ -1465,6 +1499,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         _eventLoopCancellation = new CancellationTokenSource();
         var token = _eventLoopCancellation.Token;
         var handle = _handle;
+        var sessionId = _sessionId;
         _eventLoopHandle = handle;
 
         _eventLoopTask = Task.Run(() =>
@@ -1479,6 +1514,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
                         continue;
                     }
 
+                    if (token.IsCancellationRequested || sessionId != _sessionId) break;
                     var mpvEvent = Marshal.PtrToStructure<MpvEvent>(eventPointer);
                     if (mpvEvent.EventId == MpvEventId.CommandReply &&
                         _pendingCommands.TryRemove(mpvEvent.ReplyUserdata, out var commandCompletion))
@@ -1513,14 +1549,8 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
 
                     if (mpvEvent.EventId == MpvEventId.FileLoaded)
                     {
-                        var fileLoadVersion = MarkCurrentFileLoaded();
+                        MarkCurrentFileLoaded();
                         UpdateChapters(ReadChapters(handle));
-                        if (!string.IsNullOrWhiteSpace(_currentFilePath))
-                        {
-                            _ = LoadMatchingSubtitleAfterFileLoadedAsync(
-                                _currentFilePath,
-                                fileLoadVersion);
-                        }
                     }
 
                     if (mpvEvent.EventId == MpvEventId.VideoReconfig)
@@ -1553,7 +1583,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
                             CancelPendingCommands();
                             // Never destroy the mpv handle from its own event-loop task.
                             _ = Task.Run(() => ReleaseHandleAfterShutdownAsync(handle));
-                            RaiseEventSafely(PlaybackClosed, EventArgs.Empty);
+                            PublishClosed(GetPlaybackStateAsync().GetAwaiter().GetResult());
                         }
 
                         break;
@@ -1571,10 +1601,21 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
                 {
                     _isShutdown = true;
                     _ = Task.Run(() => ReleaseHandleAfterShutdownAsync(handle));
-                    RaiseEventSafely(PlaybackClosed, EventArgs.Empty);
+                    PublishClosed(GetPlaybackStateAsync().GetAwaiter().GetResult());
                 }
             }
         }, CancellationToken.None);
+    }
+
+    private Guid _closedSessionId;
+    private void PublishClosed(VideoPlaybackState state)
+    {
+        lock (_playbackStateLock)
+        {
+            if (state.SessionId == Guid.Empty || _closedSessionId == state.SessionId) return;
+            _closedSessionId = state.SessionId;
+        }
+        RaiseEventSafely(PlaybackClosed, new VideoPlaybackClosedEventArgs(state));
     }
 
     private void HandleEndFile(MpvEvent mpvEvent)
@@ -1585,14 +1626,41 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         }
 
         var endFile = Marshal.PtrToStructure<MpvEventEndFile>(mpvEvent.Data);
+        if (endFile.Reason == MpvEndFileReason.Error)
+        {
+            var error = new MpvException("mpv media loading or playback failed", endFile.Error);
+            lock (_fileLoadLock)
+            {
+                _isCurrentFileLoaded = false;
+                _fileLoadedCompletion?.TrySetException(error);
+            }
+            UpdatePlaybackState(state => state with { IsPaused = true, IsSeekable = false, ErrorMessage = error.Message });
+            return;
+        }
+        if (endFile.Reason == MpvEndFileReason.Stop) CancelPendingFileLoad();
         if (endFile.Reason == MpvEndFileReason.Eof)
         {
+            var endedBeforeLoad = false;
+            lock (_fileLoadLock)
+            {
+                if (!_isCurrentFileLoaded)
+                {
+                    _fileLoadedCompletion?.TrySetException(new InvalidOperationException("Media ended before loading completed."));
+                    endedBeforeLoad = true;
+                }
+            }
+            if (endedBeforeLoad)
+            {
+                UpdatePlaybackState(state => state with { IsPaused = true, IsSeekable = false,
+                    ErrorMessage = "Media ended before loading completed." });
+                return;
+            }
             RaisePlaybackEndedOnce();
         }
 
         if (endFile.Reason == MpvEndFileReason.Quit)
         {
-            RaiseEventSafely(PlaybackClosed, EventArgs.Empty);
+            PublishClosed(GetPlaybackStateAsync().GetAwaiter().GetResult());
         }
     }
 
@@ -1616,7 +1684,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
                 {
                     RaiseEventSafely(
                         WindowStateChanged,
-                        new VideoWindowStateChangedEventArgs(isFullscreen: isFullscreen));
+                        new VideoWindowStateChangedEventArgs(isFullscreen: isFullscreen) { SessionId = _sessionId });
                 }
 
                 break;
@@ -1625,7 +1693,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
                 {
                     RaiseEventSafely(
                         WindowStateChanged,
-                        new VideoWindowStateChangedEventArgs(isAlwaysOnTop: isAlwaysOnTop));
+                        new VideoWindowStateChangedEventArgs(isAlwaysOnTop: isAlwaysOnTop) { SessionId = _sessionId });
                 }
 
                 break;
@@ -1704,7 +1772,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
 
     private void RaisePlaybackEndedOnce()
     {
-        if (_hasRaisedPlaybackEndedForCurrentFile ||
+        if (!_isCurrentFileLoaded || _hasRaisedPlaybackEndedForCurrentFile ||
             string.IsNullOrWhiteSpace(_currentFilePath))
         {
             return;
@@ -1713,7 +1781,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         _hasRaisedPlaybackEndedForCurrentFile = true;
         RaiseEventSafely(
             PlaybackEnded,
-            new VideoPlaybackEndedEventArgs(_currentFilePath));
+            new VideoPlaybackEndedEventArgs(_currentFilePath, _sessionId));
     }
 
     private void ResetPlaybackStateForNewFile()
@@ -1726,7 +1794,8 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             Duration = 0,
             IsSeekable = false,
             PlaylistPosition = -1,
-            PlaylistCount = 0
+            PlaylistCount = 0,
+            ErrorMessage = null
         });
     }
 
@@ -1737,7 +1806,8 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         {
             Position = 0,
             Duration = 0,
-            IsSeekable = false
+            IsSeekable = false,
+            ErrorMessage = null
         });
     }
 
@@ -1746,7 +1816,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         VideoPlaybackState updatedState;
         lock (_playbackStateLock)
         {
-            updatedState = update(_playbackState);
+            updatedState = update(_playbackState) with { SessionId = _sessionId };
             if (updatedState == _playbackState)
             {
                 return;
@@ -1815,7 +1885,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             _chapters = snapshot;
         }
 
-        RaiseEventSafely(ChaptersChanged, new VideoChaptersChangedEventArgs(snapshot));
+        RaiseEventSafely(ChaptersChanged, new VideoChaptersChangedEventArgs(snapshot) { SessionId = _sessionId });
     }
 
     private static bool TryReadFlag(MpvEventProperty eventProperty, out bool value)
@@ -1874,7 +1944,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
         }
 
         _displaySwapChain = swapChain;
-        RaiseEventSafely(SwapChainChanged, new VideoSwapChainChangedEventArgs(new IntPtr(swapChain)));
+        RaiseEventSafely(SwapChainChanged, new VideoSwapChainChangedEventArgs(new IntPtr(swapChain)) { SessionId = _sessionId });
     }
 
     private bool TryNotifyVideoSizeChanged(MpvHandle handle)
@@ -1893,7 +1963,7 @@ public sealed class MpvVideoPlaybackService : IVideoPlaybackService, IAsyncDispo
             return false;
         }
 
-        RaiseEventSafely(VideoSizeChanged, new VideoSizeChangedEventArgs(_currentFilePath, width, height));
+        RaiseEventSafely(VideoSizeChanged, new VideoSizeChangedEventArgs(_currentFilePath, width, height) { SessionId = _sessionId });
         return true;
     }
 

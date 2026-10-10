@@ -1,8 +1,10 @@
 namespace Koukei.Data;
 
-public sealed class KoukeiDataOptions
+internal sealed class KoukeiDataOptions
 {
-    public string DatabasePath { get; set; } = KoukeiDatabase.DefaultDatabaseFileName;
+    public const string DefaultDatabaseFileName = "koukei.db";
+
+    public string DatabasePath { get; set; } = DefaultDatabaseFileName;
 
     public bool EnableWriteAheadLog { get; set; } = true;
 }

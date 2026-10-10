@@ -10,7 +10,7 @@ public class PlaylistItem
 
     public Guid ItemId { get; set; }
 
-    public BaseItem Item { get; set; } = null!;
+    public MediaItem Item { get; set; } = null!;
 
     public int SortOrder { get; set; }
 

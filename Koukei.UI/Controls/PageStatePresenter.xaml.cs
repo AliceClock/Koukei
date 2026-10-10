@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace Koukei.UI.Controls;
 
-public sealed class PageStatePresenter : UserControl
+public sealed partial class PageStatePresenter : UserControl
 {
     public static readonly DependencyProperty BodyProperty = DependencyProperty.Register(
         nameof(Body), typeof(object), typeof(PageStatePresenter),
@@ -38,14 +38,22 @@ public sealed class PageStatePresenter : UserControl
         nameof(RetryCommand), typeof(ICommand), typeof(PageStatePresenter),
         new PropertyMetadata(null, OnRetryCommandChanged));
 
-    private readonly ContentPresenter _bodyPresenter;
-    private readonly ProgressBar _refreshProgressBar;
-    private readonly Grid _stateLayer;
-    private readonly ProgressRing _loadingRing;
-    private readonly FontIcon _stateIcon;
-    private readonly TextBlock _titleBlock;
-    private readonly TextBlock _descriptionBlock;
-    private readonly Button _retryButton;
+    public static readonly DependencyProperty IllustrationProperty = DependencyProperty.Register(
+        nameof(Illustration), typeof(object), typeof(PageStatePresenter),
+        new PropertyMetadata(null, OnVisualPropertyChanged));
+
+    public static readonly DependencyProperty PrimaryActionProperty = DependencyProperty.Register(
+        nameof(PrimaryAction), typeof(object), typeof(PageStatePresenter),
+        new PropertyMetadata(null, OnVisualPropertyChanged));
+
+    public static readonly DependencyProperty SecondaryActionProperty = DependencyProperty.Register(
+        nameof(SecondaryAction), typeof(object), typeof(PageStatePresenter),
+        new PropertyMetadata(null, OnVisualPropertyChanged));
+
+    public static readonly DependencyProperty StateContentMarginProperty = DependencyProperty.Register(
+        nameof(StateContentMargin), typeof(Thickness), typeof(PageStatePresenter),
+        new PropertyMetadata(default(Thickness)));
+
     private EventHandler? _retryRequested;
     private ICommand? _subscribedRetryCommand;
     private bool _restoreFocusAfterRetry;
@@ -55,78 +63,7 @@ public sealed class PageStatePresenter : UserControl
 
     public PageStatePresenter()
     {
-        _bodyPresenter = new ContentPresenter
-        {
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Stretch
-        };
-
-        _refreshProgressBar = new ProgressBar
-        {
-            Height = 3,
-            VerticalAlignment = VerticalAlignment.Top,
-            IsIndeterminate = true
-        };
-
-        _loadingRing = new ProgressRing
-        {
-            Width = 40,
-            Height = 40,
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        _stateIcon = new FontIcon
-        {
-            FontSize = 40,
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        _titleBlock = new TextBlock
-        {
-            TextAlignment = TextAlignment.Center,
-            TextWrapping = TextWrapping.Wrap
-        };
-        _descriptionBlock = new TextBlock
-        {
-            TextAlignment = TextAlignment.Center,
-            TextWrapping = TextWrapping.Wrap
-        };
-        ApplyStyle(_titleBlock, "KoukeiSectionTitleTextStyle");
-        ApplyStyle(_descriptionBlock, "KoukeiMetadataTextStyle");
-        AutomationProperties.SetLiveSetting(_titleBlock, AutomationLiveSetting.Polite);
-
-        _retryButton = new Button
-        {
-            MinHeight = 40,
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        ApplyStyle(_retryButton, "KoukeiStateActionButtonStyle");
-        _retryButton.Click += RetryButton_Click;
-
-        var statePanel = new StackPanel
-        {
-            MaxWidth = 520,
-            Padding = new Thickness(24),
-            Spacing = 12,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        statePanel.Children.Add(_loadingRing);
-        statePanel.Children.Add(_stateIcon);
-        statePanel.Children.Add(_titleBlock);
-        statePanel.Children.Add(_descriptionBlock);
-        statePanel.Children.Add(_retryButton);
-
-        // The page surface already owns its theme-aware background. Keeping this overlay
-        // transparent avoids pinning a brush from the theme active at construction time.
-        _stateLayer = new Grid();
-        _stateLayer.Children.Add(statePanel);
-
-        var root = new Grid();
-        root.Children.Add(_bodyPresenter);
-        root.Children.Add(_refreshProgressBar);
-        root.Children.Add(_stateLayer);
-        Content = root;
-        Loaded += PageStatePresenter_Loaded;
-        Unloaded += PageStatePresenter_Unloaded;
+        InitializeComponent();
         UpdateVisuals(animateStateChange: false);
     }
 
@@ -166,6 +103,30 @@ public sealed class PageStatePresenter : UserControl
         set => SetValue(RetryCommandProperty, value);
     }
 
+    public object? Illustration
+    {
+        get => GetValue(IllustrationProperty);
+        set => SetValue(IllustrationProperty, value);
+    }
+
+    public object? PrimaryAction
+    {
+        get => GetValue(PrimaryActionProperty);
+        set => SetValue(PrimaryActionProperty, value);
+    }
+
+    public object? SecondaryAction
+    {
+        get => GetValue(SecondaryActionProperty);
+        set => SetValue(SecondaryActionProperty, value);
+    }
+
+    public Thickness StateContentMargin
+    {
+        get => (Thickness)GetValue(StateContentMarginProperty);
+        set => SetValue(StateContentMarginProperty, value);
+    }
+
     public event EventHandler? RetryRequested
     {
         add
@@ -177,14 +138,6 @@ public sealed class PageStatePresenter : UserControl
         {
             _retryRequested -= value;
             UpdateVisuals(animateStateChange: false);
-        }
-    }
-
-    private static void ApplyStyle(FrameworkElement element, string resourceKey)
-    {
-        if (Application.Current.Resources.TryGetValue(resourceKey, out var value) && value is Style style)
-        {
-            element.Style = style;
         }
     }
 
@@ -281,6 +234,9 @@ public sealed class PageStatePresenter : UserControl
         SetLiveRegionText(_titleBlock, Title);
         _descriptionBlock.Text = Description;
         _retryButton.Content = RetryText;
+        _illustrationPresenter.Content = Illustration;
+        _primaryActionPresenter.Content = PrimaryAction;
+        _secondaryActionPresenter.Content = SecondaryAction;
         AutomationProperties.SetName(
             this,
             !string.IsNullOrWhiteSpace(Title) ? Title : Description);
@@ -289,6 +245,13 @@ public sealed class PageStatePresenter : UserControl
         _loadingRing.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
         _loadingRing.IsActive = isLoading;
         _stateIcon.Visibility = isLoading ? Visibility.Collapsed : Visibility.Visible;
+        _illustrationPresenter.Visibility = !isLoading && Illustration is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (_illustrationPresenter.Visibility == Visibility.Visible)
+        {
+            _stateIcon.Visibility = Visibility.Collapsed;
+        }
         _titleBlock.Visibility = string.IsNullOrWhiteSpace(Title) ? Visibility.Collapsed : Visibility.Visible;
         _descriptionBlock.Visibility = string.IsNullOrWhiteSpace(Description) ? Visibility.Collapsed : Visibility.Visible;
         var hasRetryAction = RetryCommand is not null || _retryRequested is not null;
@@ -299,10 +262,17 @@ public sealed class PageStatePresenter : UserControl
             ? Visibility.Visible
             : Visibility.Collapsed;
         _retryButton.IsEnabled = canRetry;
+        var showCustomActions = !ShowsBody(State) && !isLoading;
+        _primaryActionPresenter.Visibility = showCustomActions && PrimaryAction is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        _secondaryActionPresenter.Visibility = showCustomActions && SecondaryAction is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         _stateIcon.Glyph = State switch
         {
-            PageViewState.Empty => "\uE90C",
+            PageViewState.Empty => "\uEA69",
             PageViewState.NoResults => "\uE721",
             PageViewState.Error => "\uE783",
             _ => "\uE946"

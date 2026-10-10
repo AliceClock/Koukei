@@ -13,6 +13,7 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private MpvHandle _handle;
     private string? _loadedFilePath;
+    private (long Size, long ModifiedTicks)? _loadedFileStamp;
     private bool _isInitialized;
     private bool _isDisposed;
 
@@ -132,7 +133,9 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
         EnsureInitialized();
         DrainPendingEvents();
 
-        var isNewFile = !string.Equals(_loadedFilePath, filePath, StringComparison.OrdinalIgnoreCase);
+        var fileFacts = new FileInfo(filePath);
+        var stamp = (fileFacts.Length, fileFacts.LastWriteTimeUtc.Ticks);
+        var isNewFile = !string.Equals(_loadedFilePath, filePath, StringComparison.OrdinalIgnoreCase) || _loadedFileStamp != stamp;
         var targetPosition = Math.Max(0, position.TotalSeconds);
         MpvError commandError;
         if (isNewFile)
@@ -147,6 +150,7 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
             if (commandError == MpvError.Success)
             {
                 _loadedFilePath = filePath;
+                _loadedFileStamp = stamp;
             }
         }
         else

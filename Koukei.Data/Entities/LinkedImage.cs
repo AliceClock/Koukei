@@ -8,7 +8,7 @@ public class LinkedImage
 
     public Guid? ItemId { get; set; }
 
-    public BaseItem? Item { get; set; }
+    public MediaItem? Item { get; set; }
 
     public Guid? PersonId { get; set; }
 
@@ -18,13 +18,31 @@ public class LinkedImage
 
     public Studio? Studio { get; set; }
 
+    public Guid? MediaFileId { get; set; }
+
+    public MediaFile? MediaFile { get; set; }
+
     public LinkedImageType ImageType { get; set; }
 
     public int ImageIndex { get; set; }
 
-    public string? Path { get; set; }
-
     public DateTimeOffset? DateModified { get; set; }
 
     public string? BlurHash { get; set; }
+
+    public MetadataImageSourceKind SourceKind { get; set; }
+
+    public string? ProviderKey { get; set; }
+
+    public string? RemoteUrl { get; set; }
+
+    public int? Width { get; set; }
+
+    public int? Height { get; set; }
+
+    public string? Language { get; set; }
+
+    public string? ContentHash { get; set; }
+
+    public bool IsUserSelected { get; set; }
 }

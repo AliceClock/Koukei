@@ -74,6 +74,17 @@ public static partial class AudioLyricsLoader
             : Parse(NormalizeEscapedLineBreaks(embeddedLyrics), AudioLyricsSource.Embedded);
     }
 
+    /// <summary>An explicit source must never silently fall back to a different song's lyrics.</summary>
+    public static async Task<AudioLyricsDocument> LoadSelectedAsync(string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!File.Exists(path)) throw new FileNotFoundException(null, path);
+        if (new FileInfo(path).Length > MaximumLyricsBytes) throw new InvalidDataException("Lyrics file is too large.");
+        var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        if (bytes.Length > MaximumLyricsBytes) throw new InvalidDataException("Lyrics file is too large.");
+        return Parse(DecodeLyrics(bytes), AudioLyricsSource.Sidecar);
+    }
+
     public static AudioLyricsDocument Parse(
         string? content,
         AudioLyricsSource source = AudioLyricsSource.Embedded)

@@ -1,6 +1,6 @@
-using Koukei.Video;
-using Koukei.Bus.Models;
-using Koukei.Bus.Services;
+﻿using Koukei.Video;
+using Koukei.Application.Models;
+using Koukei.Application.Services;
 using Koukei.UI.Controls;
 using Koukei.UI.Helpers;
 using Koukei.UI.Services;
@@ -187,7 +187,6 @@ public sealed partial class PlayerWindow : Window
     // group spacing, balanced side columns, and horizontal padding. They are
     // intentionally independent from the page-level responsive breakpoints.
     private const int WideControlBarMinWidth = 760;
-    private const int PlaybackModeControlBarMinWidth = 840;
     private const int MediumControlBarMinWidth = 600;
     private const int CompactControlBarMinWidth = 480;
     private const int NarrowControlBarMinWidth = 360;
@@ -249,14 +248,15 @@ public sealed partial class PlayerWindow : Window
     private bool _isAlwaysOnTop;
     private bool _isClosed;
     private bool _isClosing;
+    private bool _returnFocusAfterClose;
     private bool _isFullScreen;
     private bool _isPictureInPicture;
     private bool _isPlayerChromeVisible = true;
     private bool _isPauseOverlayVisible;
     private bool _isPaused;
     private bool _isPointerOverControlBar;
-    private bool _isPointerOverTitleBarButtons;
     private bool _isPointerOverTitleBarDragRegion;
+    private PlayerThemePalette? _playerPalette;
     private bool _isSeeking;
     private bool _isVideoVolumeAdjusting;
     private bool _isPlaybackUiReady;
@@ -292,7 +292,6 @@ public sealed partial class PlayerWindow : Window
     private string? _displayedTitleMediaPath;
     private string? _seekPreviewDisplayedPath;
     private string? _seekPreviewImageLoadingPath;
-    private string? _seekPreviewCacheDirectory;
     private int _currentVideoPixelHeight;
     private int _currentVideoPixelWidth;
     private int _currentVideoQueueIndex = -1;
@@ -322,6 +321,7 @@ public sealed partial class PlayerWindow : Window
     public PlayerWindow(IVideoPlaybackService player, IVideoThumbnailService thumbnailService)
     {
         InitializeComponent();
+        WindowOwnership.AttachToMainWindow(this);
 
         _player = player;
         _thumbnailService = thumbnailService;
@@ -358,8 +358,7 @@ public sealed partial class PlayerWindow : Window
         ThemeHelper.ThemeChanged += PlayerWindow_ThemeChanged;
         RootPanel.ActualThemeChanged += PlayerWindow_RootPanelActualThemeChanged;
         SubscribeSystemAppearanceEvents();
-        UpdateMaximizeButton();
-        AppWindow.Resize(new SizeInt32(1120, 700));
+        WindowOwnership.MoveAndResizeOnMainWindowDisplay(this, new SizeInt32(1120, 700));
         UpdateControlBarLayout(1120, 700);
         ResizePlayerSurface();
         AppWindow.Changed += PlayerWindow_AppWindowChanged;
@@ -450,7 +449,10 @@ public sealed partial class PlayerWindow : Window
 
     private void ApplyPlayerTheme(ElementTheme requestedTheme)
     {
-        RootPanel.RequestedTheme = requestedTheme;
+        // Video always plays on a dark stage whatever the app theme; high contrast still applies
+        // because its resources do not depend on the light or dark choice.
+        _ = requestedTheme;
+        RootPanel.RequestedTheme = ElementTheme.Dark;
         ApplyPlayerPalette(ResolvePlayerTheme());
     }
 
@@ -467,6 +469,7 @@ public sealed partial class PlayerWindow : Window
             ? PlayerThemePalette.Light
             : PlayerThemePalette.Dark;
         palette = palette.WithSystemAccent();
+        _playerPalette = palette;
 
         SetRootBrushColor("PlayerWindowBackgroundBrush", palette.AudioBackground);
         SetRootBrushColor("PlayerAudioBackgroundBrush", palette.AudioBackground);
@@ -514,6 +517,11 @@ public sealed partial class PlayerWindow : Window
             palette.SliderThumb,
             palette.ChapterMarker,
             palette.AccentHover);
+        // Playback progress carries the brand gradient (AGENTS §5.2, §14.1); solid in high contrast.
+        if (Microsoft.UI.Xaml.Application.Current.Resources["KoukeiBrandGradientBrush"] is Brush progress)
+        {
+            PlaybackSeekBar.ProgressBrush = progress;
+        }
         TitleBarHelper.ApplySystemThemeToCaptionButtons(this, resolvedTheme);
     }
 
@@ -1664,6 +1672,7 @@ public sealed partial class PlayerWindow : Window
 
         _ = DispatcherQueue.TryEnqueue(() =>
         {
+            if (args.SessionId != _player.SessionId) return;
             if (_isClosed || _isClosing || !_usesD3D11Composition)
             {
                 return;
@@ -2093,7 +2102,7 @@ public sealed partial class PlayerWindow : Window
         TitleBarTitleText.Text = Title;
         SetLiveRegionText(AudioTitleText, Title);
         var titleToolTipText = LongTextToolTip.CreateMediaText(Title, filePath);
-        LongTextToolTip.SetText(TitleBarDragRegion, titleToolTipText);
+        LongTextToolTip.SetText(TitleBarTitleSurface, titleToolTipText);
         LongTextToolTip.SetText(AudioTitleText, titleToolTipText);
         if (mediaChanged && _isActivated)
         {
@@ -2277,8 +2286,8 @@ public sealed partial class PlayerWindow : Window
                     StringComparison.OrdinalIgnoreCase))
             {
                 using var scope = App.Services.CreateScope();
-                var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-                await library.SetThumbnailAsync(mediaId, thumbnailPath, cancellationToken);
+                var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
+                await files.SetThumbnailFileAsync(mediaId, thumbnailPath, cancellationToken);
                 _playbackCoordinator.UpdateQueueItemThumbnail(
                     mediaId,
                     item.FilePath,
@@ -3191,11 +3200,6 @@ public sealed partial class PlayerWindow : Window
         await ExecutePlaybackCommandAsync(() => _player.SetAlwaysOnTopAsync(!_isAlwaysOnTop));
     }
 
-    private void CloseButton_Click(object sender, RoutedEventArgs args)
-    {
-        _ = CloseWithAnimationAsync();
-    }
-
     private void CloseMenuItem_Click(object sender, RoutedEventArgs args)
     {
         _ = CloseWithAnimationAsync();
@@ -3403,20 +3407,11 @@ public sealed partial class PlayerWindow : Window
     {
         CancelSeekPreviewRequest();
 
-        var cacheDirectory = _seekPreviewCacheDirectory ??= Path.Combine(
-            Path.GetTempPath(),
-            "Koukei",
-            "SeekPreviews",
-            Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(cacheDirectory);
-
-        var outputPath = Path.Combine(cacheDirectory, $"{bucket:D8}.jpg");
         var cancellation = new CancellationTokenSource();
         _seekPreviewCancellation = cancellation;
         var requestId = ++_seekPreviewRequestId;
         _ = GenerateSeekPreviewAsync(
             mediaPath,
-            outputPath,
             bucket,
             requestId,
             cancellation.Token);
@@ -3424,7 +3419,6 @@ public sealed partial class PlayerWindow : Window
 
     private async Task GenerateSeekPreviewAsync(
         string mediaPath,
-        string outputPath,
         int bucket,
         long requestId,
         CancellationToken cancellationToken)
@@ -3433,12 +3427,13 @@ public sealed partial class PlayerWindow : Window
         try
         {
             await Task.Delay(SeekPreviewDebounceDelay, cancellationToken).ConfigureAwait(false);
+            var outputPath = (await MediaThumbnailResolver.GetCacheStemAsync(mediaPath,
+                new("mpv-frame", 1, "seek-preview", 320, 0, TimeSpan.FromSeconds(bucket).Ticks), cancellationToken).ConfigureAwait(false)) + ".jpg";
             thumbnailPath = File.Exists(outputPath)
                 ? outputPath
-                : await _thumbnailService.CreateVideoThumbnailAtAsync(
-                    mediaPath,
-                    outputPath,
-                    TimeSpan.FromSeconds(bucket),
+                : await App.Services.GetRequiredService<IDerivedCacheMaintenanceBus>().GenerateAsync(
+                    outputPath, (stagedPath, token) => _thumbnailService.CreateVideoThumbnailAtAsync(
+                        mediaPath, stagedPath, TimeSpan.FromSeconds(bucket), token),
                     cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -3508,6 +3503,7 @@ public sealed partial class PlayerWindow : Window
 
     private void ShowSeekPreviewImage(string thumbnailPath, int bucket)
     {
+        MediaThumbnailResolver.RecordCacheUse(thumbnailPath);
         var fullPath = Path.GetFullPath(thumbnailPath);
         if (_seekPreviewDisplayedBucket == bucket &&
             string.Equals(_seekPreviewDisplayedPath, fullPath, StringComparison.OrdinalIgnoreCase) &&
@@ -3636,23 +3632,6 @@ public sealed partial class PlayerWindow : Window
         _seekPreviewCacheOrder.Clear();
         _ = ReleaseSeekPreviewResourcesSafelyAsync();
 
-        var cacheDirectory = _seekPreviewCacheDirectory;
-        _seekPreviewCacheDirectory = null;
-        if (string.IsNullOrWhiteSpace(cacheDirectory))
-        {
-            return;
-        }
-
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                Directory.Delete(cacheDirectory, recursive: true);
-            }
-            catch
-            {
-            }
-        });
     }
 
     private async Task ReleaseSeekPreviewResourcesSafelyAsync()
@@ -3801,11 +3780,19 @@ public sealed partial class PlayerWindow : Window
 
         _ = DispatcherQueue.TryEnqueue(() =>
         {
-            if (!_isClosed && !_isClosing)
+            if (!_isClosed && !_isClosing && args.State.SessionId == _player.SessionId)
             {
                 ApplyPlaybackState(args.State);
+                PlaybackErrorBar.Message = args.State.ErrorMessage;
+                PlaybackErrorBar.IsOpen = !string.IsNullOrWhiteSpace(args.State.ErrorMessage);
             }
         });
+    }
+
+    private async void RetryPlayback_Click(object sender, RoutedEventArgs args)
+    {
+        try { await _playbackCoordinator.ReplayCurrentAsync(); }
+        catch (Exception ex) { PlaybackErrorBar.Message = ex.Message; PlaybackErrorBar.IsOpen = true; }
     }
 
     private async Task RefreshPlaybackStateAsync()
@@ -3837,7 +3824,6 @@ public sealed partial class PlayerWindow : Window
         else
         {
             _isPointerOverControlBar = false;
-            _isPointerOverTitleBarButtons = false;
             _isPointerOverTitleBarDragRegion = false;
             HidePlayerChrome(cancelAutoHide: true);
         }
@@ -3893,18 +3879,13 @@ public sealed partial class PlayerWindow : Window
 
     private void SetTitleBarPointerState(object sender, bool isPointerOver)
     {
-        if (ReferenceEquals(sender, TitleBarButtons))
-        {
-            _isPointerOverTitleBarButtons = isPointerOver;
-        }
-        else if (ReferenceEquals(sender, TitleBarDragRegion))
+        if (ReferenceEquals(sender, TitleBarDragRegion))
         {
             _isPointerOverTitleBarDragRegion = isPointerOver;
         }
     }
 
-    private bool IsPointerOverTitleBar =>
-        _isPointerOverTitleBarButtons || _isPointerOverTitleBarDragRegion;
+    private bool IsPointerOverTitleBar => _isPointerOverTitleBarDragRegion;
 
     private void NotifyPlayerInteraction()
     {
@@ -4048,21 +4029,10 @@ public sealed partial class PlayerWindow : Window
                     distance: 8,
                     collapse: false,
                     cancellationToken: motionCancellation.Token);
-            var titleButtonsMotion = isVisible
-                ? MotionHelper.ShowAsync(
-                    TitleBarButtons,
-                    preset,
-                    MotionDirection.Up,
-                    distance: 8,
-                    cancellationToken: motionCancellation.Token)
-                : MotionHelper.HideAsync(
-                    TitleBarButtons,
-                    preset,
-                    MotionDirection.Up,
-                    distance: 8,
-                    collapse: false,
-                    cancellationToken: motionCancellation.Token);
-            await Task.WhenAll(controlBarMotion, titleBarMotion, titleButtonsMotion);
+            var fadeMotions = new[] { ChromeTopFade, ChromeBottomFade }.Select(fade => isVisible
+                ? MotionHelper.ShowAsync(fade, preset, MotionDirection.None, distance: 0, cancellationToken: motionCancellation.Token)
+                : MotionHelper.HideAsync(fade, preset, MotionDirection.None, distance: 0, collapse: false, cancellationToken: motionCancellation.Token));
+            await Task.WhenAll(new[] { controlBarMotion, titleBarMotion }.Concat(fadeMotions));
         }
         catch (OperationCanceledException)
         {
@@ -4089,7 +4059,8 @@ public sealed partial class PlayerWindow : Window
     {
         MotionHelper.SetInstant(ControlBar, opacity, Vector3.Zero);
         MotionHelper.SetInstant(TitleBarDragRegion, opacity, Vector3.Zero);
-        MotionHelper.SetInstant(TitleBarButtons, opacity, Vector3.Zero);
+        MotionHelper.SetInstant(ChromeTopFade, opacity, Vector3.Zero);
+        MotionHelper.SetInstant(ChromeBottomFade, opacity, Vector3.Zero);
     }
 
     private void ApplyPlaybackState(VideoPlaybackState state)
@@ -4295,6 +4266,8 @@ public sealed partial class PlayerWindow : Window
             seekSeconds);
         SetPlayerElementDescription(RewindButton, rewindDescription);
         SetPlayerElementDescription(ForwardButton, forwardDescription);
+        RewindStepText.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture, "−{0:0}", seekSeconds);
+        ForwardStepText.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture, "+{0:0}", seekSeconds);
         MoreRewindItem.Text = rewindDescription;
         MoreForwardItem.Text = forwardDescription;
     }
@@ -4317,7 +4290,6 @@ public sealed partial class PlayerWindow : Window
         for (var current = source as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
         {
             if (ReferenceEquals(current, ControlBar) ||
-                ReferenceEquals(current, TitleBarButtons) ||
                 ReferenceEquals(current, TitleBarDragRegion))
             {
                 return true;
@@ -4405,7 +4377,10 @@ public sealed partial class PlayerWindow : Window
             }
 
             SetPlayerChromeVisible(true);
-            var focusTarget = reverse ? PlayerCloseButton : PlayPauseButton;
+            // Shift+Tab from the video lands on the last visible control-bar command.
+            var focusTarget = reverse
+                ? new Control[] { FullScreenButton, PlayerMoreButton, PlayPauseButton }.First(control => control.Visibility == Visibility.Visible)
+                : PlayPauseButton;
             focusTarget.Focus(FocusState.Keyboard);
         });
     }
@@ -4627,14 +4602,14 @@ public sealed partial class PlayerWindow : Window
 
     private void PlayerWindow_WindowStateChanged(object? sender, VideoWindowStateChangedEventArgs args)
     {
-        if (_isClosed)
+        if (_isClosed || args.SessionId != _player.SessionId)
         {
             return;
         }
 
         _ = DispatcherQueue.TryEnqueue(() =>
         {
-            if (_isClosed)
+            if (_isClosed || args.SessionId != _player.SessionId)
             {
                 return;
             }
@@ -4661,6 +4636,7 @@ public sealed partial class PlayerWindow : Window
 
         _ = DispatcherQueue.TryEnqueue(() =>
         {
+            if (args.SessionId != _player.SessionId) return;
             if (_isClosed ||
                 !string.Equals(args.FilePath, _currentMediaPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -4693,6 +4669,7 @@ public sealed partial class PlayerWindow : Window
 
         _ = DispatcherQueue.TryEnqueue(() =>
         {
+            if (args.SessionId != _player.SessionId) return;
             if (_isClosed)
             {
                 return;
@@ -4753,14 +4730,17 @@ public sealed partial class PlayerWindow : Window
         return true;
     }
 
-    private void PlayerWindow_PlaybackClosed(object? sender, EventArgs args)
+    private void PlayerWindow_PlaybackClosed(object? sender, VideoPlaybackClosedEventArgs args)
     {
         if (_isClosed)
         {
             return;
         }
 
-        _ = DispatcherQueue.TryEnqueue(CloseAfterPlaybackClosed);
+        _ = DispatcherQueue.TryEnqueue(() =>
+        {
+            if (args.SessionId == _player.SessionId) CloseAfterPlaybackClosed();
+        });
     }
 
     private void CloseAfterPlaybackClosed()
@@ -4975,70 +4955,46 @@ public sealed partial class PlayerWindow : Window
     {
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
-            presenter.SetBorderAndTitleBar(true, false);
+            presenter.SetBorderAndTitleBar(true, true);
             ApplyTransparentTitleBar();
-            UpdateMaximizeButton();
             return;
         }
 
         var overlappedPresenter = OverlappedPresenter.Create();
-        overlappedPresenter.SetBorderAndTitleBar(true, false);
+        overlappedPresenter.SetBorderAndTitleBar(true, true);
         AppWindow.SetPresenter(overlappedPresenter);
         ApplyTransparentTitleBar();
-        UpdateMaximizeButton();
     }
 
     private void ApplyTransparentTitleBar()
     {
         ExtendsContentIntoTitleBar = true;
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         SetTitleBar(TitleBarDragRegion);
         ApplyTitleBarButtonVisibility(_isPlayerChromeVisible);
     }
 
+    /// <summary>
+    /// The native caption buttons follow the player palette and fade with the rest of the chrome:
+    /// while it is hidden they are transparent, and a hovered button still shows its glyph.
+    /// </summary>
     private void ApplyTitleBarButtonVisibility(bool isVisible)
     {
-        TitleBarButtons.IsHitTestVisible = isVisible;
-    }
-
-    private void MinimizeButton_Click(object sender, RoutedEventArgs args)
-    {
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.Minimize();
-        }
-    }
-
-    private void MaximizeButton_Click(object sender, RoutedEventArgs args)
-    {
-        if (AppWindow.Presenter is not OverlappedPresenter presenter)
+        if (_playerPalette is not { } palette || !AppWindowTitleBar.IsCustomizationSupported())
         {
             return;
         }
 
-        if (presenter.State == OverlappedPresenterState.Maximized)
-        {
-            presenter.Restore();
-        }
-        else
-        {
-            presenter.Maximize();
-        }
-
-        UpdateMaximizeButton();
-    }
-
-    private void UpdateMaximizeButton()
-    {
-        var isMaximized = AppWindow.Presenter is OverlappedPresenter
-        {
-            State: OverlappedPresenterState.Maximized
-        };
-        MaximizeIcon.Glyph = isMaximized ? "\uE923" : "\uE922";
-        SetPlayerElementDescription(
-            MaximizeButton,
-            GetPlayerResourceString(
-                isMaximized ? "PlayerWindow_Restore" : "PlayerWindow_Maximize",
-                isMaximized ? "Restore" : "Maximize"));
+        var transparent = Microsoft.UI.Colors.Transparent;
+        var titleBar = AppWindow.TitleBar;
+        titleBar.ButtonBackgroundColor = transparent;
+        titleBar.ButtonInactiveBackgroundColor = transparent;
+        titleBar.ButtonForegroundColor = isVisible ? palette.Foreground : transparent;
+        titleBar.ButtonInactiveForegroundColor = isVisible ? palette.MutedForeground : transparent;
+        titleBar.ButtonHoverForegroundColor = palette.Foreground;
+        titleBar.ButtonHoverBackgroundColor = palette.ButtonHoverBackground;
+        titleBar.ButtonPressedForegroundColor = palette.Foreground;
+        titleBar.ButtonPressedBackgroundColor = palette.ButtonPressedBackground;
     }
 
     private void PlayerWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -5063,10 +5019,6 @@ public sealed partial class PlayerWindow : Window
             }
         }
 
-        if (args.DidPresenterChange || args.DidSizeChange)
-        {
-            UpdateMaximizeButton();
-        }
     }
 
     private void RootPanel_SizeChanged(object sender, SizeChangedEventArgs args)
@@ -5076,11 +5028,24 @@ public sealed partial class PlayerWindow : Window
 
     private void UpdateControlBarLayout(double windowWidth, double windowHeight)
     {
-        var isWide = windowWidth >= WideControlBarMinWidth;
-        var showPlaybackModes = windowWidth >= PlaybackModeControlBarMinWidth;
-        var isMediumOrWider = windowWidth >= MediumControlBarMinWidth;
-        var isCompactOrWider = windowWidth >= CompactControlBarMinWidth;
-        var isNarrowOrWider = windowWidth >= NarrowControlBarMinWidth;
+        TitleBarRoot.Margin = (Thickness)Microsoft.UI.Xaml.Application.Current.Resources[
+            windowWidth < MediumControlBarMinWidth
+                ? "KoukeiVideoTitleBarCompactMargin"
+                : "KoukeiVideoTitleBarMargin"];
+        ControlBar.Margin = (Thickness)Microsoft.UI.Xaml.Application.Current.Resources[
+            windowWidth < MediumControlBarMinWidth
+                ? "KoukeiVideoControlBarCompactMargin"
+                : "KoukeiVideoControlBarMargin"];
+        // The floating panel can be narrower than the window, including in fullscreen.
+        var controlBarWidth = Math.Max(0, Math.Min(
+            ControlBar.MaxWidth,
+            windowWidth - ControlBar.Margin.Left - ControlBar.Margin.Right));
+        var isWide = controlBarWidth >= WideControlBarMinWidth;
+        // Shuffle and repeat live in ⋯ at every width; the bar keeps the mockup's transport set.
+        var showPlaybackModes = false;
+        var isMediumOrWider = controlBarWidth >= MediumControlBarMinWidth;
+        var isCompactOrWider = controlBarWidth >= CompactControlBarMinWidth;
+        var isNarrowOrWider = controlBarWidth >= NarrowControlBarMinWidth;
         var useCompactHeight = windowHeight < CompactControlBarHeightThreshold;
 
         PlaylistButton.Visibility = isMediumOrWider ? Visibility.Visible : Visibility.Collapsed;
@@ -5161,18 +5126,22 @@ public sealed partial class PlayerWindow : Window
             : Visibility.Collapsed;
 
         var horizontalPadding = isMediumOrWider ? 22 : isNarrowOrWider ? 12 : 8;
-        ControlBar.Height = useCompactHeight ? 92 : 112;
+        ControlBar.MinHeight = (double)Microsoft.UI.Xaml.Application.Current.Resources[
+            useCompactHeight
+                ? "KoukeiVideoControlBarCompactMinHeight"
+                : "KoukeiVideoControlBarMinHeight"];
         ControlBar.Padding = new Thickness(
             horizontalPadding,
             useCompactHeight ? 4 : 7,
             horizontalPadding,
             useCompactHeight ? 4 : 12);
-        SeekRow.Height = new GridLength(useCompactHeight ? 30 : 34);
-        ControlsRow.Height = new GridLength(useCompactHeight ? 50 : 59);
+        SeekRow.MinHeight = useCompactHeight ? 30 : 34;
+        ControlsRow.MinHeight = useCompactHeight ? 50 : 59;
     }
 
     private Task CloseWithAnimationAsync()
     {
+        _returnFocusAfterClose |= WindowOwnership.ShouldReturnFocusToMainWindow(this);
         if (_closeTask is not null)
         {
             return _closeTask;
@@ -5240,6 +5209,7 @@ public sealed partial class PlayerWindow : Window
                 await NativeWindowEffects.FadeAsync(_hwnd, 255, 0, TimeSpan.FromMilliseconds(120));
             }
             await _player.CloseAsync();
+            await _playbackCoordinator.FlushPlaybackProgressAsync();
         }
         finally
         {
@@ -5313,6 +5283,7 @@ public sealed partial class PlayerWindow : Window
             s_current = null;
             VideoQueueChanged?.Invoke(null, EventArgs.Empty);
         }
+        if (_returnFocusAfterClose) WindowOwnership.ReturnFocusToMainWindow();
     }
 
     private static bool HasMpvModifierKeyDown()

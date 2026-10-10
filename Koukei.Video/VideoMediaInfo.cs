@@ -10,7 +10,37 @@ public sealed record VideoMediaInfo(
     AudioStreamMetadata? Audio,
     int VideoTrackCount,
     int AudioTrackCount,
-    int SubtitleTrackCount);
+    int SubtitleTrackCount,
+    IReadOnlyList<VideoMediaTrackInfo> Tracks);
+
+public enum VideoMediaTrackKind
+{
+    Video,
+    Audio,
+    Subtitle
+}
+
+/// <summary>One ffprobe stream, kept in file-index order for persisted track selection.</summary>
+public sealed record VideoMediaTrackInfo(
+    int FfIndex,
+    VideoMediaTrackKind Kind,
+    string? Title,
+    string? Language,
+    string? Codec,
+    string? CodecProfile,
+    TimeSpan? Duration,
+    long? BitRate,
+    bool IsDefault,
+    bool IsForced,
+    int? Width,
+    int? Height,
+    double? FrameRate,
+    string? PixelFormat,
+    int? Rotation,
+    int? Channels,
+    string? ChannelLayout,
+    int? SampleRate,
+    int? BitDepth);
 
 public sealed record VideoStreamMetadata(
     long Id,

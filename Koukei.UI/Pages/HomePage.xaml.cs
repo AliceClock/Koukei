@@ -1,11 +1,14 @@
-using Koukei.Audio;
-using Koukei.Bus.Models;
-using Koukei.Bus.Services;
+﻿using Koukei.Audio;
+using Koukei.Application.Models;
+using Koukei.Application.Services;
 using Koukei.UI.Helpers;
+using Koukei.UI.Controls;
+using Koukei.UI.Navigation;
 using Koukei.UI.Services;
 using Koukei.Video;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -33,10 +36,11 @@ namespace Koukei.UI.Pages;
 public sealed partial class HomePage : Page
 {
     private const int RecentItemCountPerSection = 10;
+    private const int ContinueItemCount = 4;
     private const int RecentItemQueryCount = 50;
     private const int MaximumFolderPlaylistItems = 20_000;
-    private const double RecentVideoCardMinWidth = 260;
-    private const double RecentAudioCardMinWidth = 210;
+    private const double RecentVideoCardMinWidth = 180;
+    private const double RecentAudioCardMinWidth = 180;
     private const double RecentVideoFixedHeight = 188;
     private const double RecentVideoScaledTextHeight = 40;
     private const double RecentAudioFixedHeightOffset = 16;
@@ -72,6 +76,11 @@ public sealed partial class HomePage : Page
     private bool _isTextScaleSubscribed;
 
     public ObservableCollection<RecentMediaItemViewModel> RecentVideoItems { get; } = [];
+
+    /// <summary>Unfinished items after the first, which is shown large (<see cref="_continueHero"/>).</summary>
+    public ObservableCollection<RecentMediaItemViewModel> ContinueItems { get; } = [];
+
+    private RecentMediaItemViewModel? _continueHero;
 
     public ObservableCollection<RecentMediaItemViewModel> RecentAudioItems { get; } = [];
 
@@ -128,7 +137,7 @@ public sealed partial class HomePage : Page
             UpdateRecentGridItemSize(
                 RecentVideoItemsGrid,
                 RecentVideoCardMinWidth,
-                false);
+                true);
             UpdateRecentGridItemSize(
                 RecentAudioItemsGrid,
                 RecentAudioCardMinWidth,
@@ -141,28 +150,18 @@ public sealed partial class HomePage : Page
         _ = ReloadRecentItemsAsync();
     }
 
-    private void HomeRoot_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void HomeRoot_ResponsiveLayoutChanged(object sender, ResponsiveLayoutChangedEventArgs e)
     {
-        var breakpoint = ResponsiveLayout.Resolve(e.NewSize.Width);
-        HomeScrollViewer.Padding = ResponsiveLayout.GetPagePadding(breakpoint);
-
-        var isCompact = breakpoint == UiBreakpoint.Compact;
-        Grid.SetRow(RefreshRecentItemsButton, isCompact ? 1 : 0);
-        Grid.SetColumn(RefreshRecentItemsButton, isCompact ? 0 : 1);
-        Grid.SetColumnSpan(RefreshRecentItemsButton, isCompact ? 2 : 1);
-        RefreshRecentItemsButton.HorizontalAlignment = isCompact
-            ? HorizontalAlignment.Left
-            : HorizontalAlignment.Right;
-
-        Grid.SetRow(OpenFolderButton, isCompact ? 1 : 0);
-        Grid.SetColumn(OpenFolderButton, isCompact ? 0 : 1);
-        Grid.SetColumnSpan(OpenFolderButton, isCompact ? 3 : 1);
-        Grid.SetRow(QuickActionBusyPanel, isCompact ? 2 : 0);
-        Grid.SetColumn(QuickActionBusyPanel, isCompact ? 0 : 2);
-        Grid.SetColumnSpan(QuickActionBusyPanel, isCompact ? 3 : 1);
-        Grid.SetColumnSpan(OpenFilesButton, isCompact ? 3 : 1);
-        OpenFilesButton.HorizontalAlignment = isCompact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-        OpenFolderButton.HorizontalAlignment = isCompact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        var breakpoint = e.Breakpoint;
+        var stackContinue = breakpoint is UiBreakpoint.Compact or UiBreakpoint.Medium;
+        ContinueListColumn.Width = stackContinue ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+        Grid.SetRow(ContinueList, stackContinue ? 1 : 0);
+        Grid.SetColumn(ContinueList, stackContinue ? 0 : 1);
+        var stackChoices = breakpoint == UiBreakpoint.Compact;
+        Grid.SetRow(AddAudioChoice, stackChoices ? 1 : 0);
+        Grid.SetColumn(AddAudioChoice, stackChoices ? 0 : 1);
+        Grid.SetColumnSpan(AddVideoChoice, stackChoices ? 2 : 1);
+        Grid.SetColumnSpan(AddAudioChoice, stackChoices ? 2 : 1);
     }
 
     private void SetQuickActionBusy(bool isBusy)
@@ -503,8 +502,8 @@ public sealed partial class HomePage : Page
         try
         {
             using var scope = App.Services.CreateScope();
-            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-            persistedItems = await library.GetPlaybackItemsByPathsAsync(
+            var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
+            persistedItems = await files.GetPlaybackItemsByPathsAsync(
                 items.Select(item => item.FilePath).ToArray(),
                 cancellationToken);
         }
@@ -546,7 +545,12 @@ public sealed partial class HomePage : Page
                     persistedItem.Album,
                     persistedItem.ThumbnailPath,
                     persistedItem.PlaybackPosition,
-                    persistedItem.LinkedFilePath));
+                    MediaAttachmentSelector.FindPreferredPath(
+                        persistedItem.Attachments,
+                        persistedItem.Kind),
+                    MediaFileId: persistedItem.MediaFileId,
+                    VersionPartId: persistedItem.VersionPartId,
+                    VersionId: persistedItem.VersionId));
                 continue;
             }
 
@@ -669,23 +673,41 @@ public sealed partial class HomePage : Page
 
             using var scope = App.Services.CreateScope();
             var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-            var items = await library.GetRecentlyOpenedAsync(RecentItemQueryCount, loadCts.Token);
+            var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
+            var opened = await library.GetRecentlyOpenedAsync(RecentItemQueryCount, loadCts.Token);
+            var continueSource = opened
+                .Where(IsUnfinished)
+                .Take(ContinueItemCount)
+                .ToArray();
+            var recentVideoItems = (await library.SearchAsync(new MediaLibraryQuery
+            {
+                Kind = MediaLibraryItemKind.Video,
+                PlayableOnly = true,
+                SortField = MediaLibrarySortField.DateCreated,
+                SortDirection = SortDirection.Descending,
+                Take = RecentItemCountPerSection
+            }, loadCts.Token)).Items.ToArray();
+            var recentAudioItems = (await library.SearchAsync(new MediaLibraryQuery
+            {
+                Kind = MediaLibraryItemKind.Audio,
+                PlayableOnly = true,
+                SortField = MediaLibrarySortField.DateCreated,
+                SortDirection = SortDirection.Descending,
+                Take = RecentItemCountPerSection
+            }, loadCts.Token)).Items.ToArray();
+            await LoadAttentionAsync(scope.ServiceProvider, loadCts.Token);
             loadCts.Token.ThrowIfCancellationRequested();
 
-            var recentVideoItems = items
-                .Where(item => item.Kind == MediaLibraryItemKind.Video)
-                .Take(RecentItemCountPerSection)
-                .ToArray();
-            var recentAudioItems = items
-                .Where(item => item.Kind == MediaLibraryItemKind.Audio)
-                .Take(RecentItemCountPerSection)
-                .ToArray();
-            var recentVideos = recentVideoItems
-                .Select(item => new RecentMediaItemViewModel(item))
-                .ToArray();
             var unknownArtist = GetResourceString("AudioPlayer_UnknownArtist", "Unknown artist");
+            var remainingFormat = GetResourceString("HomePage_RemainingFormat", "{0} left");
+            var recentVideos = recentVideoItems
+                .Select(item => new RecentMediaItemViewModel(item, unknownArtist, remainingFormat))
+                .ToArray();
             var recentAudio = recentAudioItems
-                .Select(item => new RecentMediaItemViewModel(item, unknownArtist))
+                .Select(item => new RecentMediaItemViewModel(item, unknownArtist, remainingFormat))
+                .ToArray();
+            var continueItems = continueSource
+                .Select(item => new RecentMediaItemViewModel(item, unknownArtist, remainingFormat))
                 .ToArray();
 
             if (!ReferenceEquals(_recentItemsLoadCts, loadCts))
@@ -695,6 +717,7 @@ public sealed partial class HomePage : Page
 
             var displayedVideos = ReconcileRecentItems(RecentVideoItems, recentVideos);
             var displayedAudio = ReconcileRecentItems(RecentAudioItems, recentAudio);
+            ShowContinueItems(continueItems);
 
             ShowRecentItemsOrEmptyState();
             if (!hadVisibleItems)
@@ -722,8 +745,8 @@ public sealed partial class HomePage : Page
             }
             await RepairRecentThumbnailsAsync(
                 recentVideoItems.Concat(recentAudioItems).ToArray(),
-                displayedVideos.Concat(displayedAudio).ToArray(),
-                library,
+                displayedVideos.Concat(displayedAudio).Concat(ContinueItems).ToArray(),
+                files,
                 loadCts.Token);
         }
         catch (OperationCanceledException) when (loadCts.IsCancellationRequested)
@@ -743,6 +766,109 @@ public sealed partial class HomePage : Page
                 _recentItemsLoadCts = null;
                 loadCts.Dispose();
             }
+        }
+    }
+
+    private static bool IsUnfinished(MediaLibraryItem item) =>
+        item.PlaybackPosition is { } position && position > TimeSpan.FromSeconds(30) &&
+        (item.Duration is not { } duration || position < duration * 0.95);
+
+    private void ShowContinueItems(IReadOnlyList<RecentMediaItemViewModel> items)
+    {
+        _continueHero = items.FirstOrDefault();
+        ContinueItems.Clear();
+        foreach (var item in items.Skip(1))
+        {
+            ContinueItems.Add(item);
+        }
+
+        ContinueSection.Visibility = _continueHero is null ? Visibility.Collapsed : Visibility.Visible;
+        ContinueList.Visibility = ContinueItems.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (_continueHero is not { } hero)
+        {
+            return;
+        }
+
+        ContinueHeroEyebrow.Text = GetResourceString(
+            hero.Kind == MediaLibraryItemKind.Audio ? "HomePage_ContinueEyebrowAudio" : "HomePage_ContinueEyebrowVideo",
+            hero.Kind == MediaLibraryItemKind.Audio ? "Continue listening" : "Continue watching");
+        ContinueHeroTitle.Text = hero.Title;
+        ContinueHeroMeta.Text = hero.RemainingText;
+        ContinueHeroProgress.Value = hero.Progress;
+        var heroSource = RecentMediaItemViewModel.CreateThumbnailSource(hero.BackdropPath) ?? hero.ThumbnailSource;
+        ContinueHeroImage.Source = heroSource;
+        ContinueHeroPlaceholder.Visibility = heroSource is null ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(ContinueHeroButton, $"{ContinueHeroEyebrow.Text} {hero.Title}, {hero.RemainingText}");
+    }
+
+    private async Task LoadAttentionAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var summary = await services.GetRequiredService<IMediaAttentionBus>()
+                .GetSummaryAsync(cancellationToken: cancellationToken);
+            HomeAttentionInfoBar.Title = string.Format(
+                GetResourceString("HomePage_AttentionTitle", "{0} items need attention"),
+                summary.TotalCount);
+            HomeAttentionInfoBar.Message = GetResourceString(
+                "HomePage_AttentionMessage",
+                "Some files are missing or not yet grouped.");
+            Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(HomeAttentionInfoBar, summary.TotalCount > 0);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The notice is a shortcut; the 需处理 page reports its own errors.
+            Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(HomeAttentionInfoBar, false);
+        }
+    }
+
+    private async void ContinueHeroButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_continueHero is { } hero)
+        {
+            await OpenRecentItemFromUiAsync(hero);
+        }
+    }
+
+    private async void ContinueList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is RecentMediaItemViewModel item)
+        {
+            await OpenRecentItemFromUiAsync(item);
+        }
+    }
+
+    private void HomeAttentionView_Click(object sender, RoutedEventArgs e) =>
+        MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute { OnlyAttention = true });
+
+    private void ViewAllVideoButton_Click(object sender, RoutedEventArgs e) =>
+        Frame.Navigate(typeof(MediaCategoryPage), new MediaLibraryNavigationRoute(MediaLibraryItemKind.Video, MediaLibraryCategory.Movie));
+
+    private void ViewAllAudioButton_Click(object sender, RoutedEventArgs e) =>
+        Frame.Navigate(typeof(MediaCategoryPage), new MediaLibraryNavigationRoute(MediaLibraryItemKind.Audio, MediaLibraryCategory.Music));
+
+    private void AddVideoChoice_Click(object sender, RoutedEventArgs e) =>
+        _ = AddFamilyAsync(MediaLibraryItemKind.Video, MediaLibraryCategory.Movie);
+
+    private void AddAudioChoice_Click(object sender, RoutedEventArgs e) =>
+        _ = AddFamilyAsync(MediaLibraryItemKind.Audio, MediaLibraryCategory.Music);
+
+    /// <summary>Opens the add window for one family; what was added shows up on that family's page.</summary>
+    private async Task AddFamilyAsync(MediaLibraryItemKind family, MediaLibraryCategory category)
+    {
+        try
+        {
+            var result = await App.Services.GetRequiredService<MediaImportDialogService>().OpenAsync(XamlRoot, family);
+            if (result.HasChanges)
+            {
+                Frame.Navigate(typeof(MediaCategoryPage), new MediaLibraryNavigationRoute(family, category));
+            }
+        }
+        catch (Exception exception)
+        {
+            await ShowQuickActionErrorAsync(
+                GetResourceString("HomePage_OpenFilesFailed", "Could not open files"),
+                exception.Message);
         }
     }
 
@@ -792,7 +918,7 @@ public sealed partial class HomePage : Page
     private static async Task RepairRecentThumbnailsAsync(
         IReadOnlyList<MediaLibraryItem> items,
         IReadOnlyList<RecentMediaItemViewModel> viewModels,
-        IMediaLibraryBus library,
+        IMediaFileBus files,
         CancellationToken cancellationToken)
     {
         var viewModelsById = viewModels.ToDictionary(item => item.Id);
@@ -813,7 +939,7 @@ public sealed partial class HomePage : Page
                     resolvedPath,
                     StringComparison.OrdinalIgnoreCase))
             {
-                await library.SetThumbnailAsync(item.Id, resolvedPath, cancellationToken);
+                await files.SetThumbnailFileAsync(item.Id, resolvedPath, cancellationToken);
                 App.Services
                     .GetService<PlaybackCoordinator>()?
                     .UpdateQueueItemThumbnail(item.Id, item.Path, resolvedPath);
@@ -836,12 +962,12 @@ public sealed partial class HomePage : Page
         UpdateRecentGridItemSize(
             RecentVideoItemsGrid,
             RecentVideoCardMinWidth,
-            false,
+            true,
             e.NewSize.Width);
         DispatcherQueue.TryEnqueue(() => UpdateRecentGridItemSize(
             RecentVideoItemsGrid,
             RecentVideoCardMinWidth,
-            false));
+            true));
     }
 
     private void RecentAudioItemsGrid_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -961,6 +1087,8 @@ public sealed partial class HomePage : Page
     {
         RecentVideoItemsGrid.IsHitTestVisible = isVisible;
         RecentAudioItemsGrid.IsHitTestVisible = isVisible;
+        ContinueList.IsHitTestVisible = isVisible;
+        ContinueHeroButton.IsHitTestVisible = isVisible;
     }
 
     private async Task OpenRecentItemAsync(RecentMediaItemViewModel item)
@@ -992,7 +1120,7 @@ public sealed partial class HomePage : Page
                     item.Album,
                     item.ThumbnailPath,
                     item.PlaybackPosition,
-                    item.LinkedFilePath));
+                    item.PreferredAttachmentPath));
                 return;
             default:
                 var file = await StorageFile.GetFileFromPathAsync(item.FilePath);
@@ -1026,7 +1154,7 @@ public sealed partial class HomePage : Page
             hasItems ? RecentContentPanel : RecentItemsProgressRing,
             animate: true);
         RecentRetryButton.Visibility = Visibility.Collapsed;
-        RecentErrorInfoBar.IsOpen = false;
+        Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(RecentErrorInfoBar, false);
     }
 
     private void ShowRecentItemsOrEmptyState()
@@ -1036,20 +1164,20 @@ public sealed partial class HomePage : Page
         RecentItemsProgressRing.IsActive = false;
         var hasVideos = RecentVideoItems.Count > 0;
         var hasAudio = RecentAudioItems.Count > 0;
-        var hasItems = hasVideos || hasAudio;
+        var hasItems = hasVideos || hasAudio || _continueHero is not null;
         SetRecentSurface(
             hasItems ? RecentContentPanel : RecentEmptyPanel,
             animate: true);
         RecentVideoSection.Visibility = hasVideos ? Visibility.Visible : Visibility.Collapsed;
         RecentAudioSection.Visibility = hasAudio ? Visibility.Visible : Visibility.Collapsed;
         RecentRetryButton.Visibility = Visibility.Collapsed;
-        RecentErrorInfoBar.IsOpen = false;
+        Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(RecentErrorInfoBar, false);
         DispatcherQueue.TryEnqueue(() =>
         {
-            UpdateRecentGridItemSize(RecentVideoItemsGrid, RecentVideoCardMinWidth, false);
+            UpdateRecentGridItemSize(RecentVideoItemsGrid, RecentVideoCardMinWidth, true);
             UpdateRecentGridItemSize(RecentAudioItemsGrid, RecentAudioCardMinWidth, true);
         });
-        RecentEmptyIcon.Glyph = "\uE81C";
+        SetEmptyPanelMode(isError: false);
         RecentEmptyTitle.Text = _emptyTitle;
         RecentEmptyDescription.Text = _emptyDescription;
     }
@@ -1070,15 +1198,23 @@ public sealed partial class HomePage : Page
         {
             RecentErrorInfoBar.Title = title;
             RecentErrorInfoBar.Message = message;
-            RecentErrorInfoBar.IsOpen = true;
+            Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(RecentErrorInfoBar, true);
         }
         else
         {
-            RecentErrorInfoBar.IsOpen = false;
-            RecentEmptyIcon.Glyph = "\uE783";
+            Koukei.UI.Controls.InfoBarFeedback.SetConditionOpen(RecentErrorInfoBar, false);
+            SetEmptyPanelMode(isError: true);
             RecentEmptyTitle.Text = title;
             RecentEmptyDescription.Text = message;
         }
+    }
+
+    private void SetEmptyPanelMode(bool isError)
+    {
+        HomeEmptyArtwork.Visibility = isError ? Visibility.Collapsed : Visibility.Visible;
+        RecentEmptyIcon.Visibility = isError ? Visibility.Visible : Visibility.Collapsed;
+        AddChoicesGrid.Visibility = isError ? Visibility.Collapsed : Visibility.Visible;
+        QuickActionsPanel.Visibility = isError ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void SetRecentRefreshProgressVisible(bool isVisible)
@@ -1170,7 +1306,8 @@ public sealed class RecentMediaItemViewModel : INotifyPropertyChanged
 
     public RecentMediaItemViewModel(
         MediaLibraryItem item,
-        string unknownArtist = "")
+        string unknownArtist = "",
+        string remainingFormat = "{0}")
     {
         Id = item.Id;
         FilePath = item.Path;
@@ -1184,7 +1321,24 @@ public sealed class RecentMediaItemViewModel : INotifyPropertyChanged
         Album = item.Album;
         ThumbnailPath = item.ThumbnailPath;
         PlaybackPosition = item.PlaybackPosition;
-        LinkedFilePath = item.LinkedFilePath;
+        BackdropPath = item.BackdropPath;
+        Subtitle = item.Kind == MediaLibraryItemKind.Audio
+            ? Artist
+            : item.ProductionYear?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? string.Empty;
+        // Shelf posters: video keeps the 2:3 poster ratio, audio the square album cover.
+        var posterWidth = (double)Microsoft.UI.Xaml.Application.Current.Resources["KoukeiHomePosterWidth"];
+        ArtworkHeight = item.Kind == MediaLibraryItemKind.Audio ? posterWidth : posterWidth * 1.5;
+        if (item.Duration is { TotalSeconds: > 0 } duration && item.PlaybackPosition is { } position)
+        {
+            Progress = Math.Clamp(position / duration, 0, 1);
+            RemainingText = string.Format(remainingFormat, FormatRemaining(duration - position));
+        }
+        else
+        {
+            RemainingText = Subtitle;
+        }
+
+        PreferredAttachmentPath = MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind);
         _thumbnailSource = CreateThumbnailSource(item.ThumbnailPath);
         _hasPresentedThumbnail = _thumbnailSource is not null;
     }
@@ -1209,7 +1363,24 @@ public sealed class RecentMediaItemViewModel : INotifyPropertyChanged
 
     public TimeSpan? PlaybackPosition { get; }
 
-    public string? LinkedFilePath { get; }
+    public string Subtitle { get; }
+
+    public double ArtworkHeight { get; }
+
+    /// <summary>Wide artwork for the 继续 card; falls back to the thumbnail.</summary>
+    public string? BackdropPath { get; }
+
+    /// <summary>How much of the item has been played, 0 to 1.</summary>
+    public double Progress { get; }
+
+    public string RemainingText { get; }
+
+    private static string FormatRemaining(TimeSpan remaining) =>
+        remaining.TotalHours >= 1
+            ? $"{(int)remaining.TotalHours}:{remaining.Minutes:00}:{remaining.Seconds:00}"
+            : $"{remaining.Minutes}:{remaining.Seconds:00}";
+
+    public string? PreferredAttachmentPath { get; }
 
     public ImageSource? ThumbnailSource => _thumbnailSource;
 

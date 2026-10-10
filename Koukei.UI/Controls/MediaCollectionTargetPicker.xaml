@@ -1,0 +1,21 @@
+<UserControl x:Class="Koukei.UI.Controls.MediaCollectionTargetPicker"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <StackPanel Spacing="8">
+  <ComboBox x:Name="Mode" x:Uid="CollectionTarget_TargetMode" HorizontalAlignment="Stretch" SelectionChanged="ModeChanged">
+   <ComboBoxItem x:Uid="CollectionTarget_ExistingOption" />
+   <ComboBoxItem x:Uid="CollectionTarget_NewOption" />
+   <ComboBoxItem x:Name="NoneOption" x:Uid="CollectionTarget_NoneOption" />
+  </ComboBox>
+  <StackPanel x:Name="ExistingPanel" Spacing="8">
+   <AutoSuggestBox Style="{StaticResource KoukeiSearchBoxStyle}" x:Name="Search" x:Uid="CollectionTarget_Search" TextChanged="SearchChanged" QuerySubmitted="SearchSubmitted" />
+   <!-- A bounded viewport retains native virtualization within the editor. -->
+   <ListView x:Name="Candidates" x:Uid="CollectionTarget_Candidates" MaxHeight="240" DisplayMemberPath="Label" SelectionChanged="CandidateChanged" />
+   <Button x:Name="More" x:Uid="CollectionTarget_More" Click="MoreClicked" Visibility="Collapsed" />
+   <Button x:Name="Retry" x:Uid="CollectionTarget_Retry" Click="RetryClicked" Visibility="Collapsed" />
+  </StackPanel>
+  <TextBox x:Name="NewName" x:Uid="CollectionTarget_NewName" TextChanged="NameChanged" Visibility="Collapsed" />
+  <TextBlock x:Name="Status" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextWrapping="Wrap" />
+ </StackPanel>
+</UserControl>
+

@@ -31,7 +31,13 @@ public sealed class FfmpegVideoMediaInfoService(IFfmpegMediaProbe mediaProbe) : 
             audio is null ? null : MapAudioStream(audio),
             mediaInfo.VideoTrackCount,
             mediaInfo.AudioTrackCount,
-            mediaInfo.SubtitleTrackCount);
+            mediaInfo.SubtitleTrackCount,
+            mediaInfo.Streams
+                .Where(static stream => stream.Kind is FfmpegMediaStreamKind.Video or
+                    FfmpegMediaStreamKind.Audio or FfmpegMediaStreamKind.Subtitle)
+                .OrderBy(stream => stream.Index)
+                .Select(MapTrack)
+                .ToArray());
     }
 
     private static string? GetMediaTitle(FfmpegMediaInfo mediaInfo)
@@ -80,6 +86,42 @@ public sealed class FfmpegVideoMediaInfoService(IFfmpegMediaProbe mediaProbe) : 
             stream.SampleRate,
             stream.BitRate);
     }
+
+    private static VideoMediaTrackInfo MapTrack(FfmpegMediaStreamInfo stream)
+    {
+        var kind = stream.Kind switch
+        {
+            FfmpegMediaStreamKind.Video => VideoMediaTrackKind.Video,
+            FfmpegMediaStreamKind.Audio => VideoMediaTrackKind.Audio,
+            FfmpegMediaStreamKind.Subtitle => VideoMediaTrackKind.Subtitle,
+            _ => throw new ArgumentOutOfRangeException(nameof(stream))
+        };
+        return new VideoMediaTrackInfo(
+            stream.Index,
+            kind,
+            GetTag(stream.Tags, "title"),
+            GetTag(stream.Tags, "language", "lang"),
+            stream.CodecName,
+            stream.CodecProfile,
+            stream.Duration,
+            stream.BitRate,
+            stream.IsDefault,
+            IsForced(stream),
+            stream.Width,
+            stream.Height,
+            stream.FrameRate,
+            stream.PixelFormat,
+            stream.Rotation,
+            stream.ChannelCount,
+            stream.ChannelLayout,
+            stream.SampleRate,
+            stream.BitsPerSample);
+    }
+
+    private static bool IsForced(FfmpegMediaStreamInfo stream) =>
+        stream.Tags.TryGetValue("forced", out var forced) &&
+        (string.Equals(forced, "1", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(forced, "true", StringComparison.OrdinalIgnoreCase));
 
     private static string? GetTag(
         IReadOnlyDictionary<string, string> tags,

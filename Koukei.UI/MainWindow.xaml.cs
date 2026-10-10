@@ -1,8 +1,9 @@
 using Koukei.Audio;
-using Koukei.Bus.Models;
-using Koukei.Bus.Services;
+using Koukei.Application.Models;
+using Koukei.Application.Services;
 using Koukei.UI.Controls;
 using Koukei.UI.Helpers;
+using Koukei.UI.Navigation;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Input;
@@ -69,20 +70,10 @@ public sealed partial class MainWindow : Window
     private const double PlaybackQueueDefaultWidth = 340;
     private const double PlaybackQueueMinimumWidth = 260;
     private const double PlaybackQueueMaximumWidth = 640;
-    private const double PlaybackQueueMinimumContentWidth = 420;
     private const double PlaybackQueueResizeHandleWidth = 8;
-    private const double PlaybackQueueOuterMargin = 8;
-    private const double PlaybackQueueOuterRightMargin = 4;
     private const string PlaybackQueueWidthSettingKey = "PlaybackQueueSidebarWidth";
-    private static readonly TimeSpan AudioSeekDebounceDelay = TimeSpan.FromMilliseconds(80);
-    private static readonly TimeSpan AudioVolumeDebounceDelay = TimeSpan.FromMilliseconds(50);
-    private static readonly TimeSpan AudioSeekConfirmationTimeout = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan AudioSeekStaleStateGuardDelay = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan AudioProgressUpdateInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan PlaybackLoadingFeedbackDelay = TimeSpan.FromMilliseconds(150);
     private static readonly TimeSpan PlaybackLoadingMinimumVisibleDuration = TimeSpan.FromMilliseconds(180);
-    private const double AudioSeekConfirmationToleranceSeconds = 0.75;
-    private const double AudioVolumeConfirmationTolerance = 0.5;
     private const double AudioShortcutVolumeStep = 5;
     private const int VirtualKeyMediaNextTrack = 0xB0;
     private const int VirtualKeyMediaPreviousTrack = 0xB1;
@@ -90,74 +81,48 @@ public sealed partial class MainWindow : Window
     private const int VirtualKeyVolumeDown = 0xAE;
     private const int VirtualKeyVolumeUp = 0xAF;
     private const int VirtualKeyMediaPlayPause = 0xB3;
-    private readonly IAudioPlaybackService _audioPlaybackService;
     private readonly PlaybackCoordinator _playbackCoordinator;
     private readonly ResourceLoader _resourceLoader = new();
     private readonly UISettings _uiSettings = new();
-    private readonly object _audioStateDispatchLock = new();
-    private readonly DispatcherQueueTimer _audioProgressTimer;
     private AudioPlaybackState _audioPlaybackState = AudioPlaybackState.Empty;
-    private AudioPlaybackState? _pendingAudioPlaybackState;
-    private CancellationTokenSource? _audioSeekCancellation;
-    private CancellationTokenSource? _audioVolumeCancellation;
     private CancellationTokenSource? _audioPlayerBarMotionCancellation;
-    private CancellationTokenSource? _audioExpandedMotionCancellation;
-    private CancellationTokenSource? _playbackQueueMotionCancellation;
-    private CancellationTokenSource? _audioLyricsLoadCancellation;
-    private CancellationTokenSource? _audioLyricsStateMotionCancellation;
     private CancellationTokenSource? _audioLoadingFeedbackCancellation;
-    private CancellationTokenSource? _audioMetadataMotionCancellation;
     private DateTimeOffset? _audioLoadingFeedbackShownAt;
-    private double? _pendingAudioSeekPosition;
-    private double? _confirmedAudioSeekPosition;
-    private double? _pendingAudioVolume;
-    private DateTimeOffset _audioSeekStaleStateGuardUntil;
-    private bool _isAudioExpanded;
+    private bool _isAudioExpanded => RootFrame.Content is AudioPlayerPage;
+    private readonly AudioPlayerSession _audioSession;
     private bool _isClosed;
     private bool _isAudioPlayerBarVisible;
     private bool _isAudioPlayerReady;
     private bool _isAudioSeekDragging;
     private bool _isAudioVolumeAdjusting;
     private bool _isAudioVolumeSliderInputHooked;
-    private bool _isAudioStateDispatchPending;
     private bool _isUpdatingAudioControls;
     private bool _isAudioLoadingFeedbackRequested;
     private bool _isAudioLoadingFeedbackEnding;
     private bool _isSystemColorsSubscribed;
-    private bool _isPlaybackQueueSidebarOpen;
-    private bool _isPlaybackQueueSidebarClosing;
+    private bool _isPlaybackQueueSidebarOpen => PlaybackQueuePopup?.IsOpen == true;
     private bool _isPlaybackQueueSidebarBusy;
     private bool _playbackQueueShowsItems;
     private int _trackedPlaybackQueueCurrentIndex = -1;
     private string? _trackedPlaybackQueueCurrentPath;
     private int _playbackQueueDragOriginalIndex = -1;
     private double _playbackQueueSidebarWidth = PlaybackQueueDefaultWidth;
+    private double _shellResponsiveWidth;
     private uint? _playbackQueueResizePointerId;
     private double _playbackQueueResizeStartX;
     private double _playbackQueueResizeStartWidth;
-    private double _lastAudibleAudioVolume = 100;
     private long _audioMetadataVersion;
     private long _audioArtworkMotionVersion;
     private string? _audioArtworkPath;
     private string? _displayedAudioMediaPath;
-    private long _audioExpandedFocusRestoreVersion;
-    private long _audioPlaybackStateTimestamp;
-    private long _displayedAudioDurationSecond = -1;
     private long _displayedAudioPositionSecond = -1;
-    private long _pendingAudioPlaybackStateTimestamp;
-    private long _audioSeekRequestVersion;
-    private int _activeAudioLyricIndex = -1;
     private string _requestedAudioPlayPauseGlyph = "\uE768";
     private string _requestedAudioMuteGlyph = "\uE767";
     private bool _displayedShuffleEnabled;
     private AudioRepeatMode _displayedRepeatMode = AudioRepeatMode.Off;
-    private UIElement? _audioLyricsVisibleSurface;
-    private bool _hasSynchronizedAudioLyrics;
     private PlaybackQueueSidebarItem? _playbackQueueDraggedItem;
     private Control? _playbackQueueFocusRestoreElement;
-    private Control? _audioExpandedFocusRestoreElement;
 
-    public ObservableCollection<AudioLyricLineViewModel> AudioLyricLines { get; } = [];
 
     public ObservableCollection<PlaybackQueueSidebarItem> PlaybackQueueSidebarItems { get; } = [];
 
@@ -173,6 +138,7 @@ public sealed partial class MainWindow : Window
 
     // Flag to track if navigation was triggered by NavigationView to avoid circular updates
     private bool _isNavigatingFromNavView = false;
+    private bool _isSynchronizingNavigationSelection;
 
     // Playlist library instance
     //private readonly PlaylistLibrary _playlistLibrary;
@@ -180,29 +146,25 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         this.InitializeComponent();
+        NavigationViewControl.CompactModeThresholdWidth = ResponsiveLayout.CompactUpperBound;
+        NavigationViewControl.ExpandedModeThresholdWidth = ResponsiveLayout.MediumUpperBound;
         MainRoot.AddHandler(
             UIElement.KeyDownEvent,
             new KeyEventHandler(MainRoot_KeyDown),
             handledEventsToo: true);
         MotionHelper.SetInstant(AudioPlayerBar, 0, new Vector3(0, 12, 0));
-        MotionHelper.SetInstant(AudioExpandedLayer, 0, new Vector3(0, 16, 0));
-        MotionHelper.SetVisibleInstant(ExpandedLyricsList, isVisible: false);
-        MotionHelper.SetVisibleInstant(ExpandedLyricsLoadingPanel, isVisible: false);
-        MotionHelper.SetVisibleInstant(ExpandedLyricsEmptyPanel, isVisible: true);
-        _audioLyricsVisibleSurface = ExpandedLyricsEmptyPanel;
         MotionHelper.SetVisibleInstant(PlaybackQueueSidebarList, isVisible: false);
         MotionHelper.SetVisibleInstant(PlaybackQueueSidebarEmptyPanel, isVisible: true);
-        _audioProgressTimer = DispatcherQueue.CreateTimer();
-        _audioProgressTimer.Interval = AudioProgressUpdateInterval;
-        _audioProgressTimer.IsRepeating = true;
-        _audioProgressTimer.Tick += AudioProgressTimer_Tick;
-        _audioPlaybackService = App.Services.GetRequiredService<IAudioPlaybackService>();
         _playbackCoordinator = App.Services.GetRequiredService<PlaybackCoordinator>();
-        _audioPlaybackService.StateChanged += AudioPlaybackService_StateChanged;
-        _audioPlaybackService.MediaChanged += AudioPlaybackService_MediaChanged;
+        _audioSession = App.Services.GetRequiredService<AudioPlayerSession>();
+        _audioSession.Start(DispatcherQueue);
+        _audioSession.StateChanged += AudioSession_StateChanged;
+        _audioSession.PositionChanged += AudioSession_PositionChanged;
+        _audioSession.MediaChanged += AudioSession_MediaChanged;
         _playbackCoordinator.PlaybackQueueChanged += PlaybackCoordinator_PlaybackQueueChanged;
         _playbackCoordinator.AudioPlaybackOptionsChanged += PlaybackCoordinator_AudioPlaybackOptionsChanged;
         Closed += MainWindow_Closed;
+        AppWindow.Closing += MainWindow_Closing;
         MainRoot.ActualThemeChanged += MainRoot_ActualThemeChanged;
         SubscribeSystemAppearanceEvents();
         ApplyAudioSeekBarPalette();
@@ -217,6 +179,7 @@ public sealed partial class MainWindow : Window
         //_playlistLibrary = new PlaylistLibrary();
 
         RootFrame.Navigated += OnRootFrameNavigated;
+        RootFrame.NavigationFailed += OnNavigationFailed;
         NavigationViewControl.SelectedItem = Home;
 
         if (AppWindow.Presenter is not OverlappedPresenter windowPresenter)
@@ -225,6 +188,7 @@ public sealed partial class MainWindow : Window
         }
         WindowPresenter = windowPresenter;
         CurrentWindowState = WindowPresenter.State;
+        ApplyMinimumWindowSize();
         AdjustNavigationViewMargin(force: true);
         AppWindow.Changed += MainWindow_AppWindowChanged;
     }
@@ -232,6 +196,36 @@ public sealed partial class MainWindow : Window
     private void MainWindow_AppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
         AdjustNavigationViewMargin();
+        if (args.DidPositionChange || args.DidPresenterChange)
+        {
+            ApplyMinimumWindowSize();
+        }
+    }
+
+    private void ApplyMinimumWindowSize()
+    {
+        if (WindowPresenter is null)
+        {
+            return;
+        }
+
+        var rasterizationScale = MainRoot.XamlRoot?.RasterizationScale ?? 1d;
+        var nonClientWidth = Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width);
+        var nonClientHeight = Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
+        var minimumWidth = (int)Math.Ceiling(
+            ResponsiveLayout.MainWindowMinimumWidth * rasterizationScale) + nonClientWidth;
+        var minimumHeight = (int)Math.Ceiling(
+            ResponsiveLayout.MainWindowMinimumHeight * rasterizationScale) + nonClientHeight;
+
+        if (WindowPresenter.PreferredMinimumWidth != minimumWidth)
+        {
+            WindowPresenter.PreferredMinimumWidth = minimumWidth;
+        }
+
+        if (WindowPresenter.PreferredMinimumHeight != minimumHeight)
+        {
+            WindowPresenter.PreferredMinimumHeight = minimumHeight;
+        }
     }
 
     private void AdjustNavigationViewMargin(bool? force = null)
@@ -253,28 +247,48 @@ public sealed partial class MainWindow : Window
         this.Title = "Koukei";
         this.ExtendsContentIntoTitleBar = true;
         this.SetTitleBar(TitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
     }
 
     private void OnPaneDisplayModeChanged(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args)
     {
         TitleBar.IsPaneToggleButtonVisible = sender.PaneDisplayMode != NavigationViewPaneDisplayMode.Top;
+        // Like the NavigationView's own content grid: the card is rounded and outlined on the
+        // left only while a pane sits beside it.
+        var paneBeside = args.DisplayMode != NavigationViewDisplayMode.Minimal;
+        PageCard.CornerRadius = paneBeside ? new CornerRadius(8, 0, 0, 0) : new CornerRadius(0);
+        PageCard.BorderThickness = paneBeside ? new Thickness(1, 1, 0, 0) : new Thickness(0, 1, 0, 0);
+        RefreshAudioPlayerNavigationLayout();
+    }
+
+    private void OnNavigationPaneVisibilityChanged(NavigationView sender, object args)
+    {
+        RefreshAudioPlayerNavigationLayout();
+    }
+
+    private void RefreshAudioPlayerNavigationLayout()
+    {
+        if (!_isClosed && CompactPlayerLayout is not null && RootFrame is not null)
+        {
+            UpdateAudioPlayerResponsiveLayout(RootFrame.ActualWidth);
+        }
     }
 
     public Frame GetRootFrame()
     {
         RootFrame.Language = Windows.Globalization.ApplicationLanguages.Languages[0];
-        RootFrame.NavigationFailed += OnNavigationFailed;
         return RootFrame;
     }
 
     private static void OnNavigationFailed(object sender, NavigationFailedEventArgs e)
     {
-        throw new Exception("Failed to load Page " + e.SourcePageType.FullName);
+        App.WriteStartupDiagnostic("Failed to load Page " + e.SourcePageType.FullName, e.Exception);
+        throw new InvalidOperationException("Failed to load Page " + e.SourcePageType.FullName, e.Exception);
     }
 
     public void Navigate(Type pageType, object? targetPageArguments = null, NavigationTransitionInfo? navigationTransitionInfo = null)
     {
-        if (RootFrame.CurrentSourcePageType == pageType)
+        if (IsCurrentNavigationTarget(pageType, targetPageArguments))
         {
             return;
         }
@@ -283,6 +297,41 @@ public sealed partial class MainWindow : Window
             ? new SuppressNavigationTransitionInfo()
             : navigationTransitionInfo ?? new EntranceNavigationTransitionInfo();
         RootFrame.Navigate(pageType, targetPageArguments, transition);
+    }
+
+    private bool IsCurrentNavigationTarget(Type pageType, object? targetPageArguments)
+    {
+        if (RootFrame.CurrentSourcePageType != pageType)
+        {
+            return false;
+        }
+
+        if (targetPageArguments is MediaLibraryNavigationRoute requestedRoute)
+        {
+            return RootFrame.Content is MediaCategoryPage { Route: { } currentRoute } &&
+                currentRoute == requestedRoute;
+        }
+
+        if (targetPageArguments is MediaCollectionNavigationRoute requestedCollectionRoute)
+        {
+            return RootFrame.Content is MediaCollectionDetailPage { Route: { } currentCollectionRoute } &&
+                currentCollectionRoute == requestedCollectionRoute;
+        }
+
+
+        if (targetPageArguments is MediaDetailNavigationRoute requestedDetailRoute)
+        {
+            return RootFrame.Content is MediaDetailPage { Route: { } currentDetailRoute } &&
+                currentDetailRoute == requestedDetailRoute;
+        }
+
+        if (targetPageArguments is VideoDetailNavigationRoute requestedVideoRoute)
+        {
+            return RootFrame.Content is VideoDetailPage { Route: { } currentVideoRoute } &&
+                currentVideoRoute == requestedVideoRoute;
+        }
+
+        return true;
     }
 
     //#region Playlist Navigation Management
@@ -365,50 +414,91 @@ public sealed partial class MainWindow : Window
 
     public void EnsureNavigationSelection(string id)
     {
-        foreach (var rawGroup in this.NavigationView.MenuItems)
+        if (string.IsNullOrWhiteSpace(id) ||
+            !TryFindNavigationItem(NavigationView.MenuItems, id, out var item, out var ancestors))
         {
-            if (rawGroup is not NavigationViewItem group)
-            {
-                return;
-            }
-            foreach (var rawItem in group.MenuItems)
-            {
-                if (rawItem is not NavigationViewItem item)
-                {
-                    return;
-                }
-                if ((string)item.Tag == id)
-                {
-                    group.IsExpanded = true;
-                    NavigationView.SelectedItem = item;
-                    item.IsSelected = true;
-                    return;
-                }
-                else if (item.MenuItems.Count > 0)
-                {
-                    foreach (var rawInnerItem in item.MenuItems)
-                    {
-                        if (rawInnerItem is not NavigationViewItem innerItem)
-                        {
-                            return;
-                        }
-                        if ((string)innerItem.Tag != id)
-                        {
-                            return;
-                        }
-                        group.IsExpanded = true;
-                        item.IsExpanded = true;
-                        NavigationView.SelectedItem = innerItem;
-                        innerItem.IsSelected = true;
-                        return;
-                    }
-                }
-            }
+            return;
         }
+
+        foreach (var ancestor in ancestors)
+        {
+            ancestor.IsExpanded = true;
+        }
+
+        SynchronizeNavigationSelection(item);
+    }
+
+    private static bool TryFindNavigationItem(
+        IList<object> items,
+        string id,
+        out NavigationViewItem item,
+        out IReadOnlyList<NavigationViewItem> ancestors)
+    {
+        var path = new List<NavigationViewItem>();
+        if (TryFindNavigationItem(items, id, path, out item))
+        {
+            ancestors = path;
+            return true;
+        }
+
+        ancestors = [];
+        item = null!;
+        return false;
+    }
+
+    private static bool TryFindNavigationItem(
+        IList<object> items,
+        string id,
+        List<NavigationViewItem> path,
+        out NavigationViewItem result)
+    {
+        foreach (var rawItem in items)
+        {
+            if (rawItem is not NavigationViewItem item)
+            {
+                continue;
+            }
+
+            var itemNavigationKey = item.Tag as string;
+            if (string.Equals(itemNavigationKey, id, StringComparison.Ordinal))
+            {
+                result = item;
+                return true;
+            }
+
+            path.Add(item);
+            if (TryFindNavigationItem(item.MenuItems, id, path, out result))
+            {
+                return true;
+            }
+
+            path.RemoveAt(path.Count - 1);
+        }
+
+        result = null!;
+        return false;
     }
 
     private void OnNavigationViewControlLoaded(object sender, RoutedEventArgs e)
     {
+        // Follow the shell's actual corner shape, including Minimal/Top visual states.
+        // Clip the page host, not individual banners, so full-bleed artwork stays inside it.
+        for (DependencyObject parent = VisualTreeHelper.GetParent(RootFrame);
+             parent is not null && parent != NavigationViewControl;
+             parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (parent is Grid { Name: "ContentGrid" })
+            {
+                RootFrame.SetBinding(RoundedClip.CornerRadiusProperty, new Microsoft.UI.Xaml.Data.Binding
+                {
+                    Source = PageCard,
+                    Path = new PropertyPath(nameof(Grid.CornerRadius)),
+                    Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay
+                });
+                break;
+            }
+        }
+
         // Delay necessary to ensure NavigationView visual state can match navigation
         Task.Delay(500).ContinueWith(_ => this.NavigationViewLoaded?.Invoke(), TaskScheduler.FromCurrentSynchronizationContext());
 
@@ -418,6 +508,10 @@ public sealed partial class MainWindow : Window
             AutomationProperties.SetAutomationId(settingsItem, "NavSettings");
         }
         navigationView?.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, OnIsPaneOpenChanged);
+        if (navigationView is not null)
+        {
+            UpdateShellResponsiveLayout(navigationView.ActualWidth);
+        }
 
         // Load playlists after NavigationView is loaded
         //_ = LoadPlaylistsAsync();
@@ -457,6 +551,11 @@ public sealed partial class MainWindow : Window
 
     private void OnNavigationViewSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
+        if (_isSynchronizingNavigationSelection)
+        {
+            return;
+        }
+
         if (args.IsSettingsSelected)
         {
             if (RootFrame.CurrentSourcePageType == typeof(SettingsPage))
@@ -469,6 +568,32 @@ public sealed partial class MainWindow : Window
         else
         {
             var selectedItem = args.SelectedItemContainer;
+            if (selectedItem == VideoLibrary || selectedItem == AudioLibrary)
+            {
+                // 视频 and 音频 open on the tab the user last had open in that family.
+                var family = selectedItem == AudioLibrary
+                    ? MediaLibraryItemKind.Audio
+                    : MediaLibraryItemKind.Video;
+                if (CurrentFamily() == family)
+                {
+                    return;
+                }
+
+                _isNavigatingFromNavView = true;
+                if (_lastFamilyTarget.TryGetValue(family, out var target) && target is PlaylistsNavigationRoute)
+                {
+                    Navigate(typeof(PlaylistsPage), target);
+                }
+                else
+                {
+                    Navigate(typeof(MediaCategoryPage), target ?? new MediaLibraryNavigationRoute(
+                        family,
+                        family == MediaLibraryItemKind.Audio ? MediaLibraryCategory.Music : MediaLibraryCategory.Movie));
+                }
+
+                return;
+            }
+
             if (selectedItem == Home)
             {
                 if (RootFrame.CurrentSourcePageType == typeof(HomePage))
@@ -477,33 +602,6 @@ public sealed partial class MainWindow : Window
                 }
                 _isNavigatingFromNavView = true;
                 Navigate(typeof(HomePage));
-            }
-            else if (selectedItem == VideoLibrary)
-            {
-                if (RootFrame.CurrentSourcePageType == typeof(VideoLibraryPage))
-                {
-                    return;
-                }
-                _isNavigatingFromNavView = true;
-                Navigate(typeof(VideoLibraryPage));
-            }
-            else if (selectedItem == AudioLibrary)
-            {
-                if (RootFrame.CurrentSourcePageType == typeof(AudioLibraryPage))
-                {
-                    return;
-                }
-                _isNavigatingFromNavView = true;
-                Navigate(typeof(AudioLibraryPage));
-            }
-            else if (selectedItem == Playlists)
-            {
-                if (RootFrame.CurrentSourcePageType == typeof(PlaylistsPage))
-                {
-                    return;
-                }
-                _isNavigatingFromNavView = true;
-                Navigate(typeof(PlaylistsPage));
             }
             //else if (selectedItem?.Tag is Guid playlistId)
             //{
@@ -518,6 +616,7 @@ public sealed partial class MainWindow : Window
     {
         // Update back button visibility
         TitleBar.IsBackButtonVisible = RootFrame.CanGoBack;
+        ApplyAudioPlaybackState(_audioSession.State, 0);
 
         // If navigation was not triggered by NavigationView (e.g., back navigation), 
         // need to sync NavigationView's selected item
@@ -525,27 +624,47 @@ public sealed partial class MainWindow : Window
         {
             var pageType = e.SourcePageType;
 
-            if (pageType == typeof(HomePage))
+            if (pageType == typeof(MediaCategoryPage) &&
+                e.Parameter is MediaLibraryNavigationRoute mediaRoute)
             {
-                NavigationViewControl.SelectedItem = Home;
+                SynchronizeMediaNavigationSelection(mediaRoute);
             }
-            else if (pageType == typeof(VideoLibraryPage))
+            else if (pageType == typeof(MediaCategoryPage) &&
+                e.Parameter is MediaCollectionAddItemsNavigationRoute addItemsRoute)
             {
-                MediaLibrary.IsExpanded = true;
-                NavigationViewControl.SelectedItem = VideoLibrary;
+                SynchronizeCollectionOwnerNavigationSelection(addItemsRoute.OwnerRoute);
             }
-            else if (pageType == typeof(AudioLibraryPage))
+            else if (pageType == typeof(MediaCollectionDetailPage) &&
+                e.Parameter is MediaCollectionNavigationRoute collectionRoute)
             {
-                MediaLibrary.IsExpanded = true;
-                NavigationViewControl.SelectedItem = AudioLibrary;
+                SynchronizeCollectionOwnerNavigationSelection(collectionRoute.OwnerRoute);
             }
-            else if (pageType == typeof(PlaylistsPage))
+            else if (pageType == typeof(MediaDetailPage) &&
+                e.Parameter is MediaDetailNavigationRoute detailRoute)
             {
-                NavigationViewControl.SelectedItem = Playlists;
+                SynchronizeCollectionOwnerNavigationSelection(detailRoute.OwnerRoute);
             }
-            else if (pageType == typeof(PlaylistDetailPage))
+            else if (pageType == typeof(VideoDetailPage) &&
+                e.Parameter is VideoDetailNavigationRoute videoRoute)
             {
-                NavigationViewControl.SelectedItem = Playlists;
+                SynchronizeCollectionOwnerNavigationSelection(videoRoute.OwnerRoute);
+            }
+            else if (pageType == typeof(PersonDetailPage) &&
+                e.Parameter is PersonDetailNavigationRoute personRoute)
+            {
+                SynchronizeMediaNavigationSelection(personRoute.LibraryRoute);
+            }
+            else if (pageType == typeof(HomePage))
+            {
+                SynchronizeNavigationSelection(Home);
+            }
+            else if (pageType == typeof(StudioDetailPage) && e.Parameter is StudioDetailNavigationRoute studioRoute)
+            {
+                SynchronizeMediaNavigationSelection(studioRoute.LibraryRoute);
+            }
+            else if (pageType == typeof(PlaylistsPage) && e.Parameter is PlaylistsNavigationRoute playlistsRoute)
+            {
+                SynchronizeNavigationSelection(FamilyNavigationItem(playlistsRoute.Family));
             }
             //else if (pageType == typeof(PlaylistDetailPage))
             //{
@@ -572,12 +691,100 @@ public sealed partial class MainWindow : Window
             //}
             else if (pageType == typeof(SettingsPage))
             {
-                NavigationViewControl.SelectedItem = NavigationViewControl.SettingsItem;
+                SynchronizeNavigationSelection(NavigationViewControl.SettingsItem);
             }
+        }
+
+        // 需处理 has no navigation item; nothing stays highlighted while it is open.
+        if (e.SourcePageType == typeof(MediaAttentionPage))
+        {
+
+            _isSynchronizingNavigationSelection = true;
+            try { NavigationViewControl.SelectedItem = null; }
+            finally { _isSynchronizingNavigationSelection = false; }
         }
 
         // Reset flag
         _isNavigatingFromNavView = false;
+        RememberFamilyTarget(e.Parameter);
+        UpdateShellPageBar();
+        // Frame.Navigated runs before the page's OnNavigatedTo, where pages build their bar.
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.High, UpdateShellPageBar);
+        ApplyShellResponsiveLayoutToCurrentPage();
+    }
+
+    private void SynchronizeMediaNavigationSelection(MediaLibraryNavigationRoute route) =>
+        SynchronizeNavigationSelection(FamilyNavigationItem(route.Family));
+
+    private NavigationViewItem FamilyNavigationItem(MediaLibraryItemKind family) =>
+        family == MediaLibraryItemKind.Audio ? AudioLibrary : VideoLibrary;
+
+    private readonly Dictionary<MediaLibraryItemKind, object> _lastFamilyTarget = [];
+
+    private MediaLibraryItemKind? CurrentFamily() => RootFrame.Content switch
+    {
+        MediaCategoryPage { Route: { } route } => route.Family,
+        PlaylistsPage { Route: { } route } => route.Family,
+        _ => null
+    };
+
+    /// <summary>Remembers the tab a family page was left on, so 视频 / 音频 reopen it.</summary>
+    private void RememberFamilyTarget(object? parameter)
+    {
+        switch (parameter)
+        {
+            case MediaLibraryNavigationRoute { Category: not null } route:
+                _lastFamilyTarget[route.Family] = route;
+                break;
+            case PlaylistsNavigationRoute route:
+                _lastFamilyTarget[route.Family] = route;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Shows the current page's tabs and commands on the window surface above the content
+    /// card. Pages without a bar get the card right below the title bar.
+    /// </summary>
+    private void UpdateShellPageBar()
+    {
+        var bar = (RootFrame.Content as IShellPageBarProvider)?.ShellPageBar;
+        if (!ReferenceEquals(ShellPageBarHost.Content, bar))
+        {
+            ShellPageBarHost.Content = bar;
+        }
+
+        ShellPageBarHost.Visibility = bar is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SynchronizeCollectionOwnerNavigationSelection(object ownerRoute)
+    {
+        if (ownerRoute is MediaLibraryNavigationRoute mediaRoute)
+        {
+            SynchronizeMediaNavigationSelection(mediaRoute);
+        }
+    }
+
+    private void SynchronizeNavigationSelection(object? item)
+    {
+        if (item is null || ReferenceEquals(NavigationViewControl.SelectedItem, item))
+        {
+            return;
+        }
+
+        _isSynchronizingNavigationSelection = true;
+        try
+        {
+            NavigationViewControl.SelectedItem = item;
+            if (item is NavigationViewItem navigationItem)
+            {
+                navigationItem.IsSelected = true;
+            }
+        }
+        finally
+        {
+            _isSynchronizingNavigationSelection = false;
+        }
     }
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
@@ -673,6 +880,11 @@ public sealed partial class MainWindow : Window
             palette.SliderThumb,
             palette.ChapterMarker,
             palette.AccentHover);
+        // Playback progress carries the brand gradient (AGENTS §5.2, §14.1); solid in high contrast.
+        if (Microsoft.UI.Xaml.Application.Current.Resources["KoukeiBrandGradientBrush"] is Brush progress)
+        {
+            CompactAudioSeekBar.ProgressBrush = progress;
+        }
     }
 
     private void InitializeAudioPlayerAccessibility()
@@ -711,12 +923,7 @@ public sealed partial class MainWindow : Window
         SetButtonDescription(CompactMoreButton, "AudioPlayer_More", "More playback options");
         SetButtonDescription(AudioNowPlayingButton, "AudioPlayer_Expand", "Open player details");
         SetButtonDescription(AudioCloseButton, "AudioPlayer_Close", "Close audio player");
-        SetButtonDescription(
-            AudioCollapseButton,
-            "AudioPlayer_Collapse",
-            "Close player details",
-            "AudioPlayer_ShortcutCloseDetails",
-            "Esc");
+
         AutomationProperties.SetName(
             CompactAudioSeekBar,
             GetAudioPlayerString("AudioPlayer_Seek", "Playback position"));
@@ -757,71 +964,6 @@ public sealed partial class MainWindow : Window
     {
         var value = _resourceLoader.GetString(resourceKey);
         return string.IsNullOrWhiteSpace(value) ? fallback : value;
-    }
-
-    private void AudioPlaybackService_StateChanged(object? sender, AudioPlaybackStateChangedEventArgs args)
-    {
-        if (_isClosed)
-        {
-            return;
-        }
-
-        var shouldDispatch = false;
-        lock (_audioStateDispatchLock)
-        {
-            _pendingAudioPlaybackState = args.State;
-            _pendingAudioPlaybackStateTimestamp = Stopwatch.GetTimestamp();
-            if (!_isAudioStateDispatchPending)
-            {
-                _isAudioStateDispatchPending = true;
-                shouldDispatch = true;
-            }
-        }
-
-        if (shouldDispatch && !DispatcherQueue.TryEnqueue(ApplyPendingAudioPlaybackState))
-        {
-            lock (_audioStateDispatchLock)
-            {
-                _isAudioStateDispatchPending = false;
-            }
-        }
-    }
-
-    private void ApplyPendingAudioPlaybackState()
-    {
-        AudioPlaybackState? state;
-        long stateTimestamp;
-        lock (_audioStateDispatchLock)
-        {
-            state = _pendingAudioPlaybackState;
-            stateTimestamp = _pendingAudioPlaybackStateTimestamp;
-            _pendingAudioPlaybackState = null;
-            _isAudioStateDispatchPending = false;
-        }
-
-        if (!_isClosed && state is not null)
-        {
-            ApplyAudioPlaybackState(state, stateTimestamp);
-        }
-    }
-
-    private void AudioPlaybackService_MediaChanged(object? sender, AudioMediaChangedEventArgs args)
-    {
-        if (_isClosed)
-        {
-            return;
-        }
-
-        _ = DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_isClosed)
-            {
-                return;
-            }
-
-            CancelPendingAudioSeek();
-            _ = ApplyAudioMetadataAsync(args.Metadata);
-        });
     }
 
     private void PlaybackCoordinator_PlaybackQueueChanged(object? sender, EventArgs args)
@@ -1003,156 +1145,31 @@ public sealed partial class MainWindow : Window
 
     private void ApplyAudioPlaybackState(AudioPlaybackState state, long stateTimestamp)
     {
-        if (_isClosed)
-        {
-            return;
-        }
-
+        if (_isClosed) return;
         _audioPlaybackState = state;
-        _audioPlaybackStateTimestamp = stateTimestamp;
         UpdateAudioLoadingFeedback(state.Status == AudioPlaybackStatus.Loading);
-        var hasMedia = state.Status != AudioPlaybackStatus.None;
-        if (!hasMedia)
-        {
-            CancelPendingAudioVolume();
-            StopAudioProgressTimer();
-            _displayedAudioDurationSecond = -1;
-            _displayedAudioPositionSecond = -1;
-            _audioMetadataVersion++;
-            CancelMotion(ref _audioMetadataMotionCancellation);
-            _displayedAudioMediaPath = null;
-            CancelAudioLyricsLoad();
-            ResetAudioLyrics();
-            ClearAudioArtwork();
-            SetAudioExpanded(false, animate: false);
-            SetAudioPlayerBarVisible(false, animate: true);
-            return;
-        }
-
-        UpdateAudioProgressTimerState();
-        SetAudioPlayerBarVisible(true, animate: true);
-
+        SetAudioPlayerBarVisible(_audioSession.HasMedia && RootFrame.Content is not AudioPlayerPage, animate: false);
+        if (!_audioSession.HasMedia) { ClearAudioArtwork(); return; }
         _isUpdatingAudioControls = true;
         try
         {
-            var duration = Math.Max(0, state.Duration);
-            var position = GetProjectedAudioPosition(state, stateTimestamp);
-            var maximum = Math.Max(1, duration);
-            CompactAudioSeekBar.Maximum = maximum;
-            CompactAudioSeekBar.IsEnabled = state.IsSeekable && duration > 0;
-
-            if (!_isAudioSeekDragging)
-            {
-                var displayedPosition = position;
-                if (_pendingAudioSeekPosition is double pendingPosition)
-                {
-                    if (Math.Abs(position - pendingPosition) <= AudioSeekConfirmationToleranceSeconds)
-                    {
-                        _pendingAudioSeekPosition = null;
-                        _confirmedAudioSeekPosition = pendingPosition;
-                        _audioSeekStaleStateGuardUntil =
-                            DateTimeOffset.UtcNow + AudioSeekStaleStateGuardDelay;
-                    }
-                    else
-                    {
-                        displayedPosition = pendingPosition;
-                    }
-                }
-                else if (_confirmedAudioSeekPosition is double confirmedPosition)
-                {
-                    if (DateTimeOffset.UtcNow < _audioSeekStaleStateGuardUntil &&
-                        Math.Abs(position - confirmedPosition) > AudioSeekConfirmationToleranceSeconds)
-                    {
-                        displayedPosition = confirmedPosition;
-                    }
-                    else
-                    {
-                        _confirmedAudioSeekPosition = null;
-                    }
-                }
-
-                UpdateAudioSeekVisual(displayedPosition);
-            }
-
-            var durationSecond = (long)Math.Floor(duration);
-            if (_displayedAudioDurationSecond != durationSecond)
-            {
-                _displayedAudioDurationSecond = durationSecond;
-                CompactDurationText.Text = FormatMediaTime(duration);
-            }
-
-            var engineVolume = Math.Clamp(state.Volume, 0, 100);
-            var displayedVolume = engineVolume;
-            var pendingVolume = _pendingAudioVolume;
-            var hasPendingVolume = pendingVolume.HasValue;
-            if (pendingVolume is double requestedVolume)
-            {
-                if (Math.Abs(engineVolume - requestedVolume) <=
-                    AudioVolumeConfirmationTolerance)
-                {
-                    _pendingAudioVolume = null;
-                    hasPendingVolume = false;
-                }
-                else
-                {
-                    displayedVolume = requestedVolume;
-                }
-            }
-
-            if (_isAudioVolumeAdjusting && !hasPendingVolume &&
-                CompactVolumeSlider is not null)
-            {
-                displayedVolume = CompactVolumeSlider.Value;
-            }
-
-            if (CompactVolumeSlider is not null)
-            {
-                CompactVolumeSlider.Value = displayedVolume;
-            }
-
-            if (CompactVolumeValueText is not null)
-            {
-                CompactVolumeValueText.Text = $"{displayedVolume:0}%";
-            }
-            if (!hasPendingVolume && !_isAudioVolumeAdjusting && engineVolume > 0)
-            {
-                _lastAudibleAudioVolume = Math.Clamp(engineVolume, 1, 100);
-            }
-            var isPlaying = state.Status == AudioPlaybackStatus.Playing;
-            var playGlyph = isPlaying ? "\uE769" : "\uE768";
-            SetAudioPlayPauseGlyph(playGlyph);
-            var playDescription = isPlaying
-                ? GetAudioPlayerString("AudioPlayer_Pause", "Pause")
-                : GetAudioPlayerString("AudioPlayer_Play", "Play");
-            SetDynamicButtonDescription(
-                CompactPlayPauseButton,
-                playDescription,
-                GetAudioPlayerString(
-                    "AudioPlayer_ShortcutPlayPause",
-                    "Space / Ctrl+P"));
-
-            var muteGlyph = state.IsMuted || state.Volume <= 0 ? "\uE74F" : "\uE767";
-            SetAudioMuteGlyph(muteGlyph);
+            CompactAudioSeekBar.Maximum = Math.Max(1, state.Duration);
+            CompactAudioSeekBar.IsEnabled = _audioSession.CanSeek;
+            if (!_isAudioSeekDragging) UpdateAudioSeekVisual(_audioSession.Position);
+            CompactDurationText.Text = FormatMediaTime(state.Duration);
+            if (CompactVolumeSlider is not null) CompactVolumeSlider.Value = _audioSession.Volume;
+            if (CompactVolumeValueText is not null) CompactVolumeValueText.Text = $"{_audioSession.Volume:0}%";
+            var playing = state.Status == AudioPlaybackStatus.Playing;
+            SetAudioPlayPauseGlyph(playing ? "\uE769" : "\uE768");
+            SetDynamicButtonDescription(CompactPlayPauseButton,
+                GetAudioPlayerString(playing ? "AudioPlayer_Pause" : "AudioPlayer_Play", playing ? "Pause" : "Play"),
+                GetAudioPlayerString("AudioPlayer_ShortcutPlayPause", "Space / Ctrl+P"));
+            SetAudioMuteGlyph(state.IsMuted || _audioSession.Volume <= 0 ? "\uE74F" : "\uE767");
             UpdateAudioVolumeButtonDescription();
-
-            var controlsEnabled = state.Status is AudioPlaybackStatus.Playing or
-                AudioPlaybackStatus.Paused or AudioPlaybackStatus.Stopped;
-            CompactPlayPauseButton.IsEnabled = controlsEnabled;
-            CompactMuteButton.IsEnabled = controlsEnabled;
-            if (CompactVolumeSlider is not null)
-            {
-                CompactVolumeSlider.IsEnabled = controlsEnabled;
-            }
-
-            SetLiveRegionText(ExpandedAudioStatusText, state.ErrorMessage ?? string.Empty);
-            ExpandedAudioStatusText.Visibility = string.IsNullOrWhiteSpace(state.ErrorMessage)
-                ? Visibility.Collapsed
-                : Visibility.Visible;
+            CompactPlayPauseButton.IsEnabled = CompactMuteButton.IsEnabled = _audioSession.CanControl;
+            if (CompactVolumeSlider is not null) CompactVolumeSlider.IsEnabled = _audioSession.CanControl;
         }
-        finally
-        {
-            _isUpdatingAudioControls = false;
-        }
+        finally { _isUpdatingAudioControls = false; }
     }
 
     private void SetAudioPlayPauseGlyph(string glyph)
@@ -1321,70 +1338,6 @@ public sealed partial class MainWindow : Window
         cancellation.Dispose();
     }
 
-    private void AudioProgressTimer_Tick(DispatcherQueueTimer sender, object args)
-    {
-        if (_isClosed ||
-            _audioPlaybackState.Status != AudioPlaybackStatus.Playing ||
-            _isAudioSeekDragging)
-        {
-            return;
-        }
-
-        if (_pendingAudioSeekPosition is double pendingPosition)
-        {
-            UpdateAudioSeekVisual(pendingPosition);
-            return;
-        }
-
-        var position = GetProjectedAudioPosition(
-            _audioPlaybackState,
-            _audioPlaybackStateTimestamp);
-        if (_confirmedAudioSeekPosition is double confirmedPosition &&
-            DateTimeOffset.UtcNow < _audioSeekStaleStateGuardUntil)
-        {
-            position = Math.Max(position, confirmedPosition);
-        }
-
-        UpdateAudioSeekVisual(position);
-    }
-
-    private static double GetProjectedAudioPosition(AudioPlaybackState state, long stateTimestamp)
-    {
-        var duration = Math.Max(0, state.Duration);
-        var position = double.IsFinite(state.Position) ? Math.Max(0, state.Position) : 0;
-        if (state.Status == AudioPlaybackStatus.Playing && stateTimestamp != 0)
-        {
-            var elapsed = Stopwatch.GetElapsedTime(stateTimestamp).TotalSeconds;
-            position += elapsed * Math.Clamp(state.Speed, 0.25, 4);
-        }
-
-        return duration > 0
-            ? Math.Clamp(position, 0, duration)
-            : position;
-    }
-
-    private void UpdateAudioProgressTimerState()
-    {
-        if (!_isClosed && _audioPlaybackState.Status == AudioPlaybackStatus.Playing)
-        {
-            if (!_audioProgressTimer.IsRunning)
-            {
-                _audioProgressTimer.Start();
-            }
-            return;
-        }
-
-        StopAudioProgressTimer();
-    }
-
-    private void StopAudioProgressTimer()
-    {
-        if (_audioProgressTimer.IsRunning)
-        {
-            _audioProgressTimer.Stop();
-        }
-    }
-
     private static void SetDynamicButtonDescription(
         FrameworkElement element,
         string value,
@@ -1442,7 +1395,6 @@ public sealed partial class MainWindow : Window
             item => item.IsCurrent &&
                 item.Kind == MediaLibraryItemKind.Audio &&
                 string.Equals(item.FilePath, metadata.FilePath, StringComparison.OrdinalIgnoreCase));
-        _ = LoadAudioLyricsAsync(metadata, version, currentQueueItem?.LinkedFilePath);
         var unknownArtist = GetAudioPlayerString("AudioPlayer_UnknownArtist", "Unknown artist");
         var artistSource = currentQueueItem?.MediaId is not null
             ? currentQueueItem.Artist
@@ -1486,8 +1438,8 @@ public sealed partial class MainWindow : Window
                     try
                     {
                         using var scope = App.Services.CreateScope();
-                        var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-                        await library.SetThumbnailAsync(mediaId, thumbnailPath);
+                        var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
+                        await files.SetThumbnailFileAsync(mediaId, thumbnailPath);
                         _playbackCoordinator.UpdateQueueItemThumbnail(
                             mediaId,
                             metadata.FilePath,
@@ -1566,108 +1518,14 @@ public sealed partial class MainWindow : Window
     private void ApplyAudioArtistAndAlbum(string artist, string album)
     {
         CompactAudioArtistText.Text = artist;
-        ExpandedAudioArtistText.Text = artist;
         LongTextToolTip.SetText(CompactAudioArtistText, artist);
-        LongTextToolTip.SetText(ExpandedAudioArtistText, artist);
-        ExpandedAudioAlbumText.Text = album;
-        LongTextToolTip.SetText(ExpandedAudioAlbumText, album);
     }
 
-    private void ApplyAudioMetadataText(
-        string? title,
-        string filePath,
-        string artist,
-        string album,
-        bool animate,
-        bool hadPreviousMetadata)
+    private void ApplyAudioMetadataText(string? title, string filePath, string artist, string album, bool animate, bool hadPreviousMetadata)
     {
-        CancelMotion(ref _audioMetadataMotionCancellation);
-        if (!animate || !MotionHelper.AnimationsEnabled)
-        {
-            ApplyAudioTitle(title, filePath);
-            ApplyAudioArtistAndAlbum(artist, album);
-            MotionHelper.SetVisibleInstant(
-                CompactAudioMetadataPanel,
-                isVisible: true);
-            MotionHelper.SetVisibleInstant(
-                ExpandedAudioMetadataPanel,
-                isVisible: true);
-            return;
-        }
-
-        var cancellation = new CancellationTokenSource();
-        _audioMetadataMotionCancellation = cancellation;
-        _ = AnimateAudioMetadataTextAsync(
-            title,
-            filePath,
-            artist,
-            album,
-            hadPreviousMetadata,
-            cancellation);
-    }
-
-    private async Task AnimateAudioMetadataTextAsync(
-        string? title,
-        string filePath,
-        string artist,
-        string album,
-        bool hadPreviousMetadata,
-        CancellationTokenSource cancellation)
-    {
-        try
-        {
-            if (hadPreviousMetadata)
-            {
-                await Task.WhenAll(
-                    MotionHelper.HideAsync(
-                        CompactAudioMetadataPanel,
-                        MotionPreset.Fast,
-                        MotionDirection.Up,
-                        distance: 8,
-                        collapse: false,
-                        cancellationToken: cancellation.Token),
-                    MotionHelper.HideAsync(
-                        ExpandedAudioMetadataPanel,
-                        MotionPreset.Fast,
-                        MotionDirection.Up,
-                        distance: 8,
-                        collapse: false,
-                        cancellationToken: cancellation.Token));
-            }
-
-            if (!ReferenceEquals(_audioMetadataMotionCancellation, cancellation) ||
-                cancellation.IsCancellationRequested)
-            {
-                return;
-            }
-
-            ApplyAudioTitle(title, filePath);
-            ApplyAudioArtistAndAlbum(artist, album);
-            await Task.WhenAll(
-                MotionHelper.ShowAsync(
-                    CompactAudioMetadataPanel,
-                    MotionPreset.Standard,
-                    MotionDirection.Down,
-                    distance: 8,
-                    cancellationToken: cancellation.Token),
-                MotionHelper.ShowAsync(
-                    ExpandedAudioMetadataPanel,
-                    MotionPreset.Standard,
-                    MotionDirection.Down,
-                    distance: 8,
-                    cancellationToken: cancellation.Token));
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        finally
-        {
-            if (ReferenceEquals(_audioMetadataMotionCancellation, cancellation))
-            {
-                _audioMetadataMotionCancellation = null;
-                cancellation.Dispose();
-            }
-        }
+        ApplyAudioTitle(title, filePath);
+        ApplyAudioArtistAndAlbum(artist, album);
+        MotionHelper.SetVisibleInstant(CompactAudioMetadataPanel, true);
     }
 
     private void ApplyAudioTitle(string? title, string filePath)
@@ -1676,302 +1534,25 @@ public sealed partial class MainWindow : Window
             ? Path.GetFileNameWithoutExtension(filePath)
             : title.Trim();
         CompactAudioTitleText.Text = displayTitle;
-        ExpandedAudioTitleText.Text = displayTitle;
         var titleToolTipText = LongTextToolTip.CreateMediaText(displayTitle, filePath);
         LongTextToolTip.SetText(CompactAudioTitleText, titleToolTipText);
-        LongTextToolTip.SetText(ExpandedAudioTitleText, titleToolTipText);
     }
 
     private void ClearAudioArtwork()
     {
-        var motionVersion = ++_audioArtworkMotionVersion;
+        _audioArtworkMotionVersion++;
         _audioArtworkPath = null;
-        if (_isClosed ||
-            !MotionHelper.AnimationsEnabled ||
-            (CompactArtworkImage.Source is null && ExpandedArtworkImage.Source is null))
-        {
-            MotionHelper.SetVisibleInstant(CompactArtworkImage, isVisible: false);
-            MotionHelper.SetVisibleInstant(ExpandedArtworkImage, isVisible: false);
-            MotionHelper.SetVisibleInstant(CompactArtworkFallback, isVisible: true);
-            MotionHelper.SetVisibleInstant(ExpandedArtworkFallback, isVisible: true);
-            CompactArtworkImage.Source = null;
-            ExpandedArtworkImage.Source = null;
-            return;
-        }
-
-        _ = ClearAudioArtworkAsync(motionVersion);
-    }
-
-    private async Task ClearAudioArtworkAsync(long motionVersion)
-    {
-        await Task.WhenAll(
-            MotionHelper.CrossFadeAsync(
-                CompactArtworkImage,
-                CompactArtworkFallback,
-                MotionPreset.Fast,
-                MotionDirection.None),
-            MotionHelper.CrossFadeAsync(
-                ExpandedArtworkImage,
-                ExpandedArtworkFallback,
-                MotionPreset.Fast,
-                MotionDirection.None));
-        if (motionVersion != _audioArtworkMotionVersion)
-        {
-            return;
-        }
-
         CompactArtworkImage.Source = null;
-        ExpandedArtworkImage.Source = null;
+        MotionHelper.SetVisibleInstant(CompactArtworkImage, false);
+        MotionHelper.SetVisibleInstant(CompactArtworkFallback, true);
     }
 
     private void ApplyAudioArtworkSource(BitmapImage source, string? artworkPath)
     {
-        ArgumentNullException.ThrowIfNull(source);
-
         _audioArtworkMotionVersion++;
         _audioArtworkPath = artworkPath;
         CompactArtworkImage.Source = source;
-        ExpandedArtworkImage.Source = source;
-        _ = Task.WhenAll(
-            MotionHelper.CrossFadeAsync(
-                CompactArtworkFallback,
-                CompactArtworkImage,
-                MotionPreset.Standard,
-                MotionDirection.None),
-            MotionHelper.CrossFadeAsync(
-                ExpandedArtworkFallback,
-                ExpandedArtworkImage,
-                MotionPreset.Standard,
-                MotionDirection.None));
-    }
-
-    private async Task LoadAudioLyricsAsync(
-        AudioMediaMetadata metadata,
-        long metadataVersion,
-        string? linkedLyricsFilePath)
-    {
-        if (_isClosed)
-        {
-            return;
-        }
-
-        var cancellation = new CancellationTokenSource();
-        var previousCancellation = _audioLyricsLoadCancellation;
-        _audioLyricsLoadCancellation = cancellation;
-        previousCancellation?.Cancel();
-        previousCancellation?.Dispose();
-
-        ResetAudioLyrics(showLoading: true);
-        try
-        {
-            var document = await AudioLyricsLoader.LoadAsync(
-                metadata.FilePath,
-                metadata.Lyrics,
-                linkedLyricsFilePath,
-                cancellation.Token);
-            if (_isClosed ||
-                cancellation.IsCancellationRequested ||
-                metadataVersion != _audioMetadataVersion ||
-                !ReferenceEquals(_audioLyricsLoadCancellation, cancellation))
-            {
-                return;
-            }
-
-            _hasSynchronizedAudioLyrics = document.IsSynchronized;
-            foreach (var line in document.Lines)
-            {
-                AudioLyricLines.Add(new AudioLyricLineViewModel(line));
-            }
-
-            if (AudioLyricLines.Count == 0)
-            {
-                SetAudioLyricsSurface(ExpandedLyricsEmptyPanel, animate: true);
-                return;
-            }
-
-            SetAudioLyricsSurface(ExpandedLyricsList, animate: true);
-            ExpandedLyricsSourceText.Text = document.Source switch
-            {
-                AudioLyricsSource.Sidecar => GetAudioPlayerString("AudioPlayer_LyricsSourceSidecar", "LRC"),
-                AudioLyricsSource.Embedded => GetAudioPlayerString("AudioPlayer_LyricsSourceEmbedded", "Embedded"),
-                _ => string.Empty
-            };
-            ExpandedLyricsSourceText.Visibility = string.IsNullOrWhiteSpace(ExpandedLyricsSourceText.Text)
-                ? Visibility.Collapsed
-                : Visibility.Visible;
-            UpdateActiveAudioLyric(GetProjectedAudioPosition(
-                _audioPlaybackState,
-                _audioPlaybackStateTimestamp));
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-        }
-        catch
-        {
-            if (metadataVersion == _audioMetadataVersion &&
-                ReferenceEquals(_audioLyricsLoadCancellation, cancellation))
-            {
-                ResetAudioLyrics();
-            }
-        }
-        finally
-        {
-            if (ReferenceEquals(_audioLyricsLoadCancellation, cancellation))
-            {
-                _audioLyricsLoadCancellation = null;
-            }
-
-            cancellation.Dispose();
-        }
-    }
-
-    private void ResetAudioLyrics(bool showLoading = false)
-    {
-        AudioLyricLines.Clear();
-        _activeAudioLyricIndex = -1;
-        _hasSynchronizedAudioLyrics = false;
-        ExpandedLyricsSourceText.Text = string.Empty;
-        ExpandedLyricsSourceText.Visibility = Visibility.Collapsed;
-        SetAudioLyricsSurface(
-            showLoading ? ExpandedLyricsLoadingPanel : ExpandedLyricsEmptyPanel,
-            animate: true);
-    }
-
-    private void SetAudioLyricsSurface(UIElement target, bool animate)
-    {
-        if (ReferenceEquals(_audioLyricsVisibleSurface, target))
-        {
-            return;
-        }
-
-        var previous = _audioLyricsVisibleSurface;
-        _audioLyricsVisibleSurface = target;
-        CancelMotion(ref _audioLyricsStateMotionCancellation);
-        if (!animate || !MotionHelper.AnimationsEnabled)
-        {
-            MotionHelper.SetVisibleInstant(
-                ExpandedLyricsList,
-                ReferenceEquals(target, ExpandedLyricsList));
-            MotionHelper.SetVisibleInstant(
-                ExpandedLyricsLoadingPanel,
-                ReferenceEquals(target, ExpandedLyricsLoadingPanel));
-            MotionHelper.SetVisibleInstant(
-                ExpandedLyricsEmptyPanel,
-                ReferenceEquals(target, ExpandedLyricsEmptyPanel));
-            return;
-        }
-
-        var cancellation = new CancellationTokenSource();
-        _audioLyricsStateMotionCancellation = cancellation;
-        _ = AnimateAudioLyricsSurfaceAsync(previous, target, cancellation);
-    }
-
-    private async Task AnimateAudioLyricsSurfaceAsync(
-        UIElement? previous,
-        UIElement target,
-        CancellationTokenSource cancellation)
-    {
-        try
-        {
-            await MotionHelper.CrossFadeAsync(
-                previous,
-                target,
-                MotionPreset.Standard,
-                MotionDirection.Down,
-                cancellation.Token);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        finally
-        {
-            if (ReferenceEquals(_audioLyricsStateMotionCancellation, cancellation))
-            {
-                _audioLyricsStateMotionCancellation = null;
-                cancellation.Dispose();
-            }
-        }
-    }
-
-    private void CancelAudioLyricsLoad()
-    {
-        var cancellation = _audioLyricsLoadCancellation;
-        _audioLyricsLoadCancellation = null;
-        cancellation?.Cancel();
-        cancellation?.Dispose();
-    }
-
-    private void UpdateActiveAudioLyric(double positionSeconds)
-    {
-        if (!_hasSynchronizedAudioLyrics || AudioLyricLines.Count == 0)
-        {
-            return;
-        }
-
-        var position = TimeSpan.FromSeconds(Math.Max(0, positionSeconds));
-        var lower = 0;
-        var upper = AudioLyricLines.Count - 1;
-        var activeIndex = -1;
-        while (lower <= upper)
-        {
-            var middle = lower + ((upper - lower) / 2);
-            if (AudioLyricLines[middle].Timestamp is { } timestamp && timestamp <= position)
-            {
-                activeIndex = middle;
-                lower = middle + 1;
-            }
-            else
-            {
-                upper = middle - 1;
-            }
-        }
-
-        if (activeIndex == _activeAudioLyricIndex)
-        {
-            return;
-        }
-
-        if (_activeAudioLyricIndex >= 0 && _activeAudioLyricIndex < AudioLyricLines.Count)
-        {
-            AudioLyricLines[_activeAudioLyricIndex].IsActive = false;
-        }
-
-        _activeAudioLyricIndex = activeIndex;
-        if (activeIndex < 0)
-        {
-            return;
-        }
-
-        var activeLine = AudioLyricLines[activeIndex];
-        activeLine.IsActive = true;
-        if (_isAudioExpanded)
-        {
-            ScrollActiveAudioLyricIntoView(activeLine, MotionIntent.PlaybackFollow);
-        }
-    }
-
-    private void ScrollActiveAudioLyricIntoView(
-        AudioLyricLineViewModel? activeLine,
-        MotionIntent intent)
-    {
-        activeLine ??= _activeAudioLyricIndex >= 0 &&
-                       _activeAudioLyricIndex < AudioLyricLines.Count
-            ? AudioLyricLines[_activeAudioLyricIndex]
-            : null;
-        if (activeLine is null)
-        {
-            return;
-        }
-
-        _ = DispatcherQueue.TryEnqueue(() =>
-        {
-            MotionHelper.BringIntoView(
-                ExpandedLyricsList,
-                activeLine,
-                intent,
-                ScrollIntoViewAlignment.Default,
-                verticalAlignmentRatio: 0.5);
-        });
+        _ = MotionHelper.CrossFadeAsync(CompactArtworkFallback, CompactArtworkImage, MotionPreset.Standard, MotionDirection.None);
     }
 
     private async void AudioPlayPauseButton_Click(object sender, RoutedEventArgs args)
@@ -1979,47 +1560,14 @@ public sealed partial class MainWindow : Window
         await RunAudioCommandAsync(ToggleAudioPlaybackAsync);
     }
 
-    private async Task ToggleAudioPlaybackAsync()
-    {
-        if (_audioPlaybackState.Status == AudioPlaybackStatus.Stopped &&
-            _audioPlaybackState.Duration > 0 &&
-            _audioPlaybackState.Position >= _audioPlaybackState.Duration - 0.1)
-        {
-            await _playbackCoordinator.ReplayCurrentAsync();
-            return;
-        }
-
-        await _audioPlaybackService.SetPausedAsync(
-            _audioPlaybackState.Status == AudioPlaybackStatus.Playing);
-    }
+    private Task ToggleAudioPlaybackAsync() => _audioSession.TogglePlaybackAsync();
 
     private async void AudioMuteButton_Click(object sender, RoutedEventArgs args)
     {
         await RunAudioCommandAsync(ToggleAudioMuteAsync);
     }
 
-    private async Task ToggleAudioMuteAsync()
-    {
-        var isEffectivelyMuted =
-            _audioPlaybackState.IsMuted || _audioPlaybackState.Volume <= 0;
-        if (!isEffectivelyMuted)
-        {
-            await _audioPlaybackService.SetMutedAsync(true);
-            return;
-        }
-
-        CancelPendingAudioVolume();
-        if (_audioPlaybackState.Volume <= 0)
-        {
-            await _audioPlaybackService.SetVolumeAsync(
-                Math.Clamp(_lastAudibleAudioVolume, 1, 100));
-        }
-
-        if (_audioPlaybackState.IsMuted)
-        {
-            await _audioPlaybackService.SetMutedAsync(false);
-        }
-    }
+    private Task ToggleAudioMuteAsync() => _audioSession.ToggleMuteAsync();
 
     private async void AudioPreviousButton_Click(object sender, RoutedEventArgs args)
     {
@@ -2088,208 +1636,144 @@ public sealed partial class MainWindow : Window
 
     private void SetPlaybackQueueSidebarVisible(bool isVisible)
     {
-        var wasVisible = _isPlaybackQueueSidebarOpen;
-        if (isVisible == wasVisible && !_isPlaybackQueueSidebarClosing)
+        if (isVisible == _isPlaybackQueueSidebarOpen)
         {
             return;
         }
 
-        if (isVisible && !wasVisible)
+        if (isVisible)
         {
             _playbackQueueFocusRestoreElement =
                 FocusManager.GetFocusedElement(MainRoot.XamlRoot) as Control ??
                 PlaybackQueueNavigationItem;
+            PlaybackQueuePopup.XamlRoot = MainRoot.XamlRoot;
+            UpdatePlaybackQueueLayout(MainRoot.ActualWidth);
         }
 
-        _playbackQueueMotionCancellation?.Cancel();
-        _playbackQueueMotionCancellation?.Dispose();
-        _playbackQueueMotionCancellation = new CancellationTokenSource();
+        PlaybackQueuePopup.IsOpen = isVisible;
+    }
 
-        _isPlaybackQueueSidebarOpen = isVisible;
-        _isPlaybackQueueSidebarClosing = !isVisible && wasVisible;
-        var availableWidth = MainContentGrid.ActualWidth > 0
-            ? MainContentGrid.ActualWidth
-            : MainRoot.ActualWidth;
-        var isOverlay = ResponsiveLayout.Resolve(availableWidth) is
-            UiBreakpoint.Compact or UiBreakpoint.Medium;
-
-        if (isVisible)
+    private void PlaybackQueuePopup_Opened(object sender, object args)
+    {
+        _ = DispatcherQueue.TryEnqueue(() =>
         {
-            _isPlaybackQueueSidebarClosing = false;
-            PlaybackQueueSidebar.Visibility = Visibility.Visible;
-            UpdatePlaybackQueueLayout(availableWidth);
-            _ = AnimatePlaybackQueueSidebarAsync(
-                isVisible: true,
-                isOverlay,
-                _playbackQueueMotionCancellation.Token);
-            _ = DispatcherQueue.TryEnqueue(() =>
+            if (_isClosed || !_isPlaybackQueueSidebarOpen)
             {
-                var focusTarget = PlaybackQueueSidebarList.Visibility == Visibility.Visible
-                    ? (Control)PlaybackQueueSidebarList
-                    : PlaybackQueueSidebarCloseButton;
-                focusTarget.Focus(FocusState.Programmatic);
-            });
+                return;
+            }
+
+            var focusTarget = PlaybackQueueSidebarList.Visibility == Visibility.Visible
+                ? (Control)PlaybackQueueSidebarList
+                : PlaybackQueueSidebarCloseButton;
+            focusTarget.Focus(FocusState.Programmatic);
             ScrollPlaybackQueueSidebarToCurrentItem(MotionIntent.InitialPosition);
-        }
-        else if (wasVisible)
+        });
+    }
+
+    private void PlaybackQueuePopup_Closed(object sender, object args)
+    {
+        CompletePlaybackQueueResize();
+        if (!_isClosed && !_isPlaybackQueueSidebarOpen)
         {
             RestorePlaybackQueueFocus();
-            PlaybackQueueResizeHandle.Visibility = Visibility.Collapsed;
-            _ = AnimatePlaybackQueueSidebarAsync(
-                isVisible: false,
-                isOverlay,
-                _playbackQueueMotionCancellation.Token);
         }
     }
 
-    private async Task AnimatePlaybackQueueSidebarAsync(
-        bool isVisible,
-        bool isOverlay,
-        CancellationToken cancellationToken)
+    private void PlaybackQueuePopupRoot_KeyDown(object sender, KeyRoutedEventArgs args)
     {
-        try
+        if (!args.Handled && args.Key == VirtualKey.Escape)
         {
-            if (isVisible)
-            {
-                var tasks = new List<Task>
-                {
-                    MotionHelper.ShowAsync(
-                        PlaybackQueueSidebar,
-                        MotionPreset.Panel,
-                        MotionDirection.Right,
-                        distance: isOverlay ? 16 : 12,
-                        cancellationToken: cancellationToken)
-                };
-
-                if (isOverlay)
-                {
-                    tasks.Add(MotionHelper.ShowAsync(
-                        PlaybackQueueOverlayScrim,
-                        MotionPreset.Standard,
-                        MotionDirection.None,
-                        distance: 0,
-                        cancellationToken: cancellationToken));
-                }
-                else
-                {
-                    MotionHelper.SetVisibleInstant(
-                        PlaybackQueueOverlayScrim,
-                        isVisible: false,
-                        isHitTestVisible: false);
-                }
-
-                await Task.WhenAll(tasks);
-                return;
-            }
-
-            var closingTasks = new List<Task>
-            {
-                MotionHelper.HideAsync(
-                    PlaybackQueueSidebar,
-                    MotionPreset.Panel,
-                    MotionDirection.Right,
-                    distance: isOverlay ? 16 : 12,
-                    cancellationToken: cancellationToken)
-            };
-            if (PlaybackQueueOverlayScrim.Visibility == Visibility.Visible)
-            {
-                closingTasks.Add(MotionHelper.HideAsync(
-                    PlaybackQueueOverlayScrim,
-                    MotionPreset.Standard,
-                    MotionDirection.None,
-                    distance: 0,
-                    cancellationToken: cancellationToken));
-            }
-
-            await Task.WhenAll(closingTasks);
-            if (cancellationToken.IsCancellationRequested || _isPlaybackQueueSidebarOpen)
-            {
-                return;
-            }
-
-            _isPlaybackQueueSidebarClosing = false;
-            UpdatePlaybackQueueLayout(
-                MainContentGrid.ActualWidth > 0
-                    ? MainContentGrid.ActualWidth
-                    : MainRoot.ActualWidth);
+            SetPlaybackQueueSidebarVisible(false);
+            args.Handled = true;
         }
-        catch (OperationCanceledException)
+
+        if (PlaybackQueuePopup.IsLightDismissEnabled)
         {
+            return;
         }
-        finally
+
+        if (args.Handled || args.Key != VirtualKey.Tab)
         {
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                _playbackQueueMotionCancellation?.Dispose();
-                _playbackQueueMotionCancellation = null;
-            }
+            return;
+        }
+
+        // Popup keeps its own tab scope even without light dismissal. Let keyboard users
+        // leave this modeless panel at either end without closing the queue.
+        var backwards = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) &
+            CoreVirtualKeyStates.Down) != 0;
+        var edge = backwards
+            ? FocusManager.FindFirstFocusableElement(PlaybackQueuePopupRoot)
+            : FocusManager.FindLastFocusableElement(PlaybackQueuePopupRoot);
+        if (FocusManager.GetFocusedElement(MainRoot.XamlRoot) is not DependencyObject focused ||
+            edge is not DependencyObject boundary || !IsDescendantOf(focused, boundary))
+        {
+            return;
+        }
+
+        var target = backwards
+            ? FocusManager.FindLastFocusableElement(MainSurfaceBorder)
+            : FocusManager.FindFirstFocusableElement(RootFrame);
+        if (target is Control control && control.Focus(FocusState.Keyboard))
+        {
+            args.Handled = true;
         }
     }
 
     private void UpdatePlaybackQueueLayout(double availableWidth)
     {
-        var isOverlay = ResponsiveLayout.Resolve(availableWidth) is
-            UiBreakpoint.Compact or UiBreakpoint.Medium;
-        var isLayoutOpen = _isPlaybackQueueSidebarOpen || _isPlaybackQueueSidebarClosing;
-
-        if (isOverlay)
+        if (PlaybackQueuePopupRoot is null || RootFrame.ActualWidth <= 0 || RootFrame.ActualHeight <= 0)
         {
-            Grid.SetColumn(PlaybackQueueSidebar, 0);
-            Grid.SetColumnSpan(PlaybackQueueSidebar, 3);
-            PlaybackQueueSidebar.HorizontalAlignment = HorizontalAlignment.Right;
-            PlaybackQueueSidebar.Margin = new Thickness(
-                PlaybackQueueOuterMargin,
-                0,
-                PlaybackQueueOuterRightMargin,
-                0);
-            var maximumOverlayWidth = Math.Max(
-                0,
-                availableWidth -
-                PlaybackQueueOuterMargin -
-                PlaybackQueueOuterRightMargin);
-            PlaybackQueueSidebar.Width = Math.Min(
-                maximumOverlayWidth,
-                Math.Max(
-                    PlaybackQueueMinimumWidth,
-                    Math.Min(420, availableWidth * 0.82)));
-            PlaybackQueueSidebarColumn.Width = new GridLength(0);
-            PlaybackQueueResizeColumn.Width = new GridLength(0);
-            PlaybackQueueResizeHandle.Visibility = Visibility.Collapsed;
-            PlaybackQueueOverlayScrim.Visibility = isLayoutOpen
-                ? Visibility.Visible
-                : Visibility.Collapsed;
             return;
         }
 
-        Grid.SetColumn(PlaybackQueueSidebar, 2);
-        Grid.SetColumnSpan(PlaybackQueueSidebar, 1);
-        PlaybackQueueSidebar.HorizontalAlignment = HorizontalAlignment.Stretch;
-        PlaybackQueueSidebar.Margin = new Thickness(
-            0,
-            0,
-            PlaybackQueueOuterRightMargin,
-            0);
-        PlaybackQueueSidebar.Width = double.NaN;
-        PlaybackQueueOverlayScrim.Visibility = Visibility.Collapsed;
-        PlaybackQueueResizeHandle.Visibility = _isPlaybackQueueSidebarOpen
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        PlaybackQueueResizeColumn.Width = isLayoutOpen
-            ? new GridLength(PlaybackQueueResizeHandleWidth)
-            : new GridLength(0);
-        PlaybackQueueSidebarColumn.Width = isLayoutOpen
-            ? new GridLength(ClampPlaybackQueueSidebarWidth(
-                _playbackQueueSidebarWidth,
-                availableWidth))
-            : new GridLength(0);
+        var hostWidth = RootFrame.ActualWidth;
+        var isCompact = ResponsiveLayout.Resolve(availableWidth) is
+            UiBreakpoint.Compact or UiBreakpoint.Medium;
+        // Enter narrow mode with a fresh popup session so native light dismissal
+        // installs its input handling before the queue is opened again.
+        if (isCompact && !PlaybackQueuePopup.IsLightDismissEnabled && _isPlaybackQueueSidebarOpen)
+        {
+            SetPlaybackQueueSidebarVisible(false);
+        }
+        PlaybackQueuePopup.IsLightDismissEnabled = isCompact;
+        PlaybackQueuePopup.LightDismissOverlayMode = isCompact
+            ? LightDismissOverlayMode.On : LightDismissOverlayMode.Off;
+        PlaybackQueuePopupRoot.TabFocusNavigation = isCompact
+            ? KeyboardNavigationMode.Cycle : KeyboardNavigationMode.Local;
+        var resizeWidth = PlaybackQueueResizeHandleWidth;
+        PlaybackQueueSidebar.Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources[
+            isCompact ? "KoukeiQueueDrawerStyle" : "KoukeiQueueDockStyle"];
+        PlaybackQueueResizeColumn.Width = new GridLength(resizeWidth);
+        PlaybackQueueResizeHandle.Visibility = Visibility.Visible;
+        // The stored width describes the visible rounded panel in both modes.
+        // Margins and the resize grip belong to the popup's surrounding space.
+        var panelMargin = PlaybackQueueSidebar.Margin;
+        var panelWidth = Math.Min(_playbackQueueSidebarWidth, GetPlaybackQueueMaximumPanelWidth(hostWidth, isCompact));
+        PlaybackQueuePopupRoot.Width = Math.Min(hostWidth,
+            panelWidth + panelMargin.Left + panelMargin.Right + resizeWidth);
+        PlaybackQueuePopupRoot.Height = Math.Max(0, RootFrame.ActualHeight - GetAudioPlayerBottomInset());
+        var origin = RootFrame.TransformToVisual(MainRoot).TransformPoint(default);
+        PlaybackQueuePopup.HorizontalOffset = origin.X + hostWidth - PlaybackQueuePopupRoot.Width;
+        PlaybackQueuePopup.VerticalOffset = origin.Y;
+    }
+
+    private void PlaybackQueueHost_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        UpdateAudioPlayerResponsiveLayout(args.NewSize.Width);
+        UpdateAudioOverlayLayout();
     }
 
     private void RestorePlaybackQueueFocus()
     {
-        var focusTarget = _playbackQueueFocusRestoreElement;
-        _playbackQueueFocusRestoreElement = null;
         _ = DispatcherQueue.TryEnqueue(() =>
         {
+            if (_isClosed || _isPlaybackQueueSidebarOpen)
+            {
+                return;
+            }
+
+            var focusTarget = _playbackQueueFocusRestoreElement;
+            _playbackQueueFocusRestoreElement = null;
             if (!TryFocusControl(focusTarget))
             {
                 FocusMainSurface();
@@ -2297,24 +1781,23 @@ public sealed partial class MainWindow : Window
         });
     }
 
-    private void PlaybackQueueOverlayScrim_Tapped(
-        object sender,
-        TappedRoutedEventArgs args)
+    private static double GetPlaybackQueueMaximumPanelWidth(double hostWidth, bool isCompact)
     {
-        SetPlaybackQueueSidebarVisible(false);
-        args.Handled = true;
+        var resources = Microsoft.UI.Xaml.Application.Current.Resources;
+        var margin = (Thickness)resources[isCompact ? "KoukeiQueueDrawerMargin" : "KoukeiQueueDockMargin"];
+        var outsideWidth = isCompact ? (double)resources["KoukeiQueueLightDismissMinimumWidth"] : 0;
+        var resizeWidth = PlaybackQueueResizeHandleWidth;
+        return Math.Max(0, Math.Min(PlaybackQueueMaximumWidth,
+            hostWidth - margin.Left - margin.Right - resizeWidth - outsideWidth));
     }
 
     private static double ClampPlaybackQueueSidebarWidth(
         double requestedWidth,
-        double windowWidth)
+        double windowWidth,
+        bool isCompact)
     {
-        var maximumWidth = Math.Min(
-            PlaybackQueueMaximumWidth,
-            Math.Max(
-                PlaybackQueueMinimumWidth,
-                windowWidth - PlaybackQueueMinimumContentWidth - PlaybackQueueResizeHandleWidth));
-        return Math.Clamp(requestedWidth, PlaybackQueueMinimumWidth, maximumWidth);
+        var maximumWidth = GetPlaybackQueueMaximumPanelWidth(windowWidth, isCompact);
+        return Math.Clamp(requestedWidth, Math.Min(PlaybackQueueMinimumWidth, maximumWidth), maximumWidth);
     }
 
     private void PlaybackQueueResizeHandle_PointerPressed(
@@ -2330,7 +1813,7 @@ public sealed partial class MainWindow : Window
 
         _playbackQueueResizePointerId = args.Pointer.PointerId;
         _playbackQueueResizeStartX = point.Position.X;
-        _playbackQueueResizeStartWidth = PlaybackQueueSidebarColumn.Width.Value;
+        _playbackQueueResizeStartWidth = PlaybackQueueSidebar.ActualWidth;
         resizeHandle.CapturePointer(args.Pointer);
         PlaybackQueueResizeIndicator.Width = 2;
         args.Handled = true;
@@ -2346,17 +1829,16 @@ public sealed partial class MainWindow : Window
             Windows.System.VirtualKey.Right => -24,
             _ => 0
         };
-        if (widthDelta == 0 ||
-            ResponsiveLayout.Resolve(MainContentGrid.ActualWidth) is
-                UiBreakpoint.Compact or UiBreakpoint.Medium)
+        if (widthDelta == 0)
         {
             return;
         }
 
         _playbackQueueSidebarWidth = ClampPlaybackQueueSidebarWidth(
-            _playbackQueueSidebarWidth + widthDelta,
-            MainContentGrid.ActualWidth);
-        PlaybackQueueSidebarColumn.Width = new GridLength(_playbackQueueSidebarWidth);
+            PlaybackQueueSidebar.ActualWidth + widthDelta,
+            RootFrame.ActualWidth,
+            PlaybackQueuePopup.IsLightDismissEnabled);
+        UpdatePlaybackQueueLayout(MainContentGrid.ActualWidth);
         SavePlaybackQueueSidebarWidth();
         args.Handled = true;
     }
@@ -2376,9 +1858,9 @@ public sealed partial class MainWindow : Window
             point.Position.X;
         _playbackQueueSidebarWidth = ClampPlaybackQueueSidebarWidth(
             requestedWidth,
-            MainRoot.ActualWidth);
-        PlaybackQueueSidebarColumn.Width =
-            new GridLength(_playbackQueueSidebarWidth);
+            RootFrame.ActualWidth,
+            PlaybackQueuePopup.IsLightDismissEnabled);
+        UpdatePlaybackQueueLayout(MainContentGrid.ActualWidth);
         args.Handled = true;
     }
 
@@ -2434,7 +1916,9 @@ public sealed partial class MainWindow : Window
             if (Windows.Storage.ApplicationData.Current.LocalSettings.Values[
                     PlaybackQueueWidthSettingKey] is double savedWidth)
             {
-                _playbackQueueSidebarWidth = savedWidth;
+                _playbackQueueSidebarWidth = double.IsFinite(savedWidth)
+                    ? Math.Clamp(savedWidth, PlaybackQueueMinimumWidth, PlaybackQueueMaximumWidth)
+                    : PlaybackQueueDefaultWidth;
             }
         }
         catch
@@ -2466,17 +1950,11 @@ public sealed partial class MainWindow : Window
 
         var queue = _playbackCoordinator.PlaybackQueue;
         var desiredItems = new List<PlaybackQueueSidebarItem>(queue.Count);
-        var stableKeyOccurrences = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < queue.Count; index++)
         {
             var item = queue[index];
-            var stableKeyRoot = item.MediaId is { } mediaId
-                ? mediaId.ToString("N")
-                : $"{(int)item.Kind}:{item.FilePath}";
-            stableKeyOccurrences.TryGetValue(stableKeyRoot, out var occurrence);
-            stableKeyOccurrences[stableKeyRoot] = occurrence + 1;
             desiredItems.Add(new PlaybackQueueSidebarItem(
-                $"{stableKeyRoot}\u001F{occurrence}",
+                item.QueueEntryId.ToString("N"),
                 item.Title,
                 item.FilePath,
                 item.IsCurrent,
@@ -2879,13 +2357,14 @@ public sealed partial class MainWindow : Window
             var playlist = await PlaylistPickerHelper.ChooseOrCreateAsync(
                 MainRoot.XamlRoot,
                 playlistBus,
+                scope.ServiceProvider.GetRequiredService<IMediaLifecycleBus>(),
                 GetAudioPlayerString);
             if (playlist is null)
             {
                 return;
             }
 
-            var result = await playlistBus.AddItemsAsync(playlist.Id, mediaIds);
+            var result = await playlistBus.AddItemsAsync(playlist.Id, mediaIds, playlist.Revision);
             SetLiveRegionText(
                 PlaybackQueueSidebarCountText,
                 string.Format(
@@ -3042,18 +2521,21 @@ public sealed partial class MainWindow : Window
         if (!animate || !MotionHelper.AnimationsEnabled)
         {
             MotionHelper.SetVisibleInstant(AudioPlayerBar, isVisible);
+            UpdateAudioOverlayLayout();
             return;
         }
 
         if (!isVisible && AudioPlayerBar.Visibility != Visibility.Visible)
         {
             MotionHelper.SetVisibleInstant(AudioPlayerBar, isVisible: false);
+            UpdateAudioOverlayLayout();
             return;
         }
 
         var motionCancellation = new CancellationTokenSource();
         _audioPlayerBarMotionCancellation = motionCancellation;
         _ = AnimateAudioPlayerBarAsync(isVisible, motionCancellation);
+        UpdateAudioOverlayLayout();
     }
 
     private async Task AnimateAudioPlayerBarAsync(
@@ -3091,6 +2573,7 @@ public sealed partial class MainWindow : Window
             {
                 _audioPlayerBarMotionCancellation = null;
                 motionCancellation.Dispose();
+                UpdateAudioOverlayLayout();
             }
         }
     }
@@ -3100,184 +2583,44 @@ public sealed partial class MainWindow : Window
         SetAudioExpanded(!_isAudioExpanded, animate: true);
     }
 
-    private void AudioCollapseButton_Click(object sender, RoutedEventArgs args)
-    {
-        SetAudioExpanded(false, animate: true);
-    }
-
-    private async void ExpandedLyricsList_ItemClick(object sender, ItemClickEventArgs args)
-    {
-        if (!_audioPlaybackState.IsSeekable ||
-            args.ClickedItem is not AudioLyricLineViewModel { Timestamp: { } timestamp })
-        {
-            return;
-        }
-
-        await QueueAudioSeekAsync(timestamp.TotalSeconds);
-    }
-
-    private void AudioExpandedBackdrop_Tapped(object sender, TappedRoutedEventArgs args)
-    {
-        SetAudioExpanded(false, animate: true);
-    }
-
-    private void AudioExpandedPanel_Tapped(object sender, TappedRoutedEventArgs args)
-    {
-        args.Handled = true;
-    }
-
     private void SetAudioExpanded(bool isExpanded, bool animate)
     {
-        if (_isAudioExpanded == isExpanded &&
-            AudioExpandedLayer.Visibility == (isExpanded ? Visibility.Visible : Visibility.Collapsed))
-        {
-            return;
-        }
-
-        if (isExpanded && !_isAudioExpanded)
-        {
-            _audioExpandedFocusRestoreVersion++;
-            _audioExpandedFocusRestoreElement =
-                FocusManager.GetFocusedElement(MainRoot.XamlRoot) as Control ??
-                AudioNowPlayingButton;
-        }
-
-        if (isExpanded)
-        {
-            UpdateAudioExpandedLayout(
-                MainContentGrid.ActualWidth > 0 ? MainContentGrid.ActualWidth : MainRoot.ActualWidth,
-                MainContentGrid.ActualHeight);
-        }
-
-        _isAudioExpanded = isExpanded;
-        CancelMotion(ref _audioExpandedMotionCancellation);
-
-        if (!animate || !MotionHelper.AnimationsEnabled)
-        {
-            MotionHelper.SetVisibleInstant(AudioExpandedLayer, isExpanded);
-            if (isExpanded)
-            {
-                ScrollActiveAudioLyricIntoView(
-                    activeLine: null,
-                    intent: MotionIntent.InitialPosition);
-                FocusAudioExpandedPanel();
-            }
-            else
-            {
-                RestoreAudioExpandedFocus();
-            }
-            return;
-        }
-
-        if (isExpanded)
-        {
-            ScrollActiveAudioLyricIntoView(
-                activeLine: null,
-                intent: MotionIntent.InitialPosition);
-            FocusAudioExpandedPanel();
-        }
-        else if (AudioExpandedLayer.Visibility != Visibility.Visible)
-        {
-            MotionHelper.SetVisibleInstant(AudioExpandedLayer, isVisible: false);
-            RestoreAudioExpandedFocus();
-            return;
-        }
-        else
-        {
-            RestoreAudioExpandedFocus();
-        }
-
-        var motionCancellation = new CancellationTokenSource();
-        _audioExpandedMotionCancellation = motionCancellation;
-        _ = AnimateAudioExpandedAsync(isExpanded, motionCancellation);
+        if (isExpanded) Navigate(typeof(AudioPlayerPage));
+        else if (RootFrame.Content is AudioPlayerPage) ReturnFromAudioPlayer();
     }
 
-    private async Task AnimateAudioExpandedAsync(
-        bool isExpanded,
-        CancellationTokenSource motionCancellation)
+    internal void ReturnFromAudioPlayer()
     {
-        try
+        if (RootFrame.CanGoBack) RootFrame.GoBack();
+        else Navigate(typeof(MediaCategoryPage), new MediaLibraryNavigationRoute(MediaLibraryItemKind.Audio, MediaLibraryCategory.Music));
+        DispatcherQueue.TryEnqueue(() =>
         {
-            if (isExpanded)
-            {
-                await MotionHelper.ShowAsync(
-                    AudioExpandedLayer,
-                    MotionPreset.Panel,
-                    MotionDirection.Down,
-                    distance: 16,
-                    cancellationToken: motionCancellation.Token);
-            }
-            else
-            {
-                await MotionHelper.HideAsync(
-                    AudioExpandedLayer,
-                    MotionPreset.Panel,
-                    MotionDirection.Down,
-                    distance: 16,
-                    cancellationToken: motionCancellation.Token);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        finally
-        {
-            if (ReferenceEquals(_audioExpandedMotionCancellation, motionCancellation))
-            {
-                _audioExpandedMotionCancellation = null;
-                motionCancellation.Dispose();
-            }
-        }
-    }
-
-    private void FocusAudioExpandedPanel()
-    {
-        _ = DispatcherQueue.TryEnqueue(() =>
-            AudioCollapseButton.Focus(FocusState.Programmatic));
-    }
-
-    private void RestoreAudioExpandedFocus()
-    {
-        var focusTarget = _audioExpandedFocusRestoreElement;
-        _audioExpandedFocusRestoreElement = null;
-        var restoreVersion = ++_audioExpandedFocusRestoreVersion;
-        _ = DispatcherQueue.TryEnqueue(() =>
-        {
-            if (restoreVersion != _audioExpandedFocusRestoreVersion ||
-                !_isAudioPlayerBarVisible ||
-                AudioPlayerBar.Visibility != Visibility.Visible)
-            {
-                return;
-            }
-
-            var currentFocus = FocusManager.GetFocusedElement(MainRoot.XamlRoot) as DependencyObject;
-            if (currentFocus is not null && !IsDescendantOf(currentFocus, AudioExpandedLayer))
-            {
-                // The user already moved focus elsewhere while the panel was closing.
-                return;
-            }
-
-            if (!TryFocusControl(focusTarget))
-            {
-                FocusMainSurface();
-            }
+            if (!_isClosed && !_isAudioExpanded && _audioSession.HasMedia)
+                AudioNowPlayingButton.Focus(FocusState.Programmatic);
         });
+    }
+
+    private void AudioSession_StateChanged(object? sender, EventArgs args)
+    {
+        ApplyAudioPlaybackState(_audioSession.State, 0);
+        UpdateAudioPlaybackModeControls();
+    }
+
+    private void AudioSession_PositionChanged(object? sender, EventArgs args)
+    {
+        if (!_isAudioSeekDragging) UpdateAudioSeekVisual(_audioSession.Position);
+    }
+
+    private void AudioSession_MediaChanged(object? sender, EventArgs args)
+    {
+        _isAudioSeekDragging = false;
+        if (_audioSession.Metadata is { } metadata) _ = ApplyAudioMetadataAsync(metadata);
     }
 
     private void MoveFocusOutsideAudioSurfaces()
     {
-        _audioExpandedFocusRestoreVersion++;
-        _audioExpandedFocusRestoreElement = null;
-        if (_isClosed ||
-            FocusManager.GetFocusedElement(MainRoot.XamlRoot) is not DependencyObject focusedElement ||
-            (!IsDescendantOf(focusedElement, AudioPlayerBar) &&
-             !IsDescendantOf(focusedElement, AudioExpandedLayer)))
-        {
-            return;
-        }
-
-        _ = DispatcherQueue.TryEnqueue(FocusMainSurface);
+        if (!_isClosed && FocusManager.GetFocusedElement(MainRoot.XamlRoot) is DependencyObject focused &&
+            IsDescendantOf(focused, AudioPlayerBar)) _ = DispatcherQueue.TryEnqueue(FocusMainSurface);
     }
 
     private void FocusMainSurface()
@@ -3331,6 +2674,12 @@ public sealed partial class MainWindow : Window
         _isAudioSeekDragging = true;
     }
 
+    private void AudioSeekBar_SeekCanceled(object? sender, EventArgs args)
+    {
+        _isAudioSeekDragging = false;
+        _audioSession.CancelPreview();
+    }
+
     private async void AudioSeekBar_SeekCompleted(
         object? sender,
         PlayerSeekBarSeekCompletedEventArgs args)
@@ -3353,90 +2702,13 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        _audioSession.PreviewSeek(args.NewValue);
         UpdateAudioSeekVisual(args.NewValue);
     }
 
-    private async Task QueueAudioSeekAsync(double seconds)
-    {
-        if (!double.IsFinite(seconds))
-        {
-            return;
-        }
+    private Task QueueAudioSeekAsync(double seconds) => _audioSession.SeekAsync(seconds);
 
-        var maximum = Math.Max(0, _audioPlaybackState.Duration);
-        var target = maximum > 0
-            ? Math.Clamp(seconds, 0, maximum)
-            : Math.Max(0, seconds);
-        var requestVersion = ++_audioSeekRequestVersion;
-        _pendingAudioSeekPosition = target;
-        _confirmedAudioSeekPosition = null;
-        UpdateAudioSeekVisual(target);
-
-        var cancellation = new CancellationTokenSource();
-        var previousCancellation = _audioSeekCancellation;
-        _audioSeekCancellation = cancellation;
-        previousCancellation?.Cancel();
-
-        try
-        {
-            await Task.Delay(AudioSeekDebounceDelay, cancellation.Token);
-            await _audioPlaybackService.SeekAbsoluteAsync(target, cancellation.Token);
-            await Task.Delay(AudioSeekConfirmationTimeout, cancellation.Token);
-
-            if (requestVersion == _audioSeekRequestVersion &&
-                _pendingAudioSeekPosition is not null)
-            {
-                _pendingAudioSeekPosition = null;
-                _confirmedAudioSeekPosition = null;
-                if (!_isAudioSeekDragging)
-                {
-                    UpdateAudioSeekVisual(GetProjectedAudioPosition(
-                        _audioPlaybackState,
-                        _audioPlaybackStateTimestamp));
-                }
-            }
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            if (requestVersion == _audioSeekRequestVersion)
-            {
-                _pendingAudioSeekPosition = null;
-                _confirmedAudioSeekPosition = null;
-                if (!_isAudioSeekDragging)
-                {
-                    UpdateAudioSeekVisual(GetProjectedAudioPosition(
-                        _audioPlaybackState,
-                        _audioPlaybackStateTimestamp));
-                }
-            }
-
-            SetLiveRegionText(ExpandedAudioStatusText, ex.Message);
-            ExpandedAudioStatusText.Visibility = Visibility.Visible;
-        }
-        finally
-        {
-            if (ReferenceEquals(_audioSeekCancellation, cancellation))
-            {
-                _audioSeekCancellation = null;
-            }
-
-            cancellation.Dispose();
-        }
-    }
-
-    private void CancelPendingAudioSeek()
-    {
-        _audioSeekRequestVersion++;
-        _pendingAudioSeekPosition = null;
-        _confirmedAudioSeekPosition = null;
-        _audioSeekStaleStateGuardUntil = default;
-        var cancellation = _audioSeekCancellation;
-        _audioSeekCancellation = null;
-        cancellation?.Cancel();
-    }
+    private void CancelPendingAudioSeek() => _audioSession.CancelPreview();
 
     private void UpdateAudioSeekVisual(double seconds)
     {
@@ -3459,7 +2731,6 @@ public sealed partial class MainWindow : Window
             _isUpdatingAudioControls = wasUpdating;
         }
 
-        UpdateActiveAudioLyric(position);
     }
 
     private async void AudioVolumeSlider_ValueChanged(
@@ -3471,74 +2742,17 @@ public sealed partial class MainWindow : Window
         {
             CompactVolumeValueText.Text = $"{targetVolume:0}%";
         }
-        if (targetVolume > 0)
-        {
-            _lastAudibleAudioVolume = Math.Clamp(targetVolume, 1, 100);
-        }
-
         if (!_isAudioPlayerReady || _isUpdatingAudioControls)
         {
             return;
         }
 
-        _pendingAudioVolume = targetVolume;
         await QueueAudioVolumeAsync(targetVolume);
     }
 
-    private async Task QueueAudioVolumeAsync(
-        double volume,
-        bool commitImmediately = false)
-    {
-        var targetVolume = Math.Clamp(volume, 0, 100);
-        _pendingAudioVolume = targetVolume;
-        var cancellation = new CancellationTokenSource();
-        var previousCancellation = _audioVolumeCancellation;
-        _audioVolumeCancellation = cancellation;
-        previousCancellation?.Cancel();
+    private Task QueueAudioVolumeAsync(double volume, bool commitImmediately = false) => _audioSession.SetVolumeAsync(volume, commitImmediately);
 
-        try
-        {
-            if (!commitImmediately)
-            {
-                await Task.Delay(AudioVolumeDebounceDelay, cancellation.Token);
-            }
-
-            await _audioPlaybackService.SetVolumeAsync(
-                targetVolume,
-                cancellation.Token);
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            if (ReferenceEquals(_audioVolumeCancellation, cancellation))
-            {
-                _pendingAudioVolume = null;
-            }
-
-            SetLiveRegionText(ExpandedAudioStatusText, ex.Message);
-            ExpandedAudioStatusText.Visibility = Visibility.Visible;
-        }
-        finally
-        {
-            if (ReferenceEquals(_audioVolumeCancellation, cancellation))
-            {
-                _audioVolumeCancellation = null;
-            }
-
-            cancellation.Dispose();
-        }
-    }
-
-    private void CancelPendingAudioVolume()
-    {
-        var cancellation = _audioVolumeCancellation;
-        _audioVolumeCancellation = null;
-        _pendingAudioVolume = null;
-        _isAudioVolumeAdjusting = false;
-        cancellation?.Cancel();
-    }
+    private void CancelPendingAudioVolume() { _isAudioVolumeAdjusting = false; }
 
     private void CompactVolumeFlyout_Loaded(object sender, RoutedEventArgs args)
     {
@@ -3546,7 +2760,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var displayedVolume = Math.Clamp(
-                _pendingAudioVolume ?? _audioPlaybackState.Volume,
+                _audioSession.Volume,
                 0,
                 100);
             CompactVolumeSlider.Value = displayedVolume;
@@ -3606,22 +2820,10 @@ public sealed partial class MainWindow : Window
 
         _isAudioVolumeAdjusting = false;
         var targetVolume = Math.Clamp(CompactVolumeSlider.Value, 0, 100);
-        _pendingAudioVolume = targetVolume;
         _ = QueueAudioVolumeAsync(targetVolume, commitImmediately: true);
     }
 
-    private async Task RunAudioCommandAsync(Func<Task> command)
-    {
-        try
-        {
-            await command();
-        }
-        catch (Exception ex)
-        {
-            SetLiveRegionText(ExpandedAudioStatusText, ex.Message);
-            ExpandedAudioStatusText.Visibility = Visibility.Visible;
-        }
-    }
+    private Task RunAudioCommandAsync(Func<Task> command) => _audioSession.RunAsync(command);
 
     private static string FormatMediaTime(double seconds)
     {
@@ -3645,17 +2847,18 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
+            if (_isPlaybackQueueSidebarOpen)
+            {
+                SetPlaybackQueueSidebarVisible(false);
+                args.Handled = true;
+                return;
+            }
+
             if (_isAudioExpanded)
             {
                 SetAudioExpanded(false, animate: true);
                 args.Handled = true;
                 return;
-            }
-
-            if (_isPlaybackQueueSidebarOpen)
-            {
-                SetPlaybackQueueSidebarVisible(false);
-                args.Handled = true;
             }
 
             return;
@@ -3669,7 +2872,7 @@ public sealed partial class MainWindow : Window
 
     private bool TryHandleAudioShortcut(KeyRoutedEventArgs args)
     {
-        if (!_isAudioPlayerBarVisible ||
+        if (!_audioSession.HasMedia ||
             _audioPlaybackState.Status is AudioPlaybackStatus.None or
                 AudioPlaybackStatus.Loading or
                 AudioPlaybackStatus.Failed ||
@@ -3793,11 +2996,11 @@ public sealed partial class MainWindow : Window
                     return false;
                 }
 
-                var seekStep = CompactAudioSeekBar.EffectiveSmallChange;
+                var seekStep = 15d;
                 var seekOffset = command == AudioShortcutCommand.SeekBackward
                     ? -seekStep
                     : seekStep;
-                _ = QueueAudioSeekAsync(CompactAudioSeekBar.Value + seekOffset);
+                _ = QueueAudioSeekAsync(_audioSession.Position + seekOffset);
                 return true;
 
             case AudioShortcutCommand.VolumeUp:
@@ -3861,40 +3064,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void SetAudioVolumeFromShortcut(double offset)
-    {
-        var currentVolume = CompactVolumeSlider?.Value ??
-            Math.Clamp(_audioPlaybackState.Volume, 0, 100);
-        var targetVolume = Math.Clamp(
-            currentVolume + offset,
-            0,
-            100);
-        if (Math.Abs(targetVolume - currentVolume) < 0.01)
-        {
-            return;
-        }
-
-        var wasUpdating = _isUpdatingAudioControls;
-        _isUpdatingAudioControls = true;
-        try
-        {
-            if (CompactVolumeSlider is not null)
-            {
-                CompactVolumeSlider.Value = targetVolume;
-            }
-
-            if (CompactVolumeValueText is not null)
-            {
-                CompactVolumeValueText.Text = $"{targetVolume:0}%";
-            }
-        }
-        finally
-        {
-            _isUpdatingAudioControls = wasUpdating;
-        }
-
-        _ = QueueAudioVolumeAsync(targetVolume);
-    }
+    private void SetAudioVolumeFromShortcut(double offset) => _ = _audioSession.SetVolumeAsync(_audioSession.Volume + offset, immediately: true);
 
     private static bool IsVirtualKeyDown(VirtualKey key)
     {
@@ -3942,91 +3112,194 @@ public sealed partial class MainWindow : Window
 
     private void MainRoot_SizeChanged(object sender, SizeChangedEventArgs args)
     {
-        UpdatePlaybackQueueLayout(args.NewSize.Width);
-        UpdateAudioPlayerResponsiveLayout(
-            AudioPlayerBar.ActualWidth > 0
-                ? AudioPlayerBar.ActualWidth
-                : args.NewSize.Width);
-        UpdateAudioExpandedLayout(args.NewSize.Width, MainContentGrid.ActualHeight);
+        ApplyMinimumWindowSize();
+        UpdateAudioOverlayLayout();
     }
 
     private void MainContentGrid_SizeChanged(object sender, SizeChangedEventArgs args)
     {
-        UpdateAudioExpandedLayout(args.NewSize.Width, args.NewSize.Height);
+        UpdateAudioOverlayLayout();
     }
 
-    private void AudioPlayerBar_SizeChanged(object sender, SizeChangedEventArgs args)
+    private void AudioPlayerLayout_SizeChanged(object sender, SizeChangedEventArgs args)
     {
-        UpdateAudioPlayerResponsiveLayout(args.NewSize.Width);
+        UpdateAudioOverlayLayout();
+    }
+
+    private double GetAudioPlayerBottomInset()
+    {
+        if (!_isAudioPlayerBarVisible && AudioPlayerBar.Visibility != Visibility.Visible)
+        {
+            return 0;
+        }
+
+        var margin = AudioPlayerBar.Margin;
+        return Math.Max(AudioPlayerBar.ActualHeight, AudioPlayerBar.MinHeight) + margin.Top + margin.Bottom;
+    }
+
+    private void UpdateAudioOverlayLayout()
+    {
+        if (_isClosed || RootFrame is null || AudioPlayerBar is null || RootFrame.ActualWidth <= 0) return;
+        UpdatePlaybackQueueLayout(MainRoot.ActualWidth);
+    }
+
+    private void NavigationViewControl_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        UpdateShellResponsiveLayout(args.NewSize.Width);
+    }
+
+    private void UpdateShellResponsiveLayout(double availableWidth)
+    {
+        if (!double.IsFinite(availableWidth) || availableWidth <= 0)
+        {
+            return;
+        }
+
+        _shellResponsiveWidth = availableWidth;
+        UpdateAudioPlayerResponsiveLayout(RootFrame.ActualWidth);
+        ApplyShellResponsiveLayoutToCurrentPage();
+    }
+
+    private void ApplyShellResponsiveLayoutToCurrentPage()
+    {
+        if (_shellResponsiveWidth > 0 && RootFrame.Content is MediaCategoryPage mediaPage)
+        {
+            mediaPage.SetHostResponsiveWidth(_shellResponsiveWidth);
+        }
     }
 
     private void UpdateAudioPlayerResponsiveLayout(double availableWidth)
     {
-        var showExtendedTransport = availableWidth >= ResponsiveLayout.MediumUpperBound;
-        var showTrackNavigation = availableWidth >= ResponsiveLayout.CompactUpperBound;
-        CompactShuffleButton.Visibility = showExtendedTransport ? Visibility.Visible : Visibility.Collapsed;
-        CompactRepeatButton.Visibility = showExtendedTransport ? Visibility.Visible : Visibility.Collapsed;
-        CompactPreviousButton.Visibility = showTrackNavigation ? Visibility.Visible : Visibility.Collapsed;
-        CompactNextButton.Visibility = showTrackNavigation ? Visibility.Visible : Visibility.Collapsed;
-        CompactLeftControlsColumn.Width = showExtendedTransport
-            ? new GridLength(232)
-            : showTrackNavigation ? new GridLength(144) : new GridLength(48);
+        if (!double.IsFinite(availableWidth) || availableWidth <= 0)
+        {
+            return;
+        }
 
-        CompactMorePreviousItem.Visibility = showTrackNavigation
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        CompactMoreNextItem.Visibility = showTrackNavigation
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        CompactMoreShuffleItem.Visibility = showExtendedTransport
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        CompactMoreRepeatItem.Visibility = showExtendedTransport
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        CompactMoreTransportSeparator.Visibility = !showTrackNavigation && !showExtendedTransport
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        CompactMoreButton.Visibility = showExtendedTransport
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        CompactRightControlsColumn.Width = new GridLength(
-            CompactMoreButton.Visibility == Visibility.Visible ? 132 : 88);
-
-        CompactTimePanel.Visibility = availableWidth >= 760
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        CompactAudioArtistText.Visibility = availableWidth >= ResponsiveLayout.CompactUpperBound
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-    }
-
-    private void UpdateAudioExpandedLayout(double availableWidth, double availableHeight)
-    {
         var breakpoint = ResponsiveLayout.Resolve(availableWidth);
-        AudioExpandedPanel.Padding = availableHeight < 520
-            ? new Thickness(16)
-            : ResponsiveLayout.GetPagePadding(breakpoint);
+        var isCompact = breakpoint == UiBreakpoint.Compact;
+        var showInlineTimeline = breakpoint is UiBreakpoint.Expanded or UiBreakpoint.Wide;
+        var collapseSecondaryControls = NavigationViewControl.DisplayMode == NavigationViewDisplayMode.Minimal
+            && !NavigationViewControl.IsPaneOpen;
+        var resources = Microsoft.UI.Xaml.Application.Current.Resources;
+        var groupMargin = (Thickness)resources["KoukeiMiniPlayerGroupMargin"];
+        var focusedControl = MainRoot.XamlRoot is { } xamlRoot
+            ? FocusManager.GetFocusedElement(xamlRoot) as Control
+            : null;
 
-        var showExpandedArtwork = availableWidth >= 720 && availableHeight >= 520;
-        var artworkSize = availableWidth >= ResponsiveLayout.ExpandedUpperBound && availableHeight >= 700
-            ? 320
-            : availableWidth >= ResponsiveLayout.MediumUpperBound && availableHeight >= 620
-                ? 280
-                : 220;
-        ExpandedArtworkColumn.Width = showExpandedArtwork
-            ? new GridLength(artworkSize)
+        AudioPlayerBar.Margin = (Thickness)resources[
+            isCompact ? "KoukeiMiniPlayerCompactMargin" : "KoukeiMiniPlayerMargin"];
+        CompactPlayerLayout.RowSpacing = showInlineTimeline ? 0 : (double)resources["KoukeiSpace4"];
+        CompactPlayerTimelineRow.MinHeight = showInlineTimeline
+            ? 0
+            : (double)resources["KoukeiPrimaryPlaybackTargetSize"];
+        // Equal hit-target rows are geometrically centered, but the larger top
+        // button shifts their visible bounds upward. Move both rows together.
+        var opticalOffset = showInlineTimeline
+            ? 0
+            : (double)resources["KoukeiMiniPlayerTwoRowOpticalOffset"];
+        CompactTransportOpticalOffset.Y = opticalOffset;
+        CompactTimelineOpticalOffset.Y = opticalOffset;
+        CompactActionsOpticalOffset.Y = opticalOffset;
+        CompactVolumeOpticalOffset.Y = opticalOffset;
+        CompactMetadataOpticalOffset.Y = opticalOffset;
+        CompactNowPlayingColumn.Width = new GridLength(showInlineTimeline ? 2 : 1, GridUnitType.Star);
+        Grid.SetRowSpan(CompactNowPlayingPanel, 1);
+        CompactTimelineColumn.Width = showInlineTimeline
+            ? new GridLength(3, GridUnitType.Star)
             : new GridLength(0);
-        ExpandedArtworkContainer.Visibility = showExpandedArtwork ? Visibility.Visible : Visibility.Collapsed;
-        ExpandedArtworkContainer.Width = artworkSize;
-        ExpandedArtworkContainer.Height = artworkSize;
-        ExpandedArtworkFallback.Width = artworkSize;
-        ExpandedArtworkFallback.Height = artworkSize;
-        ExpandedArtworkImage.Width = artworkSize;
-        ExpandedArtworkImage.Height = artworkSize;
+        CompactRightControlsColumn.Width = GridLength.Auto;
+        CompactActionsColumn.Width = GridLength.Auto;
+        Grid.SetColumn(CompactMuteButton, 3);
+        CompactMuteButton.Margin = new Thickness(0, 0, CompactRightControls.Spacing, 0);
+        Grid.SetColumn(CompactLeftControls, 1);
+        Grid.SetColumnSpan(CompactLeftControls, 1);
+        CompactLeftControls.HorizontalAlignment = HorizontalAlignment.Center;
+        CompactLeftControls.Margin = groupMargin;
+
+        Grid.SetRow(CompactTimePanel, showInlineTimeline ? 0 : 1);
+        Grid.SetColumn(CompactTimePanel, showInlineTimeline ? 2 : 0);
+        Grid.SetColumnSpan(CompactTimePanel, showInlineTimeline ? 1 : 5);
+        CompactTimePanel.Margin = showInlineTimeline ? groupMargin : default;
+        Grid.SetRow(CompactRightControls, 0);
+        Grid.SetColumn(CompactRightControls, 4);
+        Grid.SetColumnSpan(CompactRightControls, 1);
+
+        // Only move secondary controls into overflow when navigation is fully
+        // hidden. The compact icon rail still keeps these controls inline.
+        CompactShuffleButton.Visibility = collapseSecondaryControls ? Visibility.Collapsed : Visibility.Visible;
+        CompactRepeatButton.Visibility = collapseSecondaryControls ? Visibility.Collapsed : Visibility.Visible;
+        CompactPreviousButton.Visibility = Visibility.Visible;
+        CompactNextButton.Visibility = Visibility.Visible;
+        AudioCloseButton.Visibility = collapseSecondaryControls ? Visibility.Collapsed : Visibility.Visible;
+
+        CompactMorePreviousItem.Visibility = Visibility.Collapsed;
+        CompactMoreNextItem.Visibility = Visibility.Collapsed;
+        CompactMoreShuffleItem.Visibility = collapseSecondaryControls ? Visibility.Visible : Visibility.Collapsed;
+        CompactMoreRepeatItem.Visibility = collapseSecondaryControls ? Visibility.Visible : Visibility.Collapsed;
+        CompactMoreTransportSeparator.Visibility = Visibility.Collapsed;
+        CompactMoreCloseSeparator.Visibility = collapseSecondaryControls ? Visibility.Visible : Visibility.Collapsed;
+        CompactMoreCloseItem.Visibility = collapseSecondaryControls ? Visibility.Visible : Visibility.Collapsed;
+        CompactMoreButton.Visibility = collapseSecondaryControls ? Visibility.Visible : Visibility.Collapsed;
+        if (!collapseSecondaryControls)
+        {
+            CompactMoreButton.Flyout?.Hide();
+        }
+
+        if (focusedControl is not null && focusedControl.Visibility == Visibility.Collapsed)
+        {
+            if (focusedControl == AudioCloseButton || focusedControl == CompactShuffleButton ||
+                focusedControl == CompactRepeatButton)
+            {
+                CompactMoreButton.Focus(FocusState.Programmatic);
+            }
+            else if (focusedControl == CompactMoreCloseItem)
+            {
+                CompactMoreButton.Flyout?.Hide();
+                AudioCloseButton.Focus(FocusState.Programmatic);
+            }
+            else if (focusedControl == CompactMoreShuffleItem || focusedControl == CompactMoreRepeatItem)
+            {
+                CompactMoreButton.Flyout?.Hide();
+                (focusedControl == CompactMoreShuffleItem ? CompactShuffleButton : CompactRepeatButton)
+                    .Focus(FocusState.Programmatic);
+            }
+            else if (focusedControl == CompactMoreButton)
+            {
+                CompactMoreButton.Flyout?.Hide();
+                CompactMuteButton.Focus(FocusState.Programmatic);
+            }
+        }
     }
 
-    private async void MainWindow_Closed(object sender, WindowEventArgs args)
+    private bool _shutdownComplete;
+    private bool _shuttingDown;
+    private async void MainWindow_Closing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
+    {
+        if (_shutdownComplete) return;
+        args.Cancel = true;
+        if (_shuttingDown) return;
+        _shuttingDown = true;
+        try {
+            App.WriteStartupDiagnostic("Main window shutdown started.");
+            await MediaImportWindow.SaveCurrentDraftForShutdownAsync();
+            await App.Services.GetRequiredService<Koukei.Application.ILibraryRuntime>().StopAsync();
+            await _playbackCoordinator.StopAllAsync();
+            await App.Services.GetRequiredService<MpvAudioPlaybackService>().DisposeAsync();
+            PrepareMainWindowForClose();
+            _shutdownComplete = true;
+            DispatcherQueue.TryEnqueue(Close);
+        } catch (Exception ex) {
+            App.WriteStartupDiagnostic("Main window shutdown failed.", ex);
+            Debug.WriteLine(ex); _shuttingDown = false;
+            try { await new ContentDialog { XamlRoot = Content.XamlRoot,
+                Title = _resourceLoader.GetString("Shutdown_ErrorTitle"),
+                Content = _resourceLoader.GetString("Shutdown_ErrorMessage") + "\n\n" + ex.Message,
+                CloseButtonText = _resourceLoader.GetString("HomePage_Close") }.ShowAsync(); }
+            catch (Exception dialogError) { Debug.WriteLine(dialogError); }
+        }
+    }
+
+    private void PrepareMainWindowForClose()
     {
         if (_isClosed)
         {
@@ -4034,28 +3307,20 @@ public sealed partial class MainWindow : Window
         }
 
         _isClosed = true;
-        lock (_audioStateDispatchLock)
-        {
-            _pendingAudioPlaybackState = null;
-            _isAudioStateDispatchPending = false;
-        }
-
-        StopAudioProgressTimer();
-        _audioProgressTimer.Tick -= AudioProgressTimer_Tick;
+        App.WriteStartupDiagnostic("Preparing main window visual tree for shutdown.");
+        // Dismiss overlays and unload the page while the window's XAML core is alive.
+        // Closed is too late for focus, hit testing, transitions or visual-tree mutations.
+        PlaybackQueuePopup.IsOpen = false;
+        CompactVolumeFlyout.Hide();
+        CompactMoreButton.Flyout?.Hide();
+        Home.Focus(FocusState.Programmatic);
         CancelPendingAudioSeek();
         CancelPendingAudioVolume();
-        CancelAudioLyricsLoad();
         CancelMotion(ref _audioPlayerBarMotionCancellation);
-        CancelMotion(ref _audioExpandedMotionCancellation);
-        CancelMotion(ref _audioMetadataMotionCancellation);
-        CancelMotion(ref _audioLyricsStateMotionCancellation);
-        CancelMotion(ref _playbackQueueMotionCancellation);
         CancelMotion(ref _audioLoadingFeedbackCancellation);
         _isAudioLoadingFeedbackRequested = false;
         _isAudioLoadingFeedbackEnding = false;
         CompactPlaybackLoadingRing.IsActive = false;
-        _audioPlaybackService.StateChanged -= AudioPlaybackService_StateChanged;
-        _audioPlaybackService.MediaChanged -= AudioPlaybackService_MediaChanged;
         _playbackCoordinator.PlaybackQueueChanged -= PlaybackCoordinator_PlaybackQueueChanged;
         _playbackCoordinator.AudioPlaybackOptionsChanged -= PlaybackCoordinator_AudioPlaybackOptionsChanged;
         MainRoot.ActualThemeChanged -= MainRoot_ActualThemeChanged;
@@ -4063,26 +3328,28 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed -= MainWindow_AppWindowChanged;
         RootFrame.Navigated -= OnRootFrameNavigated;
         RootFrame.NavigationFailed -= OnNavigationFailed;
-        Closed -= MainWindow_Closed;
+        _audioSession.StateChanged -= AudioSession_StateChanged;
+        _audioSession.PositionChanged -= AudioSession_PositionChanged;
+        _audioSession.MediaChanged -= AudioSession_MediaChanged;
         ClearAudioArtwork();
-        ResetAudioLyrics();
         PlaybackQueueSidebarItems.Clear();
         NavigationViewLoaded = null;
         RootFrame.BackStack.Clear();
         RootFrame.ForwardStack.Clear();
         RootFrame.Content = null;
+        App.WriteStartupDiagnostic("Main window visual tree prepared for shutdown.");
+    }
+
+    private void MainWindow_Closed(object sender, WindowEventArgs args)
+    {
+        _isClosed = true;
+        Closed -= MainWindow_Closed;
+        AppWindow.Closing -= MainWindow_Closing;
+        // Playback was already closed and disposed by MainWindow_Closing. Keep this
+        // notification synchronous and avoid starting more UI work during native teardown.
+        _audioSession.Dispose();
         App.ReleaseMainWindow(this);
-        try
-        {
-            await _playbackCoordinator.CloseAudioPlaybackAsync();
-        }
-        catch
-        {
-        }
-        finally
-        {
-            StopAudioProgressTimer();
-        }
+        App.WriteStartupDiagnostic("Main window closed.");
     }
 }
 

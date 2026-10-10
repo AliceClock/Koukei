@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Koukei.UI.Controls.KoukeiPageHeader"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    x:Name="HeaderRoot"
+    HorizontalContentAlignment="Stretch"
+    Loaded="HeaderRoot_Loaded"
+    SizeChanged="HeaderRoot_SizeChanged">
+
+    <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+    <ScrollViewer
+        x:Name="HeaderScrollViewer"
+        SizeChanged="HeaderScrollViewer_SizeChanged"
+        HorizontalContentAlignment="Stretch"
+        HorizontalScrollMode="Disabled"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto"
+        VerticalScrollMode="Auto">
+    <StackPanel x:Name="ScrollableContent">
+    <ContentPresenter x:Name="BannerHost" HorizontalContentAlignment="Stretch" Content="{Binding BannerContent, ElementName=HeaderRoot}" Visibility="Collapsed" />
+    <Grid
+        x:Name="LayoutRoot"
+        SizeChanged="HeaderScrollViewer_SizeChanged"
+        Padding="{Binding Padding, ElementName=HeaderRoot}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <ContentPresenter x:Name="TitleContentHost" HorizontalContentAlignment="Stretch" Content="{Binding TitleContent, ElementName=HeaderRoot}" />
+        <ContentPresenter x:Name="PrimaryCommandsHost" Grid.Column="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Content="{Binding PrimaryCommandsContent, ElementName=HeaderRoot}" />
+        <ScrollViewer
+            x:Name="UtilityCommandsScroller"
+            Grid.Row="1"
+            Grid.ColumnSpan="2"
+            HorizontalAnchorRatio="0"
+            HorizontalContentAlignment="Stretch"
+            HorizontalScrollBarVisibility="Disabled"
+            HorizontalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Disabled"
+            VerticalScrollMode="Disabled">
+            <ContentPresenter
+                x:Name="UtilityCommandsHost"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Center"
+                Content="{Binding UtilityCommandsContent, ElementName=HeaderRoot}" />
+        </ScrollViewer>
+        <ScrollViewer x:Name="OptionsScroller" Grid.Row="3" Grid.ColumnSpan="2" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
+            <ContentPresenter x:Name="OptionsContentHost" HorizontalAlignment="Center" HorizontalContentAlignment="Center" Content="{Binding OptionsContent, ElementName=HeaderRoot}" />
+        </ScrollViewer>
+        <ContentPresenter x:Name="SupplementalContentHost" Grid.Row="4" Grid.ColumnSpan="2" HorizontalContentAlignment="Stretch" Content="{Binding SupplementalContent, ElementName=HeaderRoot}" />
+    </Grid>
+    </StackPanel>
+    </ScrollViewer>
+    <ContentPresenter x:Name="FixedCommandsHost" Grid.Row="1" HorizontalContentAlignment="Stretch" />
+    </Grid>
+</UserControl>

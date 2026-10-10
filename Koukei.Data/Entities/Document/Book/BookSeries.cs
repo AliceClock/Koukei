@@ -1,8 +1,8 @@
-﻿using Koukei.Data.Enums;
+using Koukei.Data.Enums;
 
 namespace Koukei.Data.Entities.Document.Book;
 
 public class BookSeries : Folder<Book>
 {
-    public override BaseItemKind Kind => BaseItemKind.BookSeries;
+    public override MediaItemKind Kind => MediaItemKind.BookSeries;
 }

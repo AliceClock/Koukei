@@ -4,7 +4,7 @@ namespace Koukei.Data.Entities.Document.Journal;
 
 public class JournalIssue : SerialIssue
 {
-    public override BaseItemKind Kind => BaseItemKind.JournalIssue;
+    public override MediaItemKind Kind => MediaItemKind.JournalIssue;
 
     public int? VolumeNumber { get; set; }
 
@@ -12,7 +12,4 @@ public class JournalIssue : SerialIssue
 
     public int? Year { get; set; }
 
-    public Guid? JournalId { get; set; }
-
-    public Journal? Journal { get; set; }
 }

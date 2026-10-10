@@ -11,6 +11,7 @@ public sealed record AudioPlaybackState(
     AudioPlaybackBackend Backend,
     string? ErrorMessage)
 {
+    public Guid SessionId { get; init; }
     public static AudioPlaybackState Empty { get; } = new(
         AudioPlaybackStatus.None,
         Position: 0,

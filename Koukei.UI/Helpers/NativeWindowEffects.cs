@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -14,6 +15,7 @@ internal static class NativeWindowEffects
 
     private const int DwmwaBorderColor = 34;
     private const int GwlExStyle = -20;
+    private const int GwlHwndParent = -8;
     private const int GwlStyle = -16;
     private const int SwShow = 5;
     private const int SwRestore = 9;
@@ -119,6 +121,24 @@ internal static class NativeWindowEffects
             0,
             0,
             SwpNoMove | SwpNoSize | SwpShowWindow);
+    }
+
+    public static void SetOwner(IntPtr hwnd, IntPtr ownerHwnd)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(hwnd);
+        ArgumentOutOfRangeException.ThrowIfZero(ownerHwnd);
+        if (hwnd == ownerHwnd)
+        {
+            throw new ArgumentException("A window cannot own itself.", nameof(ownerHwnd));
+        }
+
+        Marshal.SetLastPInvokeError(0);
+        var previousOwner = SetWindowLongPtr(hwnd, GwlHwndParent, ownerHwnd);
+        var error = Marshal.GetLastPInvokeError();
+        if (previousOwner == IntPtr.Zero && error != 0)
+        {
+            throw new Win32Exception(error, "Failed to assign the owner window.");
+        }
     }
 
     public static void ApplyBorderlessChrome(IntPtr hwnd)

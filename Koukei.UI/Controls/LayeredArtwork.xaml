@@ -1,0 +1,92 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Koukei.UI.Controls.LayeredArtwork"
+    x:Name="Root"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:controls="using:Koukei.UI.Controls"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:Koukei.UI.Helpers"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    d:DesignHeight="220"
+    d:DesignWidth="220"
+    IsTabStop="False"
+    AutomationProperties.Name="{Binding AccessibleName, ElementName=Root}"
+    PointerEntered="Root_PointerEntered"
+    PointerExited="Root_PointerExited"
+    mc:Ignorable="d">
+
+    <Grid Padding="10">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="LayerStates">
+                <VisualStateGroup.Transitions>
+                    <VisualTransition GeneratedDuration="0:0:0.12" />
+                </VisualStateGroup.Transitions>
+                <VisualState x:Name="Resting" />
+                <VisualState x:Name="PointerOver">
+                    <VisualState.Setters>
+                        <Setter Target="FrontRotation.Angle" Value="0" />
+                        <Setter Target="MiddleRotation.Angle" Value="2.5" />
+                        <Setter Target="BackRotation.Angle" Value="4" />
+                        <!-- Translation is a composition property and cannot be set from a visual state; lift with a transform instead. -->
+                        <Setter Target="FrontLift.Y" Value="-2" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <Border
+            x:Name="BackLayer"
+            Margin="8,8,0,0"
+            Background="{ThemeResource KoukeiAccentSoftBrush}"
+            BorderBrush="{ThemeResource KoukeiStrokeBrush}"
+            BorderThickness="1"
+            helpers:RoundedClip.CornerRadius="{Binding CornerRadius, RelativeSource={RelativeSource Self}}" CornerRadius="{StaticResource KoukeiRadiusCard}"
+            RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <RotateTransform x:Name="BackRotation" Angle="3" />
+            </Border.RenderTransform>
+            <Image
+                Source="{Binding BackSource, ElementName=Root}"
+                Stretch="UniformToFill"
+                AutomationProperties.AccessibilityView="Raw" />
+        </Border>
+
+        <Border
+            x:Name="MiddleLayer"
+            Margin="4,4,4,4"
+            Background="{ThemeResource KoukeiSurfaceSecondaryBrush}"
+            BorderBrush="{ThemeResource KoukeiStrokeBrush}"
+            BorderThickness="1"
+            helpers:RoundedClip.CornerRadius="{Binding CornerRadius, RelativeSource={RelativeSource Self}}" CornerRadius="{StaticResource KoukeiRadiusCard}"
+            RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <RotateTransform x:Name="MiddleRotation" Angle="1.5" />
+            </Border.RenderTransform>
+            <Image
+                Source="{Binding MiddleSource, ElementName=Root}"
+                Stretch="UniformToFill"
+                AutomationProperties.AccessibilityView="Raw" />
+        </Border>
+
+        <Border
+            x:Name="FrontLayer"
+            Margin="0,0,8,8"
+            Background="{ThemeResource KoukeiSurfaceSecondaryBrush}"
+            BorderBrush="{ThemeResource KoukeiStrokeStrongBrush}"
+            BorderThickness="1"
+            helpers:RoundedClip.CornerRadius="{Binding CornerRadius, RelativeSource={RelativeSource Self}}" CornerRadius="{StaticResource KoukeiRadiusCard}"
+            RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <RotateTransform x:Name="FrontRotation" Angle="-3" />
+                    <TranslateTransform x:Name="FrontLift" />
+                </TransformGroup>
+            </Border.RenderTransform>
+            <Grid>
+                <controls:ArtworkPlaceholder />
+                <Image Source="{Binding FrontSource, ElementName=Root}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
