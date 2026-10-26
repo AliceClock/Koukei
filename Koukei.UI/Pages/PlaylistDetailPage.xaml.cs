@@ -1,4 +1,4 @@
-using Koukei.UI.Controls;
+﻿using Koukei.UI.Controls;
 using Koukei.Application.Models;
 using Koukei.Application.Services;
 using Koukei.UI.Helpers;
@@ -915,9 +915,9 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
     private static IReadOnlyList<PlaybackQueueEntry> CreatePlayableEntries(
         IEnumerable<PlaylistDetailItemViewModel> source)
     {
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var identities = new HashSet<(Guid, Guid?, Guid?)>();
         return source
-            .Where(item => item.IsPlayable && paths.Add(item.FilePath))
+            .Where(item => item.IsPlayable && identities.Add((item.MediaId, item.VersionId, item.VersionPartId)))
             .Select(CreatePlaybackQueueEntry)
             .ToArray();
     }
@@ -933,7 +933,7 @@ public sealed partial class PlaylistDetailPage : Page, INotifyPropertyChanged
             item.Album,
             item.ThumbnailPath,
             item.PlaybackPosition,
-            item.PreferredAttachmentPath);
+            item.PreferredAttachmentPath, VersionId: item.VersionId, VersionPartId: item.VersionPartId);
 
     private async Task PlayAsync(PlaylistDetailItemViewModel? startItem, bool shuffle = false)
     {
@@ -1415,6 +1415,7 @@ public sealed class PlaylistDetailItemViewModel : INotifyPropertyChanged
     {
         PlaylistItemId = item.PlaylistItemId;
         MediaId = item.MediaId;
+        VersionId = item.VersionId; VersionPartId = item.VersionPartId;
         Title = string.IsNullOrWhiteSpace(item.Title)
             ? Path.GetFileNameWithoutExtension(item.Path)
             : item.Title;
@@ -1434,6 +1435,8 @@ public sealed class PlaylistDetailItemViewModel : INotifyPropertyChanged
     public Guid PlaylistItemId { get; private set; }
 
     public Guid MediaId { get; private set; }
+    public Guid? VersionId { get; private set; }
+    public Guid? VersionPartId { get; private set; }
 
     public string Title { get; private set; }
 
@@ -1549,6 +1552,7 @@ public sealed class PlaylistDetailItemViewModel : INotifyPropertyChanged
             source.ThumbnailPath,
             StringComparison.OrdinalIgnoreCase);
         MediaId = source.MediaId;
+        VersionId = source.VersionId; VersionPartId = source.VersionPartId;
         Title = source.Title;
         FilePath = source.FilePath;
         PreferredAttachmentPath = source.PreferredAttachmentPath;

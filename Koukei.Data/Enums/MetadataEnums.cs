@@ -24,7 +24,13 @@ public enum MetadataField
     Album = 16,
     ExternalIds = 17,
     Tagline = 18,
-    OfficialRating = 19
+    OfficialRating = 19,
+    EpisodeNumberText,
+    EpisodeType,
+    AirsBeforeSeasonNumber,
+    AirsBeforeEpisodeNumber,
+    AirsAfterSeasonNumber,
+    AirsAfterEpisodeNumber
 }
 
 public enum MetadataSourceKind

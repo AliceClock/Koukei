@@ -55,24 +55,8 @@ public sealed class CreditRoleConstraintTests
     }
 
     [Fact]
-    public async Task Malformed_existing_key_aborts_migration_and_self_check_detects_invalid_rows()
+    public async Task Old_credit_schema_is_rejected_without_rewriting_roles()
     {
-        using var temp = new TempDirectory(); var path = temp.GetPath("role-upgrade.db");
-        await using var db = SqliteTestDatabase.CreateContext(path); var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20260930210000_SourceIdentityInvariants");
-        var credit = new ItemPerson { Item = new Movie { Name = "Film" }, Person = new Person { Name = "Person" }, Role = RoleKind.Actor, RoleName = "Lead" };
-        db.Add(credit); await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlRawAsync("UPDATE ItemPeople SET RoleNameKey = 'FAKE'");
-        await Assert.ThrowsAsync<SqliteException>(() => migrator.MigrateAsync());
-        Assert.DoesNotContain("20260930220000_CreditRoleNormalization", await db.Database.GetAppliedMigrationsAsync());
-        Assert.Equal("FAKE", (await db.ItemPeople.AsNoTracking().SingleAsync()).RoleNameKey);
-        await db.Database.ExecuteSqlRawAsync("UPDATE ItemPeople SET RoleNameKey = 'LEAD'"); await migrator.MigrateAsync();
-        Assert.True((await SqliteTestDatabase.VerifySchemaAsync(path)).IsValid); Assert.False(db.Database.HasPendingModelChanges());
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER CreditRole_Normalization_1");
-        await db.Database.ExecuteSqlRawAsync("UPDATE ItemPeople SET RoleNameKey = 'FAKE'");
-        await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER CreditRole_Normalization_1 BEFORE UPDATE OF RoleName, RoleNameKey, CreditedAs ON ItemPeople WHEN RoleNameKey <> koukei_role_key(RoleName) BEGIN SELECT RAISE(ABORT, 'Wrong replacement'); END");
-        var invalid = await SqliteTestDatabase.VerifySchemaAsync(path);
-        Assert.Contains("Credit role normalization", invalid.InvalidDefinitions);
-        Assert.Contains("Invalid credit role normalization values", invalid.InvalidDefinitions);
+        await LegacyLibraryCompatibility.AssertRejectedAsync("20260930210000_SourceIdentityInvariants", "credits");
     }
 }

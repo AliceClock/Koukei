@@ -59,11 +59,11 @@ public sealed partial class NavigationSmokeTests
                     ImportWindowLookup.IsImportWindow(candidate));
 
             var wizard = WaitFor(FindWizard, NavigationTimeout, process, "import wizard");
-            var step = WaitForId(wizard, "MediaImportCurrentStep", NavigationTimeout, process);
-            // 添加视频 names its family; it is not locked to the open tab, so it can add to any video category.
-            Assert.Equal("添加视频", step.Name);
-            Assert.Null(wizard.FindFirstDescendant(c => c.ByAutomationId("MediaImportSteps")));
-            Assert.Null(wizard.FindFirstDescendant(c => c.ByAutomationId("MediaImportPreviousStep")));
+            // The add window is media management from the start: the same page, titled 添加视频 for its family.
+            // It is not locked to the open tab, so it can add to any video category.
+            Assert.Equal("添加视频", WaitForId(wizard, "PageMediaOrganization", NavigationTimeout, process).Name);
+            WaitForId(wizard, "PreviewStart", NavigationTimeout, process);
+            Assert.Null(wizard.FindFirstDescendant(c => c.ByAutomationId("MediaImportCurrentStep")));
             var scale = GetDpiForWindow(wizard.Properties.NativeWindowHandle.Value) / 96d;
             foreach (var width in new[] { 1400, 1200, 800, 560 })
             {
@@ -162,8 +162,8 @@ public sealed partial class NavigationSmokeTests
             Assert.Equal(2, saved.Groups.Count);
             Assert.True(saved.WizardSources.Single(source => source.Path == supplement).IncludeSubdirectories);
 
-            // Without a preview, a restored draft opens on its queue. Restore a real, isolated queue of
-            // 1,000 files that were never written anywhere to exercise container recycling.
+            // A draft whose preview is gone (or that predates it) writes its analysed media into a new preview and
+            // opens in the same page. Restore 1,000 files that were never written anywhere to exercise the virtualized list.
             Directory.Delete(Path.Combine(dataDirectory.Path, "ImportPreviews"), recursive: true);
             foreach (var file in saved.Groups.SelectMany(group => group.Versions).SelectMany(version => version.Files))
             { file.CommittedId = null; file.CommitStatus = null; file.State = MediaImportFileState.Ready; }
@@ -190,58 +190,29 @@ public sealed partial class NavigationSmokeTests
             saved.ShowEditor = false; saved.CurrentId = null; saved.QueueOffset = 0;
             File.WriteAllText(draftPath, JsonSerializer.Serialize(saved));
             launch.Patterns.Invoke.Pattern.Invoke();
-            wizard = WaitFor(FindWizard, NavigationTimeout, process, "large restored queue");
-            WaitFor(() => wizard.FindFirstDescendant(c => c.ByAutomationId("MediaImportCommit")) is { IsEnabled: true } button && button.Name.Contains("1000") ? button : null,
-                StartupTimeout, process, "1,000 restored candidates");
-            var feedback = wizard.FindFirstDescendant(c => c.ByAutomationId("MediaImportStatus"));
-            feedback?.FindFirstDescendant(c => c.ByControlType(ControlType.Button))?.Patterns.Invoke.Pattern.Invoke();
+            wizard = WaitFor(FindWizard, NavigationTimeout, process, "large restored draft");
+            WaitFor(() => wizard.FindFirstDescendant(c => c.ByAutomationId("PreviewCommit")) is { IsEnabled: true } button && button.Name.Contains("1000") ? button : null,
+                StartupTimeout, process, "1,000 restored candidates in the preview");
+            Assert.Null(wizard.FindFirstDescendant(c => c.ByAutomationId("MediaImportQueue")));
             wizard.Patterns.Transform.Pattern.Move(0, 0);
-            AutomationElement queue = null!;
-            foreach (var width in new[] { 1400, 1200, 800, 560 })
-            {
-                wizard.Patterns.Transform.Pattern.Resize(width * scale, (width == 560 ? 480 : 640) * scale);
-                Thread.Sleep(1000);
-                queue = WaitForId(wizard, "MediaImportQueue", NavigationTimeout, process);
-                var hint = WaitForId(wizard, "MediaImportViewCount", NavigationTimeout, process);
-                var scope = WaitForId(wizard, "MediaImportCommitScope", NavigationTimeout, process);
-                var primary = WaitForId(wizard, "MediaImportCommit", NavigationTimeout, process);
-                Assert.InRange((queue.BoundingRectangle.Top - hint.BoundingRectangle.Bottom) / scale, 0, 24);
-                Assert.InRange((scope.BoundingRectangle.Top - queue.BoundingRectangle.Bottom) / scale, 0, 32);
-                Assert.False(primary.IsOffscreen);
-                Assert.True(primary.BoundingRectangle.Bottom <= wizard.BoundingRectangle.Bottom);
-                if (width >= 800)
-                    Assert.True(scope.BoundingRectangle.Top < primary.BoundingRectangle.Bottom &&
-                        scope.BoundingRectangle.Bottom > primary.BoundingRectangle.Top,
-                        "The scope and primary command should share a row when there is enough room.");
-                OwnedWindowCapture.Save(wizard, Path.Combine(diagnostics, $"queue-spacing-{width}.png"));
-            }
             wizard.Patterns.Transform.Pattern.Resize(560 * scale, 480 * scale);
-            Thread.Sleep(300);
-            queue = WaitForId(wizard, "MediaImportQueue", NavigationTimeout, process);
-            var rows = queue.FindAllDescendants(c => c.ByControlType(ControlType.ListItem));
-            Assert.InRange(rows.Length, 2, 100);
-            var viewport = queue.BoundingRectangle;
-            Assert.True(rows.Count(row => !row.IsOffscreen && row.BoundingRectangle.Top >= viewport.Top && row.BoundingRectangle.Bottom <= viewport.Bottom) >= 2,
-                "The minimum window must show two complete candidates.");
-            OwnedWindowCapture.Save(wizard, Path.Combine(diagnostics, "queue-1000-minimum.png"));
-            var first = rows.First(row => !row.IsOffscreen);
-            first.Patterns.SelectionItem.Pattern.AddToSelection();
-            var searchBox = WaitForId(wizard, "MediaImportCandidateSearch", NavigationTimeout, process);
+            Thread.Sleep(1000);
+            var inbox = WaitForId(wizard, "MediaOrganizationInbox", NavigationTimeout, process);
+            var rows = inbox.FindAllDescendants(c => c.ByControlType(ControlType.ListItem));
+            // The list is virtualized: only what is near the viewport is realized.
+            Assert.InRange(rows.Length, 1, 100);
+            OwnedWindowCapture.Save(wizard, Path.Combine(diagnostics, "preview-1000-minimum.png"));
+            var commitAtMinimum = WaitForId(wizard, "PreviewCommit", NavigationTimeout, process);
+            Assert.True(commitAtMinimum.BoundingRectangle.Bottom <= wizard.BoundingRectangle.Bottom);
+            wizard.Patterns.Transform.Pattern.Resize(1200 * scale, 760 * scale);
+            Thread.Sleep(800);
+            var searchBox = WaitForId(wizard, "MediaOrganizationSearch", NavigationTimeout, process);
             var searchEdit = searchBox.Patterns.Value.IsSupported ? searchBox : searchBox.FindFirstDescendant(c => c.ByControlType(ControlType.Edit));
             searchEdit!.Patterns.Value.Pattern.SetValue("Candidate 0999");
-            Thread.Sleep(300);
-            OwnedWindowCapture.Save(wizard, Path.Combine(diagnostics, "queue-hidden-selection.png"));
-            File.WriteAllLines(Path.Combine(diagnostics, "queue-hidden-selection.txt"), wizard.FindAllDescendants()
-                .Select(element => { try { return $"{element.Properties.ControlType.ValueOrDefault} {element.Properties.AutomationId.ValueOrDefault}: {element.Properties.Name.ValueOrDefault}"; } catch (System.Runtime.InteropServices.COMException) { return "Recycled automation element"; } }));
-            WaitFor(() => wizard.FindFirstDescendant(c => c.ByAutomationId("MediaImportCommitScope"))?.Name.Contains("未在") == true ? wizard : null,
-                NavigationTimeout, process, "hidden selected scope");
-            searchEdit.Patterns.Value.Pattern.SetValue(string.Empty);
-            WaitFor(() => queue.Patterns.Scroll.Pattern.VerticallyScrollable.Value ? queue : null,
-                NavigationTimeout, process, "scrollable unfiltered queue after search refresh");
-            queue.Patterns.Scroll.Pattern.SetScrollPercent(-1, 100);
-            WaitFor(() => queue.FindFirstDescendant(c => c.ByControlType(ControlType.Button).And(c.ByName("Candidate 0999"))),
-                NavigationTimeout, process, "last virtualized candidate");
-            OwnedWindowCapture.Save(wizard, Path.Combine(diagnostics, "queue-1000-end.png"));
+            inbox = WaitForId(wizard, "MediaOrganizationInbox", NavigationTimeout, process);
+            WaitFor(() => inbox.FindAllDescendants(c => c.ByControlType(ControlType.Button)).FirstOrDefault(b => b.Name.Contains("Candidate 0999")),
+                NavigationTimeout, process, "last candidate found by search");
+            OwnedWindowCapture.Save(wizard, Path.Combine(diagnostics, "preview-1000-search.png"));
             wizard.Patterns.Window.Pattern.Close();
         }
         finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }

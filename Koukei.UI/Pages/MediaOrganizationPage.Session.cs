@@ -489,6 +489,7 @@ public sealed partial class MediaOrganizationPage
             UpdateEditorChrome();
             UpdateFooter();
             UpdatePreviewFooter();
+            UpdatePreviewPanels();
         }
         finally { _updatingManagementUi = false; }
     }
@@ -503,8 +504,10 @@ public sealed partial class MediaOrganizationPage
         FileEditorTabs.Visibility = IsFileEditing ? Visibility.Visible : Visibility.Collapsed;
         MetadataStatePresenter.Visibility = IsFileEditing ? Visibility.Collapsed : Visibility.Visible;
         var reviewing = _reviewKind != ManagementReviewKind.None;
+        // The add window's start and held-back panels also take the whole workspace.
+        var full = reviewing || CurrentPreviewPanel() != PreviewPanel.None;
         OrganizationWorkspace.Breakpoint = RootLayout.Breakpoint;
-        OrganizationWorkspace.ActiveView = reviewing ? MediaWorkspaceView.Full : editor ? MediaWorkspaceView.Editor : MediaWorkspaceView.List;
+        OrganizationWorkspace.ActiveView = full ? MediaWorkspaceView.Full : editor ? MediaWorkspaceView.Editor : MediaWorkspaceView.List;
         MetadataTabs.IsEnabled = !ManagementWriteBusy;
         ManagementFormLayout_Changed(this, EventArgs.Empty);
         ManagementReviewBack.IsEnabled = ManagementReviewApply.IsEnabled = !ManagementWriteBusy;

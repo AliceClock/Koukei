@@ -1,4 +1,4 @@
-﻿using Koukei.Data.Dtos;
+using Koukei.Data.Dtos;
 using Koukei.Data.Entities;
 using Koukei.Data.Entities.Video.TV;
 using Koukei.Data.Enums;
@@ -6,10 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Koukei.Data.Services;
 
-internal sealed class MediaLibraryService(KoukeiDbContext context)
+internal sealed partial class MediaLibraryService(KoukeiDbContext context)
 {
     private static readonly MediaItemKind[] PlayableAudioKinds =
     [
+        MediaItemKind.Generic,
         MediaItemKind.Audio,
         MediaItemKind.AudioRecording,
         MediaItemKind.Music,
@@ -62,13 +63,15 @@ internal sealed class MediaLibraryService(KoukeiDbContext context)
             .Take(take + 1)
             .Select(item => new MediaLibraryPageKey(item.Id, item.Name,
                 item.ForcedSortName ?? item.SortName ?? item.Name, item.ProductionYear, item.DateCreated,
-                query.SortField == MediaLibrarySortField.LastModified ? item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Max(file => file.FileModifiedAt) : null))
+                query.SortField == MediaLibrarySortField.LastModified ? item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Max(file => file.FileModifiedAt) : null,
+                query.SortField == MediaLibrarySortField.CommunityRating ? item.Ratings.Max(rating => (double?)rating.Value)
+                    : query.SortField == MediaLibrarySortField.Duration ? item.Versions.SelectMany(version => version.Parts).SelectMany(part => part.File.MediaStreams).Max(stream => stream.Duration) : null))
             .ToListAsync(cancellationToken);
 
         var hasMore = page.Count > take;
         if (hasMore) page.RemoveAt(page.Count - 1);
         var pageIds = page.Select(item => item.Id).ToArray();
-        var cards = await GetCardsAsync(pageIds, cancellationToken);
+        var cards = await new MediaLibraryCardQuery(context).ReadAsync(pageIds, cancellationToken, query.MediaClass);
         return new PagedResult<MediaLibraryCard>
         {
             NextCursor = hasMore ? MediaLibraryCursor.Create(query, page[^1], totalCount, skip + page.Count) : null,
@@ -131,7 +134,7 @@ internal sealed class MediaLibraryService(KoukeiDbContext context)
             .Include(item => item.Artwork).ThenInclude(image => image.Asset)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
-        return items.Select(item => ToPlaybackItem(item)).Where(item => item is not null).Cast<MediaLibraryPlaybackItem>().ToList();
+        return items.Select(item => ToPlaybackItem(item, mediaClass: query.MediaClass)).Where(item => item is not null).Cast<MediaLibraryPlaybackItem>().ToList();
     }
 
     private async Task<IReadOnlyList<MediaLibraryCard>> GetSimilarCoreAsync(
@@ -407,6 +410,12 @@ internal sealed class MediaLibraryService(KoukeiDbContext context)
                         "AirDate" = NULL,
                         "SeasonNumber" = NULL,
                         "EpisodeNumber" = NULL,
+                        "EpisodeNumberText" = NULL,
+                        "EpisodeType" = NULL,
+                        "AirsBeforeSeasonNumber" = NULL,
+                        "AirsBeforeEpisodeNumber" = NULL,
+                        "AirsAfterSeasonNumber" = NULL,
+                        "AirsAfterEpisodeNumber" = NULL,
                         "MoviePremiereDate" = NULL,
                         "TvEpisodePremiereDate" = NULL,
                         "VideoRecording_RecordingDate" = NULL
@@ -598,6 +607,26 @@ internal sealed class MediaLibraryService(KoukeiDbContext context)
         bool includeTagFilter = true,
         bool useSetBasedVisibility = false)
     {
+        PrimaryMediaCategories.Validate(query.PrimaryCategory);
+        MediaContentForms.Validate(query.ContentForm);
+        if (query.PrimaryCategory is { } primary) items = items.Where(i => i.PrimaryCategory == primary);
+        if (query.ContentForm is { } form) items = items.Where(i => i.ContentForm == form);
+        if (query.ContentForms is { } forms)
+        {
+            var included = ValidatedForms(forms);
+            items = items.Where(i => i.ContentForm != null && included.Contains(i.ContentForm));
+        }
+        if (query.ExcludedContentForms is { } excludedForms)
+        {
+            var excluded = ValidatedForms(excludedForms);
+            items = items.Where(i => i.ContentForm == null || !excluded.Contains(i.ContentForm));
+        }
+        if (query.WorksOnly)
+            items = items.Where(i => i.Membership == null && (i.Versions.Any() ||
+                context.MediaItems.Any(member => member.Ancestry!.RootId == i.Id && member.Versions.Any())));
+        if (query.PlayableOnly) items = items.Where(i => i.Versions.Any());
+        if (query.OnlyUnclassified) items = items.Where(i => i.PrimaryCategory == null && i.Versions.Any());
+        if (query.MediaClass is { } medium) items = items.Where(i => i.Versions.Any(v => v.MediaClass == medium));
         if (!string.IsNullOrWhiteSpace(query.SearchText))
         {
             var matches = SqliteSearchIndex.MatchMedia(context, query.SearchText);
@@ -772,6 +801,12 @@ internal sealed class MediaLibraryService(KoukeiDbContext context)
         return items.Where(item => (item.SortName ?? item.Name).StartsWith(normalized));
     }
 
+    private static string[] ValidatedForms(IReadOnlyCollection<string> forms)
+    {
+        foreach (var form in forms) MediaContentForms.Validate(form);
+        return forms.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
     private static IOrderedQueryable<MediaItem> ApplySort(
         IQueryable<MediaItem> items,
         MediaLibrarySortField sortField,
@@ -793,6 +828,12 @@ internal sealed class MediaLibraryService(KoukeiDbContext context)
             MediaLibrarySortField.LastModified => descending
                 ? items.OrderByDescending(item => item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Max(file => (DateTimeOffset?)file.FileModifiedAt))
                 : items.OrderBy(item => item.Versions.SelectMany(version => version.Parts).Select(part => part.File).Max(file => (DateTimeOffset?)file.FileModifiedAt)),
+            MediaLibrarySortField.CommunityRating => descending
+                ? items.OrderByDescending(item => item.Ratings.Max(rating => (double?)rating.Value))
+                : items.OrderBy(item => item.Ratings.Max(rating => (double?)rating.Value)),
+            MediaLibrarySortField.Duration => descending
+                ? items.OrderByDescending(item => item.Versions.SelectMany(version => version.Parts).SelectMany(part => part.File.MediaStreams).Max(stream => stream.Duration))
+                : items.OrderBy(item => item.Versions.SelectMany(version => version.Parts).SelectMany(part => part.File.MediaStreams).Max(stream => stream.Duration)),
             _ => descending
                 ? items.OrderByDescending(item => item.DateCreated)
                 : items.OrderBy(item => item.DateCreated)
@@ -827,38 +868,18 @@ internal sealed class MediaLibraryService(KoukeiDbContext context)
 
     private static MediaLibraryPlaybackItem? ToPlaybackItem(
         MediaItem item,
-        IReadOnlyCollection<string>? requestedPaths = null)
+        IReadOnlyCollection<string>? requestedPaths = null, MediaType? mediaClass = null)
     {
+        var version = MediaVersionSelection.Select(item, mediaClass);
+        var selectedPart = MediaVersionSelection.Part(version);
+        if (selectedPart is null) return null;
         var candidates = GetLinkedFiles(item)
             .Where(file => file.Availability is MediaFileAvailability.Available or MediaFileAvailability.Unmanaged &&
                 (requestedPaths is null || requestedPaths.Contains(file.NormalizedPath)))
             .ToList();
-        var file = candidates.FirstOrDefault(candidate => candidate.Id == (item.GetPlaybackPart()?.FileId ?? item.GetDefaultFileId())) ??
-            (PlayableVideoKinds.Contains(item.Kind)
-                ? candidates
-                    .OrderByDescending(candidate => candidate.MediaStreams.OfType<VideoStreamInfo>()
-                        .Select(stream => (long)(stream.Width ?? 0) * (stream.Height ?? 0)).DefaultIfEmpty().Max())
-                    .ThenByDescending(candidate => candidate.MediaStreams.Sum(stream => stream.BitRate ?? 0))
-                    .ThenBy(candidate => candidate.DateDiscovered)
-                    .ThenBy(candidate => candidate.Id)
-                    .FirstOrDefault()
-                : candidates
-                    .OrderByDescending(candidate => candidate.MediaStreams.OfType<AudioStreamInfo>()
-                        .Any(stream => stream.Codec == "flac" || stream.Codec == "alac" ||
-                            stream.Codec == "ape" || (stream.Codec != null && stream.Codec.StartsWith("pcm_"))))
-                    .ThenByDescending(candidate => candidate.MediaStreams.OfType<AudioStreamInfo>()
-                        .Select(stream => stream.BitDepth ?? 0).DefaultIfEmpty().Max())
-                    .ThenByDescending(candidate => candidate.MediaStreams.OfType<AudioStreamInfo>()
-                        .Select(stream => stream.SampleRate ?? 0).DefaultIfEmpty().Max())
-                    .ThenByDescending(candidate => candidate.MediaStreams.Sum(stream => stream.BitRate ?? 0))
-                    .ThenBy(candidate => candidate.DateDiscovered)
-                    .ThenBy(candidate => candidate.Id)
-                    .FirstOrDefault());
+        var file = candidates.FirstOrDefault(candidate => candidate.Id == selectedPart.FileId);
         if (file is null) return null;
-
-        var part = item.Versions.OrderByDescending(version => version.IsDefault).ThenBy(version => version.Id)
-            .SelectMany(version => version.Parts.OrderBy(part => part.SortOrder).ThenBy(part => part.Id))
-            .First(value => value.FileId == file.Id);
+        var part = selectedPart;
         var audio = item as Koukei.Data.Entities.Audio.Audio;
         return new MediaLibraryPlaybackItem
         {
@@ -882,6 +903,7 @@ internal sealed class MediaLibraryService(KoukeiDbContext context)
                 .Select(stream => stream.Duration)
                 .FirstOrDefault(),
             Kind = item.Kind,
+            MediaClass = version!.MediaClass,
             LibraryId = item.LibraryMemberships.Count == 1 ? item.LibraryMemberships.Single().LibraryId : null,
             RootId = file.Discovery?.RootId,
             Availability = (MediaItemAvailability)file.Availability,

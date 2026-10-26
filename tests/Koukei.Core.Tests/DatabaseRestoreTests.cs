@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Koukei.Core.Tests.Infrastructure;
 using Koukei.Data.Entities;
@@ -76,6 +76,32 @@ public sealed class DatabaseRestoreTests
         Assert.False(Directory.Exists(destination)); Assert.Equal("untouched", await File.ReadAllTextAsync(sentinel));
         await using var original = SqliteTestDatabase.CreateContext(database);
         Assert.True(await original.People.AnyAsync(person => person.Id == personId));
+    }
+
+    [Fact]
+    public async Task Pre_classification_archive_is_rejected_and_the_archive_bytes_are_preserved()
+    {
+        using var temp = new TempDirectory();
+        var (_, archive, _, _) = await SeedAsync(temp);
+        var archivedDatabase = Path.Combine(archive, "koukei.db");
+        await using (var connection = new SqliteConnection($"Data Source={archivedDatabase};Pooling=False"))
+        {
+            await connection.OpenAsync(); Koukei.Data.SqliteQueryFunctions.Register(connection);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM __EFMigrationsHistory WHERE MigrationId=$baseline";
+            command.Parameters.AddWithValue("$baseline", Koukei.Data.DatabaseSchemaCompatibility.Baseline);
+            await command.ExecuteNonQueryAsync();
+        }
+        var before = await File.ReadAllBytesAsync(archivedDatabase);
+        var manifestPath = Path.Combine(archive, "manifest.json");
+        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
+        var entry = manifest["Files"]!.AsArray().Single(e => e!["Path"]!.GetValue<string>() == "koukei.db")!;
+        entry["Length"] = before.Length; entry["Sha256"] = Convert.ToHexString(SHA256.HashData(before));
+        await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString());
+        var destination = temp.GetPath("restored-old");
+        await Assert.ThrowsAsync<Koukei.Data.DatabaseRebuildRequiredException>(() => new DatabaseArchiveService().RestoreAsync(archive, destination));
+        Assert.False(Directory.Exists(destination));
+        Assert.Equal(before, await File.ReadAllBytesAsync(archivedDatabase));
     }
 
     [Fact]

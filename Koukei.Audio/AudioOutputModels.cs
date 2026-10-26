@@ -20,6 +20,7 @@ public sealed class AudioOutputChangedEventArgs(AudioOutputSnapshot output) : Ev
 public interface IAudioOutputService
 {
     event EventHandler<AudioOutputChangedEventArgs>? OutputChanged;
+    event EventHandler? OutputDevicesChanged;
     AudioOutputSnapshot Output { get; }
     AudioOutputPreferences OutputPreferences { get; }
     Task<IReadOnlyList<AudioOutputDevice>> GetOutputDevicesAsync(CancellationToken cancellationToken = default);
@@ -31,4 +32,9 @@ public interface IAudioOutputDeviceCatalog : IDisposable
     event EventHandler? Changed;
     IReadOnlyList<AudioOutputDevice> GetDevices();
     AudioOutputDevice Resolve(string deviceId);
+}
+
+public interface IAudioPlaybackLifecycle
+{
+    void SetOutputRecoverySuspended(bool suspended);
 }

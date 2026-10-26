@@ -158,6 +158,17 @@ public sealed class NfoMetadataWriter
         Add(root, "album", document[MetadataField.Album]);
         Add(root, "tagline", document[MetadataField.Tagline]);
         Add(root, "year", document[MetadataField.ProductionYear]);
+        if (document.MediaKind == MetadataMediaKind.TvEpisode)
+        {
+            Add(root, "season", document[MetadataField.ParentIndexNumber]);
+            Add(root, "episode", document[MetadataField.IndexNumber]);
+            Add(root, "episodenumbertext", document[MetadataField.EpisodeNumberText]);
+            Add(root, "episodetype", document[MetadataField.EpisodeType]);
+            Add(root, "airsbefore_season", document[MetadataField.AirsBeforeSeasonNumber]);
+            Add(root, "airsbefore_episode", document[MetadataField.AirsBeforeEpisodeNumber]);
+            Add(root, "airsafter_season", document[MetadataField.AirsAfterSeasonNumber]);
+            Add(root, "airsafter_episode", document[MetadataField.AirsAfterEpisodeNumber]);
+        }
         Add(root, "premiered", document[MetadataField.PremiereDate]);
         Add(root, "releasedate", document[MetadataField.ReleaseDate]);
         Add(root, "mpaa", document[MetadataField.OfficialRating]);

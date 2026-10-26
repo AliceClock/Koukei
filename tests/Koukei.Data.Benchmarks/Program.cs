@@ -94,7 +94,7 @@ var people = new MediaCreditAssociationStore(db);
 var query = new MediaLibraryQuery { Kind = MediaItemKind.Movie, SortField = MediaLibrarySortField.SortName, SortDirection = SortDirection.Ascending, Take = 60 };
 var anchor = await db.MediaItems.AsNoTracking().OrderBy(x => x.SortName).ThenBy(x => x.Id).Skip(59999)
     .Select(x => new MediaLibraryPageKey(x.Id, x.Name, x.ForcedSortName ?? x.SortName ?? x.Name, x.ProductionYear, x.DateCreated,
-        x.Versions.SelectMany(version => version.Parts).Select(part => part.File.FileModifiedAt).Max())).FirstAsync();
+        x.Versions.SelectMany(version => version.Parts).Select(part => part.File.FileModifiedAt).Max(), null)).FirstAsync();
 var cursor = MediaLibraryCursor.Create(query, anchor, 100000, 60000);
 var sourceId = Guid.Parse("10000000-0000-0000-0000-000000050000");
 var results = new List<Measurement>();
@@ -169,7 +169,7 @@ await Measure("list-first-60-with-500000-artworks", 300, async () =>
 var artworkAnchor = await db.MediaItems.IgnoreAutoIncludes().AsNoTracking()
     .OrderBy(item => item.SortName).ThenBy(item => item.Id).Skip(5999)
     .Select(item => new MediaLibraryPageKey(item.Id, item.Name, item.ForcedSortName ?? item.SortName ?? item.Name,
-        item.ProductionYear, item.DateCreated, null)).FirstAsync();
+        item.ProductionYear, item.DateCreated, null, null)).FirstAsync();
 var artworkCursor = MediaLibraryCursor.Create(query, artworkAnchor, 100000, 6000);
 await Measure("list-cursor-after-6000-with-500000-artworks", 300, async () =>
 {

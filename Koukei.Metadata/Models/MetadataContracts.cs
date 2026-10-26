@@ -61,7 +61,13 @@ public enum MetadataField
     LogoImage,
     BannerImage,
     Artist,
-    Album
+    Album,
+    EpisodeNumberText,
+    EpisodeType,
+    AirsBeforeSeasonNumber,
+    AirsBeforeEpisodeNumber,
+    AirsAfterSeasonNumber,
+    AirsAfterEpisodeNumber
 }
 
 public enum MetadataSourceKind

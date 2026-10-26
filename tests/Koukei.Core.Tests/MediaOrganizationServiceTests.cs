@@ -1089,11 +1089,13 @@ public sealed class MediaOrganizationServiceTests
             PreviewRequest = otherRequest
         });
         Assert.Equal(1, otherCommit.CommittedCount);
-        Assert.Empty((await service.SearchInboxAsync(new MediaOrganizationQuery
+        // Confirming an organizational choice does not classify general audio.
+        var pendingOther = Assert.Single((await service.SearchInboxAsync(new MediaOrganizationQuery
         {
             SearchText = other.Name,
             Take = 10
         })).Items);
+        Assert.Null(pendingOther.PrimaryCategory);
 
         var changed = new AudioItem
         {

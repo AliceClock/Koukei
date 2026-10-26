@@ -8,7 +8,7 @@ namespace Koukei.UI.Tests.Infrastructure;
 /// </summary>
 internal static class ImportWindowLookup
 {
-    private static readonly string[] Markers = ["MediaImportCurrentStep", "MediaImportTitleBar", "PreviewCommit", "PreviewFinish"];
+    private static readonly string[] Markers = ["MediaImportTitleBar", "PreviewStart", "PreviewCommit", "PreviewFinish"];
 
     public static bool IsImportWindow(AutomationElement window) =>
         Markers.Any(id => window.FindFirstDescendant(c => c.ByAutomationId(id)) is not null);

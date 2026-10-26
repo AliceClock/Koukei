@@ -160,7 +160,7 @@ public sealed class MediaImportSessionModelTests
         var second = CreateReadyGroup("Second.mkv");
         Assert.True(Actions(first, second).CanMerge);
         second.DetectedKind = MediaLibraryItemKind.Audio;
-        Assert.False(Actions(first, second).CanMerge);
+        Assert.True(Actions(first, second).CanMerge);
         second.DetectedKind = MediaLibraryItemKind.Video;
         second.Files[0].SetState(MediaImportFileState.Probing, "Analyzing");
         Assert.False(Actions(first, second).CanMerge);

@@ -62,6 +62,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
 
     private static readonly MediaItemKind[] AudioKinds =
     [
+        MediaItemKind.Generic,
         MediaItemKind.Audio,
         MediaItemKind.AudioRecording,
         MediaItemKind.Music,
@@ -129,6 +130,8 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
             .Select(item => new InboxSummaryRow(
                 item.Id,
                 EF.Property<MediaItemKind>(item, "ItemKind"),
+                item.PrimaryCategory,
+                item.Versions.OrderByDescending(v => v.IsDefault).ThenBy(v => v.Id).Select(v => (MediaType?)v.MediaClass).FirstOrDefault(),
                 (item.Membership == null ? (Guid?)null : item.Membership.ParentId),
                 (item.Ancestry == null ? (Guid?)null : item.Ancestry.RootId)))
             .ToListAsync(cancellationToken);
@@ -151,7 +154,8 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
         var structureConflicts = await GetStructureConflictIdsAsync(ids, cancellationToken);
 
         var familyCounts = rows
-            .GroupBy(row => GetFamily(row.Kind))
+            .GroupBy(row => row.MediaClass == MediaType.Audio ? MediaOrganizationFamily.Audio :
+                row.MediaClass == MediaType.Video ? MediaOrganizationFamily.Video : GetFamily(row.Kind))
             .ToDictionary(group => group.Key, group => group.Count());
         var kindCounts = rows
             .GroupBy(row => row.Kind)
@@ -164,6 +168,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
                 issue => issue,
                 issue => rows.Count(row => GetIssues(
                     row.Kind,
+                    row.PrimaryCategory,
                     row.ParentId,
                     structureConflicts.Contains(row.Id)).Contains(issue)));
 
@@ -217,7 +222,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
             .ThenBy(item => SqliteQueryFunctions.SearchKey(item.Name)).ThenBy(item => item.Id);
         var rows = await ordered.Take(take).Select(item => new
             {
-                item.Id, item.Name, item.DateLastSaved, Kind = EF.Property<MediaItemKind>(item, "ItemKind"),
+                item.Id, item.Name, item.DateLastSaved, Kind = EF.Property<MediaItemKind>(item, "ItemKind"), PrimaryCategory = item.PrimaryCategory,
                 Path = context.VersionParts.Where(part => part.Version.ItemId == item.Id)
                     .OrderByDescending(part => part.Version.IsDefault).ThenBy(part => part.Version.Id)
                     .ThenBy(part => part.SortOrder).ThenBy(part => part.Id)
@@ -237,7 +242,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
             {
                 var suggestion = byItem.GetValueOrDefault(row.Id);
                 return new MediaOrganizationAttentionItem(row.Id, row.Name, row.Path, row.Kind, row.DateLastSaved,
-                    suggestion?.Confidence ?? MediaOrganizationConfidence.None, suggestion?.Reason, suggestion?.ReasonCode, suggestion?.EvidenceJson);
+                    suggestion?.Confidence ?? MediaOrganizationConfidence.None, suggestion?.Reason, suggestion?.ReasonCode, suggestion?.EvidenceJson, row.PrimaryCategory);
             }).ToList(),
             TotalCount = count, Take = take
         };
@@ -434,7 +439,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
         var entities = await context.MediaItems
             .IgnoreAutoIncludes().AsNoTracking()
             .Where(item => ids.Contains(item.Id))
-            .Select(item => new { item.Id, item.Name, Kind = EF.Property<MediaItemKind>(item, "ItemKind"), item.IndexNumber,
+            .Select(item => new { item.Id, item.Name, Kind = EF.Property<MediaItemKind>(item, "ItemKind"), PrimaryCategory = item.PrimaryCategory, item.IndexNumber,
                 ParentId = item is TvSeason ? (item.Membership == null ? (Guid?)null : item.Membership.ParentId) : null })
             .ToDictionaryAsync(item => item.Id, cancellationToken);
         var libraries = await context.LibraryMemberships.AsNoTracking().Where(link => ids.Contains(link.ItemId))
@@ -674,6 +679,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
         var structuralConflictItems = BuildStructureConflictIdQuery();
 
         return context.MediaItems.AsNoTracking().Where(item =>
+            (item.PrimaryCategory == null && item.Versions.Any()) ||
             EF.Property<MediaItemKind>(item, "ItemKind") == MediaItemKind.Audio ||
             EF.Property<MediaItemKind>(item, "ItemKind") == MediaItemKind.Video ||
             (GroupableKinds.Contains(EF.Property<MediaItemKind>(item, "ItemKind")) && item.Membership == null) ||
@@ -686,7 +692,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
             VideoKinds.Contains(EF.Property<MediaItemKind>(item, "ItemKind")));
 
     private IQueryable<MediaItem> BuildInboxSourceQuery(MediaOrganizationQuery query) =>
-        query.IncludeAllPlayable ? BuildAllPlayableQuery() : BuildInboxCandidateQuery();
+        query.IncludeAllPlayable || query.OnlyUnclassified ? BuildAllPlayableQuery() : BuildInboxCandidateQuery();
 
     private IQueryable<MediaItem> ApplyInboxQuery(
         IQueryable<MediaItem> items,
@@ -724,11 +730,11 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
 
         if (query.Family is MediaOrganizationFamily.Audio)
         {
-            items = items.Where(item => AudioKinds.Contains(EF.Property<MediaItemKind>(item, "ItemKind")));
+            items = items.Where(item => item.Versions.Any(v => v.MediaClass == MediaType.Audio));
         }
         else if (query.Family is MediaOrganizationFamily.Video)
         {
-            items = items.Where(item => VideoKinds.Contains(EF.Property<MediaItemKind>(item, "ItemKind")));
+            items = items.Where(item => item.Versions.Any(v => v.MediaClass == MediaType.Video));
         }
 
         if (query.Kinds is { Count: > 0 } kinds)
@@ -751,6 +757,10 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
                     suggestion.ItemId == item.Id)));
         }
 
+        if (query.PrimaryCategory is { } primary) items = items.Where(i => i.PrimaryCategory == primary);
+        if (query.ContentForm is { } form) items = items.Where(i => i.ContentForm == form);
+        if (query.OnlyUnclassified) items = items.Where(i => i.PrimaryCategory == null);
+
         if (query.IssueKinds is { Count: > 0 } issues)
         {
             var wantsUngrouped = issues.Contains(MediaOrganizationIssueKind.Ungrouped);
@@ -761,14 +771,13 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
                 (wantsUngrouped && GroupableKinds.Contains(EF.Property<MediaItemKind>(item, "ItemKind")) &&
                     item.Membership == null) ||
                 (wantsUnconfirmed &&
-                    (EF.Property<MediaItemKind>(item, "ItemKind") == MediaItemKind.Audio ||
-                     EF.Property<MediaItemKind>(item, "ItemKind") == MediaItemKind.Video)) ||
+                    (item.PrimaryCategory == null && item.Versions.Any())) ||
                 (wantsStructureConflict && structuralConflictItems.Contains(item.Id)));
         }
 
         if (!query.IncludeResolved)
         {
-            items = items.Where(item => !context.MediaOrganizationResolutions.Any(resolution =>
+            items = items.Where(item => item.PrimaryCategory == null || !context.MediaOrganizationResolutions.Any(resolution =>
                 resolution.ItemId == item.Id &&
                 (resolution.Kind == MediaOrganizationResolutionKind.KeepIndependent ||
                  resolution.Kind == MediaOrganizationResolutionKind.KeepCurrent) &&
@@ -831,8 +840,9 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
                 Name = item.Name,
                 Path = GetPrimaryMediaFile(item)?.Path,
                 ThumbnailPath = item.GetThumbnailPath(),
+                PrimaryCategory = item.PrimaryCategory, ContentForm = item.ContentForm,
                 ItemKind = item.Kind,
-                Family = GetFamily(item.Kind),
+                Family = MediaVersionSelection.Select(item)?.MediaClass switch { MediaType.Video => MediaOrganizationFamily.Video, MediaType.Audio => MediaOrganizationFamily.Audio, _ => GetFamily(item.Kind) },
                 LibraryIds = item.LibraryMemberships.Select(link => link.LibraryId).Order().ToArray(),
                 RootId = GetPrimaryMediaFile(item)?.Discovery?.RootId,
                 CollectionId = collection?.Id,
@@ -850,6 +860,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
                 ResolutionOrigin = resolution?.Origin ?? MediaOrganizationResolutionOrigin.User,
                 Issues = GetIssues(
                     item.Kind,
+                    item.PrimaryCategory,
                     (item.Membership == null ? (Guid?)null : item.Membership.ParentId),
                     structureConflictIds.Contains(item.Id)),
                 Suggestions = suggestionsByItem.GetValueOrDefault(item.Id, [])
@@ -2178,6 +2189,12 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
                     "AirDate" = NULL,
                     "SeasonNumber" = NULL,
                     "EpisodeNumber" = NULL,
+                    "EpisodeNumberText" = NULL,
+                    "EpisodeType" = NULL,
+                    "AirsBeforeSeasonNumber" = NULL,
+                    "AirsBeforeEpisodeNumber" = NULL,
+                    "AirsAfterSeasonNumber" = NULL,
+                    "AirsAfterEpisodeNumber" = NULL,
                     "MoviePremiereDate" = NULL,
                     "TvEpisodePremiereDate" = NULL,
                     "VideoRecording_RecordingDate" = NULL
@@ -2722,6 +2739,12 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
             RootKind = item.Ancestry?.Kind,
             IndexNumber = item.IndexNumber,
             ParentIndexNumber = item.ParentIndexNumber,
+            EpisodeNumberText = (item as TvEpisode)?.EpisodeNumberText,
+            EpisodeType = (item as TvEpisode)?.EpisodeType,
+            AirsBeforeSeasonNumber = (item as TvEpisode)?.AirsBeforeSeasonNumber,
+            AirsBeforeEpisodeNumber = (item as TvEpisode)?.AirsBeforeEpisodeNumber,
+            AirsAfterSeasonNumber = (item as TvEpisode)?.AirsAfterSeasonNumber,
+            AirsAfterEpisodeNumber = (item as TvEpisode)?.AirsAfterEpisodeNumber,
             DateLastSaved = item.DateLastSaved,
             AlbumTitle = (item as Audio)?.AlbumTitle,
             MusicReleaseDate = (item as Music)?.ReleaseDate,
@@ -2766,6 +2789,12 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
                 "Revision" = "Revision" + 1,
                 "IndexNumber" = {snapshot.IndexNumber},
                 "ParentIndexNumber" = {snapshot.ParentIndexNumber},
+                "EpisodeNumberText" = {snapshot.EpisodeNumberText},
+                "EpisodeType" = {snapshot.EpisodeType},
+                "AirsBeforeSeasonNumber" = {snapshot.AirsBeforeSeasonNumber},
+                "AirsBeforeEpisodeNumber" = {snapshot.AirsBeforeEpisodeNumber},
+                "AirsAfterSeasonNumber" = {snapshot.AirsAfterSeasonNumber},
+                "AirsAfterEpisodeNumber" = {snapshot.AirsAfterEpisodeNumber},
                 "AlbumTitle" = {snapshot.AlbumTitle},
                 "MusicReleaseDate" = {snapshot.MusicReleaseDate},
                 "TrackNumber" = {snapshot.TrackNumber},
@@ -3449,12 +3478,12 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
     }
 
     private static IReadOnlyList<MediaOrganizationIssueKind> GetIssues(
-        MediaItemKind kind,
+        MediaItemKind kind, string? primaryCategory,
         Guid? parentId,
         bool structureConflict)
     {
         var issues = new List<MediaOrganizationIssueKind>(2);
-        if (kind is MediaItemKind.Audio or MediaItemKind.Video)
+        if (primaryCategory is null)
         {
             issues.Add(MediaOrganizationIssueKind.UnconfirmedCategory);
         }
@@ -3963,7 +3992,7 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
 
     private static bool IsPlayableKind(MediaItemKind kind)
     {
-        return GetFamily(kind) != MediaOrganizationFamily.Unknown;
+        return kind == MediaItemKind.Generic || GetFamily(kind) != MediaOrganizationFamily.Unknown;
     }
 
     private static MediaItemKind? GetCollectionKind(MediaItemKind playableKind)
@@ -4122,6 +4151,8 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
     private sealed record InboxSummaryRow(
         Guid Id,
         MediaItemKind Kind,
+        string? PrimaryCategory,
+        MediaType? MediaClass,
         Guid? ParentId,
         Guid? RootAncestorId);
 
@@ -4158,6 +4189,12 @@ internal sealed class MediaOrganizationService(KoukeiDbContext context)
         public MediaItemKind? RootKind { get; init; }
         public int? IndexNumber { get; init; }
         public int? ParentIndexNumber { get; init; }
+        public string? EpisodeNumberText { get; init; }
+        public string? EpisodeType { get; init; }
+        public int? AirsBeforeSeasonNumber { get; init; }
+        public int? AirsBeforeEpisodeNumber { get; init; }
+        public int? AirsAfterSeasonNumber { get; init; }
+        public int? AirsAfterEpisodeNumber { get; init; }
         public DateTimeOffset? DateLastSaved { get; init; }
         public string? AlbumTitle { get; init; }
         public DateOnly? MusicReleaseDate { get; init; }

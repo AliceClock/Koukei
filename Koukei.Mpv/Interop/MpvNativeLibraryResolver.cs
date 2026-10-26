@@ -51,6 +51,20 @@ internal static class MpvNativeLibraryResolver
             : null;
     }
 
+    public static void ValidateKoukeiRuntime()
+    {
+        EnsureRegistered();
+        try
+        {
+            var version = MpvNative.MpvKoukeiRuntimeApiVersion();
+            if (version != 1) throw new MpvException($"Koukei native extension ABI mismatch: expected 1, found {version}. Restore the runtime matching this application version.");
+        }
+        catch (EntryPointNotFoundException ex)
+        {
+            throw new MpvException("This libmpv runtime does not provide the Koukei extension ABI v1. Restore the runtime matching this application version.", ex);
+        }
+    }
+
     private static IntPtr Resolve(
         string libraryName,
         Assembly assembly,

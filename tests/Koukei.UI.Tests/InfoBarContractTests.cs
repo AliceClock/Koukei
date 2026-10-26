@@ -36,7 +36,7 @@ public sealed class InfoBarContractTests
     }
 
     [Fact]
-    public void Single_notice_scaffolds_bind_visibility_but_import_keeps_its_other_status_content()
+    public void Single_notice_scaffolds_bind_visibility_and_the_add_window_uses_the_page_notice()
     {
         foreach (var file in new[] { "Pages/MediaOrganizationPage.xaml", "Dialogs/MetadataEditorDialog.xaml", "Dialogs/MetadataImageManagerDialog.xaml" })
         {
@@ -44,10 +44,12 @@ public sealed class InfoBarContractTests
             var slot = document.Descendants().Single(element => element.Name.LocalName.EndsWith(".NoticeContent", StringComparison.Ordinal));
             Assert.Equal("{Binding IsOpen, ElementName=StatusInfoBar}", slot.Parent!.Attribute("IsNoticeVisible")?.Value);
         }
+        // The add window has no notice area of its own: its messages go to the media management page it shows.
         var import = XDocument.Load(Path.Combine(RepositoryPaths.UiProjectDirectory, "MediaImportWindow.xaml"));
-        var notice = import.Descendants().Single(element => element.Name.LocalName == "PageScaffold.NoticeContent");
-        Assert.Contains(notice.Descendants(), element => element.Attributes().Any(attribute => attribute.Name.LocalName == "Name" && attribute.Value == "SourceAttentionHost"));
-        Assert.Contains(notice.Descendants(), element => element.Attributes().Any(attribute => attribute.Name.LocalName == "Name" && attribute.Value == "ImportResultSummary"));
-        Assert.Null(notice.Parent!.Attribute("IsNoticeVisible"));
+        Assert.DoesNotContain(import.Descendants(), element => element.Name.LocalName is "InfoBar" or "PageScaffold");
+        var window = File.ReadAllText(Path.Combine(RepositoryPaths.UiProjectDirectory, "MediaImportWindow.xaml.cs"));
+        Assert.Contains("session.ShowMessage(message, severity)", window, StringComparison.Ordinal);
+        var page = File.ReadAllText(Path.Combine(RepositoryPaths.UiProjectDirectory, "Pages", "MediaOrganizationPage.PreviewStart.cs"));
+        Assert.Contains("Preview?.TakeMessage()", page, StringComparison.Ordinal);
     }
 }

@@ -7,6 +7,30 @@ namespace Koukei.Data.Entities;
 /// </summary>
 public abstract class MediaItem
 {
+    protected MediaItem()
+    {
+        // A specialized semantic entity is already an identified work, unlike a
+        // generic probed audio/video file. No extension or recording origin is used.
+        (PrimaryCategory, ContentForm) = Kind switch
+        {
+            MediaItemKind.Movie => (PrimaryMediaCategories.FilmTv, "movie"),
+            MediaItemKind.TvEpisode => (PrimaryMediaCategories.FilmTv, "episode"),
+            // A work that holds other items carries the form of its members, so library tabs list it as one card.
+            MediaItemKind.MovieSeries => (PrimaryMediaCategories.FilmTv, "movie"),
+            MediaItemKind.TvSeries or MediaItemKind.TvSeason => (PrimaryMediaCategories.FilmTv, "episode"),
+            MediaItemKind.Music => (PrimaryMediaCategories.Music, "music_track"),
+            MediaItemKind.MusicAlbum => (PrimaryMediaCategories.Music, "music_track"),
+            MediaItemKind.MusicVideo => (PrimaryMediaCategories.Music, "music_video"),
+            MediaItemKind.AudioBook or MediaItemKind.AudioBookSeries => (PrimaryMediaCategories.VoiceSound, "audiobook"),
+            MediaItemKind.RadioEpisode => (PrimaryMediaCategories.RadioPodcasts, "radio_episode"),
+            MediaItemKind.Radio => (PrimaryMediaCategories.RadioPodcasts, "radio_episode"),
+            _ => (null, null)
+        };
+        PrimaryCategoryOrigin = PrimaryCategory is null ? null : Enums.PrimaryCategoryOrigin.Metadata;
+    }
+    public string? PrimaryCategory { get; set; }
+    public PrimaryCategoryOrigin? PrimaryCategoryOrigin { get; set; }
+    public string? ContentForm { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public long Revision { get; set; }
@@ -67,6 +91,7 @@ public abstract class MediaItem
         if (selected is null && fileId is { } id)
         {
             selected = MediaVersion.ForFile(id, false);
+            selected.Item = this; selected.ItemId = Id;
             Versions.Add(selected);
         }
         foreach (var version in Versions) version.IsDefault = ReferenceEquals(version, selected);
@@ -97,7 +122,7 @@ public abstract class MediaItem
         }
         if (version is null)
         {
-            version = new MediaVersion { Id = versionId ?? Guid.NewGuid(), IsDefault = !Versions.Any(x => x.IsDefault) };
+            version = new MediaVersion { Item = this, ItemId = Id, Id = versionId ?? Guid.NewGuid(), IsDefault = !Versions.Any(x => x.IsDefault) };
             Versions.Add(version);
         }
         version.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();

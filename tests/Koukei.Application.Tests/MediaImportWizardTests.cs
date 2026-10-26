@@ -1,4 +1,4 @@
-using Koukei.Application.Models;
+﻿using Koukei.Application.Models;
 using Koukei.Application.Workspaces;
 using Koukei.Application.Playback;
 using Koukei.Tests.Shared;
@@ -187,40 +187,35 @@ public sealed class MediaImportWizardTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Version_one_drafts_restore_to_sources_or_review_without_running_work(bool hasGroups)
+    [InlineData(1, false)] [InlineData(1, true)] [InlineData(2, true)] [InlineData(3, true)] [InlineData(4, true)] [InlineData(5, true)]
+    public async Task Old_drafts_are_rejected_without_modifying_saved_sources(int version, bool hasGroups)
     {
         using var directory = new TempDirectory("wizard-v1");
         var store = new MediaImportDraftStore(directory.Path);
         var context = new MediaImportContext(MediaLibraryItemKind.Video, null, null, null);
         await WriteLegacyDraftAsync(store, directory.Path, context, new
         {
-            Version = 1, Context = context,
+            Version = version, Context = context,
             Sources = new[] { new { Path = SourcePath("movies"), IncludeSubdirectories = true, Completed = false } },
             Groups = hasGroups ? new object[] { new { Title = "saved edit" } } : Array.Empty<object>()
         });
-        var restored = Assert.IsType<MediaImportDraft>(await store.LoadAsync(context));
-        Assert.Equal(5, restored.Version);
-        var wizard = new MediaImportWizard(context.Family, context.Category);
-        wizard.Restore(restored);
-        Assert.Equal(hasGroups ? MediaImportWizardStep.Review : MediaImportWizardStep.Sources, wizard.Step);
-        Assert.Equal(MediaImportSourceState.Interrupted, Assert.Single(wizard.Sources).State);
-        Assert.True(wizard.Sources[0].IncludeSubdirectories);
-        Assert.False(wizard.IsBusy);
+        var path = Directory.GetFiles(directory.Path, "*.json").Single();
+        var bytes = await File.ReadAllBytesAsync(path);
+        await Assert.ThrowsAsync<NotSupportedException>(() => store.LoadAsync(context));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
     }
 
     [Fact]
-    public async Task Version_two_roundtrips_staged_sources_and_recovers_inflight_sources_as_interrupted()
+    public async Task Version_six_roundtrips_staged_sources_and_recovers_inflight_sources_as_interrupted()
     {
         using var directory = new TempDirectory("wizard-v2");
         var store = new MediaImportDraftStore(directory.Path);
         var context = new MediaImportContext(MediaLibraryItemKind.Unknown, null, null, null);
         object LegacyPayload(MediaImportSourceState state) => new
         {
-            Version = 2, Context = context, WizardStep = MediaImportWizardStep.Sources,
+            Version = 6, Context = context, WizardStep = MediaImportWizardStep.Sources,
             WizardCategory = MediaLibraryCategory.TvEpisode,
-            WizardSources = new[] { new { Path = SourcePath("series"), IsFolder = true, IncludeSubdirectories = true, State = state } }
+            WizardSources = new[] { new { Path = SourcePath("series"), IsFolder = true, IncludeSubdirectories = true, HasStarted = state != MediaImportSourceState.Pending, State = state } }
         };
         await WriteLegacyDraftAsync(store, directory.Path, context, LegacyPayload(MediaImportSourceState.Pending));
         var draft = Assert.IsType<MediaImportDraft>(await store.LoadAsync(context));
@@ -295,19 +290,19 @@ public sealed class MediaImportWizardTests
     }
 
     [Fact]
-    public async Task V3_preserves_expansion_and_exclusion_paths_without_resuming_analysis()
+    public async Task V6_preserves_expansion_and_exclusion_paths_without_resuming_analysis()
     {
         using var directory = new TempDirectory("wizard-v3");
         var store = new MediaImportDraftStore(directory.Path);
         var context = new MediaImportContext(MediaLibraryItemKind.Unknown, null, null, null);
         await WriteLegacyDraftAsync(store, directory.Path, context, new
         {
-            Version = 3, Context = context, WizardHasAnalyzed = true, WizardStep = MediaImportWizardStep.Sources,
+            Version = 6, Context = context, WizardHasAnalyzed = true, WizardStep = MediaImportWizardStep.Sources,
             WizardSources = new[] { new { Path = SourcePath("movies"), IsFolder = true, IncludeSubdirectories = true, HasStarted = true } },
             ExcludedPaths = new[] { SourcePath("movies/removed.mp4") }
         });
         var draft = Assert.IsType<MediaImportDraft>(await store.LoadAsync(context));
-        Assert.Equal(5, draft.Version);
+        Assert.Equal(6, draft.Version);
         Assert.Contains(MediaImportWizardSource.NormalizePath(SourcePath("MOVIES/REMOVED.MP4")), draft.ExcludedPaths, StringComparer.OrdinalIgnoreCase);
         var wizard = new MediaImportWizard(context.Family, context.Category);
         wizard.Restore(draft);

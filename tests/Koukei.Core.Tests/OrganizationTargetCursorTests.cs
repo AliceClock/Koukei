@@ -1,4 +1,4 @@
-using Koukei.Data;
+﻿using Koukei.Data;
 using Koukei.Data.Dtos;
 using Koukei.Data.Entities;
 using Koukei.Data.Entities.Audio.Music;
@@ -24,7 +24,9 @@ public sealed class OrganizationTargetCursorTests
         var albums = Enumerable.Range(0, 7).Select(i => new MusicAlbum
         { Name = "Same", SortName = "Tie", ForcedSortName = i == 6 ? "A" : null, IndexNumber = i }).ToArray();
         var file = new MediaFile { Path = "C:\\media\\target.flac" };
-        albums[0].Versions.Add(MediaVersion.ForFile(file.Id));
+        var version = MediaVersion.ForFile(file.Id);
+        version.MediaClass = MediaType.Audio;
+        albums[0].Versions.Add(version);
         db.Add(file);
         db.AddRange(albums);
         await db.SaveChangesAsync();

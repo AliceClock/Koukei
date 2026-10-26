@@ -1,5 +1,4 @@
 using Koukei.Application.Models;
-using Koukei.Data;
 using Koukei.Data.Services;
 using Microsoft.Extensions.DependencyInjection;
 using DataDtos = Koukei.Data.Dtos;
@@ -8,7 +7,7 @@ namespace Koukei.Application.Services;
 
 internal sealed class MediaLifecycleBus(MediaDeletionService deletion, IMediaImportBus imports,
     IMediaFileBus files, IMediaCollectionBus collections, IPlaylistBus playlists,
-    IServiceProvider services, MediaContentChangeNotifier changes, KoukeiDbContext context) : IMediaLifecycleBus
+    IServiceProvider services, MediaContentChangeNotifier changes) : IMediaLifecycleBus
 {
     private static DataDtos.MediaDeletionRequest ToData(MediaDeletionRequest request) => new()
     {

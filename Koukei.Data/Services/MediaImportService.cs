@@ -1,4 +1,4 @@
-﻿using Koukei.Data.Dtos;
+using Koukei.Data.Dtos;
 using Koukei.Data.Entities;
 using Koukei.Data.Entities.Audio;
 using Koukei.Data.Entities.Audio.AudioBook;
@@ -72,6 +72,10 @@ internal sealed class MediaImportService(KoukeiDbContext context)
         DirectMediaImportRequest request, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var probe = request.Probe;
+        ArgumentNullException.ThrowIfNull(probe);
+        var file = probe.File;
+        ArgumentNullException.ThrowIfNull(file);
         // All path owners, matching seasons and ancestors must come from one
         // database snapshot. A caller-owned transaction remains caller-owned.
         await using var owned = context.Database.CurrentTransaction is null
@@ -80,14 +84,14 @@ internal sealed class MediaImportService(KoukeiDbContext context)
             request.ExistingMediaItemId, request.RelatedOwnerItemId, request.ExistingSeasonId }.OfType<Guid>().Distinct().ToArray();
         var seeds = explicitIds.Concat(new[] { request.NewAlbumDraftId, request.NewCollectionDraftId }
             .OfType<Guid>()).ToHashSet();
-        if (request.Probe?.File?.Path is { Length: > 0 } path)
+        if (file.Path is { Length: > 0 } path)
         {
             var files = await FileLocationLookup.Files(context, [PathNormalizer.Normalize(Path.GetFullPath(path.Trim()))])
                 .AsNoTracking().IgnoreAutoIncludes().Select(x => x.Id).ToArrayAsync(token);
             foreach (var id in await context.VersionParts.AsNoTracking().Where(x => files.Contains(x.FileId))
                 .Select(x => x.Version.ItemId).Distinct().ToArrayAsync(token)) seeds.Add(id);
         }
-        if (request.ExistingSeasonId is null && request.Probe?.Media?.Kind == MediaItemKind.TvEpisode &&
+        if (request.ExistingSeasonId is null && probe.Media?.Kind == MediaItemKind.TvEpisode &&
             (request.ExistingCollectionId ?? request.NewCollectionDraftId) is { } seriesId)
         {
             foreach (var id in await context.TvSeasons.AsNoTracking().Where(x => x.Membership != null &&
@@ -117,9 +121,9 @@ internal sealed class MediaImportService(KoukeiDbContext context)
         var playlistRevision = request.PlaylistId is { } playlistId
             ? await context.Playlists.AsNoTracking().Where(x => x.Id == playlistId)
                 .Select(x => (long?)x.Revision).SingleOrDefaultAsync(token) : null;
-        var inventoryPaths = request.Probe.File.Attachments
+        var inventoryPaths = file.Attachments
             .Where(x => x.Role is not MediaFileRole.Playable and not MediaFileRole.Artwork).Select(x => x.Path)
-            .Append(request.Probe.File.Path).Where(x => !string.IsNullOrWhiteSpace(x))
+            .Append(file.Path).Where(x => !string.IsNullOrWhiteSpace(x))
             .Select(x => PathNormalizer.Normalize(Path.GetFullPath(x.Trim()))).ToArray();
         var inventory = await ImportInventorySnapshotReader.ReadAsync(context, inventoryPaths, [], [], token);
         var found = rows.Select(x => x.Id).ToHashSet();
@@ -269,12 +273,7 @@ internal sealed class MediaImportService(KoukeiDbContext context)
             var existingMedia = await context.MediaItems.SingleAsync(
                 item => item.Id == existingMainItemId,
                 cancellationToken);
-            if (existingMedia.Kind != metadata.Kind)
-            {
-                throw new MediaImportCommitException(
-                    "duplicate.category-conflict",
-                    "该文件已属于其他媒体类别，不能从当前页面添加。");
-            }
+            ValidateExistingIdentity(existingMedia, request, metadata.Kind);
             if (request.RelatedOwnerItemId is not null &&
                 (request.ExistingMediaItemId != existingMainItemId || request.ExpectedItemRevision != existingMedia.Revision))
                 throw new MediaImportCommitException("duplicate.target-conflict", "The existing video changed after import was prepared.");
@@ -311,7 +310,7 @@ internal sealed class MediaImportService(KoukeiDbContext context)
             {
                 throw new MediaImportCommitException("duplicate.target-missing", "选择的现有媒体已不存在。");
             }
-            if (existing.Kind != metadata.Kind) throw new MediaImportCommitException("duplicate.category-conflict", "The selected item belongs to another category.");
+            ValidateExistingIdentity(existing, request, metadata.Kind);
             await RepairMissingStructureAsync(existing, metadata.Kind, request, cancellationToken);
             if (request.RelatedOwnerItemId is { } ownerId)
                 await ApplyRelatedVideoAsync(existing, ownerId, request.RelatedVideoKind ?? MediaRelatedVideoKind.Other, cancellationToken);
@@ -335,15 +334,23 @@ internal sealed class MediaImportService(KoukeiDbContext context)
             target = await context.MediaItems
                 .FirstOrDefaultAsync(item => item.Id == targetId, cancellationToken)
                 ?? throw new MediaImportCommitException("duplicate.target-missing", "选择的现有媒体已不存在。");
-            if (target.Kind != metadata.Kind)
-            {
-                throw new MediaImportCommitException("duplicate.target-incompatible", "媒体版本必须与目标媒体属于同一类别。");
-            }
+            ValidateExistingIdentity(target, request, metadata.Kind);
         }
         else
         {
             target = MediaItemFactory.CreatePlayable(metadata.Kind);
             ApplySemanticFields(target, metadata, request);
+            PrimaryMediaCategories.Validate(request.PrimaryCategory);
+            MediaContentForms.Validate(request.ContentForm);
+            target.PrimaryCategory = request.PrimaryCategory;
+            target.PrimaryCategoryOrigin = request.PrimaryCategory is null ? null : request.IsPrimaryCategoryFromMetadata ? PrimaryCategoryOrigin.Metadata : PrimaryCategoryOrigin.User;
+            target.ContentForm = request.ContentForm ?? metadata.Kind switch
+            {
+                MediaItemKind.Movie => "movie", MediaItemKind.TvEpisode => "episode", MediaItemKind.Music => "music_track",
+                MediaItemKind.MusicVideo => "music_video", MediaItemKind.AudioBook => "audiobook", MediaItemKind.RadioEpisode => "radio_episode", _ => null
+            };
+            if (request.RequiredPrimaryCategory is { } required && target.PrimaryCategory != required)
+                throw new MediaImportCommitException("duplicate.category-conflict", "The item does not belong to the import workspace.");
             context.MediaItems.Add(target);
         }
 
@@ -360,6 +367,12 @@ internal sealed class MediaImportService(KoukeiDbContext context)
             mainPath);
         MediaProbeSnapshot.Capture(playableFile, request.Probe.Media);
         var versionPart = target.ConfigureFileVersion(playableFile.Id, request.VersionLabel, request.EditionName, request.PartIndex, request.VersionDraftId);
+        versionPart.File = playableFile;
+        var detectedClass = request.Probe.File.Streams.Any(s => s.Type == MediaStreamType.Video) || request.Probe.File.Width > 0 ? MediaType.Video : MediaType.Audio;
+        var version = target.Versions.Single(v => v.Parts.Contains(versionPart));
+        if (version.MediaClass != MediaType.Unknown && version.MediaClass != detectedClass)
+            throw new MediaImportCommitException("version.media-class-conflict", "Put audio and video into separate versions.");
+        version.MediaClass = detectedClass;
         versionPart.AssociationSource = MediaFileAssociationSource.User;
         versionPart.AssociationConfidence = MediaOrganizationConfidence.Exact;
         if (!attachingVersion || target.GetDefaultFileId() is null)
@@ -377,7 +390,7 @@ internal sealed class MediaImportService(KoukeiDbContext context)
             stream.MediaFileId = playableFile.Id;
             playableFile.MediaStreams.Add(stream);
         }
-        AddSyntheticStream(playableFile, request.Probe.File, metadata.Kind);
+        AddSyntheticStream(playableFile, request.Probe.File, detectedClass == MediaType.Video ? MediaItemKind.Video : MediaItemKind.Audio);
 
         var warnings = new List<DirectMediaImportIssue>();
         if (!attachingVersion)
@@ -694,6 +707,14 @@ internal sealed class MediaImportService(KoukeiDbContext context)
                 episode.SetParentId(season.Id);
                 episode.IndexNumber = structure.IndexNumber;
                 episode.ParentIndexNumber = structure.ParentIndexNumber;
+                episode.EpisodeNumberText = structure.EpisodeNumberText;
+                episode.EpisodeType = structure.EpisodeType;
+                episode.AirsBeforeSeasonNumber = structure.AirsBeforeSeasonNumber;
+                episode.AirsBeforeEpisodeNumber = structure.AirsBeforeEpisodeNumber;
+                episode.AirsAfterSeasonNumber = structure.AirsAfterSeasonNumber;
+                episode.AirsAfterEpisodeNumber = structure.AirsAfterEpisodeNumber;
+                episode.EpisodeType ??= episode.ParentIndexNumber == 0 ? "special" : null;
+                EpisodeNumberingRules.Validate(episode);
                 break;
             case Music music:
                 music.TrackNumber = structure.IndexNumber;
@@ -772,7 +793,7 @@ internal sealed class MediaImportService(KoukeiDbContext context)
             throw new MediaImportCommitException("season.target-invalid", "A selected season identity requires a television episode.");
         if (media.Kind == MediaItemKind.TvEpisode &&
             ((request.ExistingCollectionId is null && (request.NewCollectionDraftId is null || string.IsNullOrWhiteSpace(request.CollectionName))) || request.ParentIndexNumber is null or < 0 ||
-             request.IndexNumber is null or < 1))
+             (request.IndexNumber is < 0 || request.IndexNumber is null && string.IsNullOrWhiteSpace(request.EpisodeNumberText))))
         {
             throw new MediaImportCommitException("episode.fields-required", "电视剧集需要剧名、季号和集号。");
         }
@@ -840,7 +861,20 @@ internal sealed class MediaImportService(KoukeiDbContext context)
         });
     }
 
-    private static bool IsPlayable(MediaItemKind kind) => kind is MediaItemKind.Audio or MediaItemKind.Music or
+    private static void ValidateExistingIdentity(MediaItem existing, DirectMediaImportRequest request, MediaItemKind kind)
+    {
+        var required = request.RequiredPrimaryCategory ?? (request.IsPrimaryCategoryFromMetadata ? null : request.PrimaryCategory);
+        var form = request.IsPrimaryCategoryFromMetadata && existing.PrimaryCategoryOrigin == PrimaryCategoryOrigin.User ? null : request.ContentForm ?? kind switch
+        {
+            MediaItemKind.Movie => "movie", MediaItemKind.TvEpisode => "episode", MediaItemKind.Music => "music_track",
+            MediaItemKind.MusicVideo => "music_video", MediaItemKind.AudioBook => "audiobook", MediaItemKind.RadioEpisode => "radio_episode", _ => null
+        };
+        if (!IsPlayable(existing.Kind) || required is not null && required != existing.PrimaryCategory ||
+            form is not null && existing.ContentForm is not null && form != existing.ContentForm)
+            throw new MediaImportCommitException("duplicate.category-conflict", "The existing work has a different confirmed content identity.");
+    }
+
+    private static bool IsPlayable(MediaItemKind kind) => kind is MediaItemKind.Generic or MediaItemKind.Audio or MediaItemKind.Music or
         MediaItemKind.AudioBook or MediaItemKind.RadioEpisode or MediaItemKind.AudioRecording or
         MediaItemKind.Video or MediaItemKind.Movie or MediaItemKind.TvEpisode or
         MediaItemKind.MusicVideo or MediaItemKind.VideoRecording;
@@ -892,6 +926,12 @@ internal sealed class MediaImportService(KoukeiDbContext context)
             ProductionYear = request.ProductionYear;
             IndexNumber = request.IndexNumber;
             ParentIndexNumber = request.ParentIndexNumber;
+            EpisodeNumberText = Normalize(request.EpisodeNumberText);
+            EpisodeType = Normalize(request.EpisodeType);
+            AirsBeforeSeasonNumber = request.AirsBeforeSeasonNumber;
+            AirsBeforeEpisodeNumber = request.AirsBeforeEpisodeNumber;
+            AirsAfterSeasonNumber = request.AirsAfterSeasonNumber;
+            AirsAfterEpisodeNumber = request.AirsAfterEpisodeNumber;
         }
 
         public bool HasCollection => ExistingCollectionId is not null || NewCollectionDraftId is not null || !string.IsNullOrWhiteSpace(CollectionName);
@@ -903,6 +943,12 @@ internal sealed class MediaImportService(KoukeiDbContext context)
         public int? ProductionYear { get; }
         public int? IndexNumber { get; }
         public int? ParentIndexNumber { get; }
+        public string? EpisodeNumberText { get; }
+        public string? EpisodeType { get; }
+        public int? AirsBeforeSeasonNumber { get; }
+        public int? AirsBeforeEpisodeNumber { get; }
+        public int? AirsAfterSeasonNumber { get; }
+        public int? AirsAfterEpisodeNumber { get; }
     }
 }
 

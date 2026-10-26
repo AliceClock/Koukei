@@ -2,11 +2,16 @@
 
 public sealed class VideoSwapChainChangedEventArgs : EventArgs
 {
-    public Guid SessionId { get; init; }
-    public VideoSwapChainChangedEventArgs(IntPtr swapChain)
+    private readonly SwapChainReference _reference;
+    public Guid SessionId { get; }
+    public long OutputGeneration { get; }
+    internal VideoSwapChainChangedEventArgs(SwapChainReference reference, Guid sessionId, long outputGeneration)
     {
-        SwapChain = swapChain;
+        _reference = reference;
+        SessionId = sessionId;
+        OutputGeneration = outputGeneration;
     }
 
-    public IntPtr SwapChain { get; }
+    // Call during the notification, before dispatching work to another thread.
+    public SwapChainReference AcquireReference() => _reference.AcquireLease();
 }

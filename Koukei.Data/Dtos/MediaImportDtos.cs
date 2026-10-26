@@ -1,4 +1,4 @@
-﻿using Koukei.Data.Enums;
+using Koukei.Data.Enums;
 
 namespace Koukei.Data.Dtos;
 
@@ -12,6 +12,10 @@ public enum DirectMediaImportCommitStatus
 
 public sealed record DirectMediaImportRequest
 {
+    public bool IsPrimaryCategoryFromMetadata { get; init; }
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
+    public string? RequiredPrimaryCategory { get; init; }
     public DirectMediaImportTargetSnapshot? ExpectedTargets { get; init; }
     public Guid? LibraryId { get; init; }
     public long? ExpectedLibraryRevision { get; init; }
@@ -32,6 +36,13 @@ public sealed record DirectMediaImportRequest
     public int? ProductionYear { get; init; }
     public int? IndexNumber { get; init; }
     public int? ParentIndexNumber { get; init; }
+
+    public string? EpisodeNumberText { get; init; }
+    public string? EpisodeType { get; init; }
+    public int? AirsBeforeSeasonNumber { get; init; }
+    public int? AirsBeforeEpisodeNumber { get; init; }
+    public int? AirsAfterSeasonNumber { get; init; }
+    public int? AirsAfterEpisodeNumber { get; init; }
     public Guid? PlaylistId { get; init; }
     public long? ExpectedPlaylistRevision { get; init; }
     public MediaImportDuplicateResolution DuplicateResolution { get; init; } = MediaImportDuplicateResolution.CreateNew;

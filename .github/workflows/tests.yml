@@ -27,7 +27,9 @@ jobs:
 
       - name: Run deterministic test suites
         shell: pwsh
-        run: ./scripts/test.ps1 -Configuration Release -SkipUiAutomation
+        run: |
+          ./scripts/restore-mpv-runtime.ps1
+          ./scripts/test.ps1 -Configuration Release -SkipUiAutomation
 
   ui-navigation-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.run_ui_automation
@@ -39,6 +41,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+
+      - name: Restore and validate playback runtime
+        shell: pwsh
+        run: |
+          ./scripts/restore-mpv-runtime.ps1
+          ./scripts/validate-mpv-runtime.ps1
 
       - name: Run WinUI navigation smoke test
         run: >-

@@ -4,6 +4,7 @@ namespace Koukei.Application.Services;
 
 public interface IMediaLibraryBus
 {
+    Task AssignPrimaryCategoriesAsync(IReadOnlyList<PrimaryCategoryAssignment> assignments, IReadOnlyDictionary<Guid, long> expectedRevisions, CancellationToken cancellationToken = default);
     Task<PagedResult<MediaLibraryItem>> SearchAsync(
         MediaLibraryQuery query,
         CancellationToken cancellationToken = default);

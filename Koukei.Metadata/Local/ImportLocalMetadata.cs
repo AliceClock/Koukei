@@ -9,6 +9,8 @@ public sealed record ImportLocalIssue(string Path, string Detail);
 /// <summary>Offline evidence, including separate parent records for category changes.</summary>
 public sealed class ImportLocalMetadata
 {
+    public string? PrimaryCategory { get; set; }
+    public string? ContentForm { get; set; }
     public Dictionary<string, ImportLocalValue> Item { get; set; } = new();
     public Dictionary<string, Dictionary<string, ImportLocalValue>> Parents { get; set; } = new();
     public List<ImportLocalIssue> Issues { get; set; } = [];
@@ -47,7 +49,13 @@ public static class ImportLocalMetadataReader
         ["SeasonName"] = ["seasonname", "season_name"],
         ["Season"] = ["season", "season_number", "seasonnumber"],
         ["Episode"] = ["episode", "episode_id", "episode_sort", "episodenumber"],
-        ["Volume"] = ["volume", "volumenumber", "part_number"]
+        ["Volume"] = ["volume", "volumenumber", "part_number"],
+        ["EpisodeNumberText"] = ["episodenumbertext"],
+        ["EpisodeType"] = ["episodetype"],
+        ["AirsBeforeSeasonNumber"] = ["airsbefore_season"],
+        ["AirsBeforeEpisodeNumber"] = ["airsbefore_episode"],
+        ["AirsAfterSeasonNumber"] = ["airsafter_season"],
+        ["AirsAfterEpisodeNumber"] = ["airsafter_episode"]
     };
 
     public static async Task<ImportLocalMetadata> ReadAsync(string path, IReadOnlyDictionary<string, string> tags,
@@ -76,6 +84,16 @@ public static class ImportLocalMetadataReader
                         return NormalizeKey(g.Key) is "artist" or "albumartist" or "author" ? string.Join("; ", texts) : texts.FirstOrDefault() ?? "";
                     },
                         StringComparer.OrdinalIgnoreCase);
+                if (parent is null)
+                {
+                    (result.PrimaryCategory, result.ContentForm) = rootName switch
+                    {
+                        "movie" => ("film_tv", "movie"), "episodedetails" => ("film_tv", "episode"),
+                        "musicvideo" => ("music", "music_video"), "song" => ("music", "music_track"),
+                        "audiobook" => ("voice_sound", "audiobook"), "podcastepisode" => ("radio_podcasts", "podcast_episode"),
+                        _ => (result.PrimaryCategory, result.ContentForm)
+                    };
+                }
                 var fields = Parse(values, nfo);
                 // Structure NFO files are never item metadata, even when the file happens to share their name.
                 if (parent is null && (rootName is "album" or "tvshow" or "season" or "series" or "audiobookseries" or "podcast" or "radio" ||
@@ -129,12 +147,15 @@ public static class ImportLocalMetadataReader
             if (field.Key is "Track" or "Disc" or "Season" or "Episode" or "Volume")
             {
                 var parts = value.Split('/');
-                if (parts.Length > 2 || !int.TryParse(parts[0], out var number) || number < (field.Key == "Season" ? 0 : 1) || number > 99999 ||
+                if (parts.Length > 2 || !int.TryParse(parts[0], out var number) || number < (field.Key is "Season" or "Episode" ? 0 : 1) || number > 99999 ||
                     (parts.Length == 2 && (!int.TryParse(parts[1], out var total) || total < number))) continue;
                 value = number.ToString(CultureInfo.InvariantCulture);
             }
             result[field.Key] = new(value, source); break;
         }
+        if (!result.ContainsKey("EpisodeNumberText") && normalized.TryGetValue("episode", out var label) &&
+            !string.IsNullOrWhiteSpace(label) && !int.TryParse(label, out _))
+            result["EpisodeNumberText"] = new(label.Trim(), source);
         return result;
     }
     private static string NormalizeKey(string key) => key.Replace("_", "").Replace(" ", "").ToLowerInvariant();

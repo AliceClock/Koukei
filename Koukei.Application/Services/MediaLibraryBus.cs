@@ -43,6 +43,13 @@ internal sealed class MediaLibraryBus(
         MediaLibraryCategory.OtherVideo
     ];
 
+    public async Task AssignPrimaryCategoriesAsync(IReadOnlyList<PrimaryCategoryAssignment> assignments,
+        IReadOnlyDictionary<Guid, long> expectedRevisions, CancellationToken cancellationToken = default)
+    {
+        await mediaLibrary.AssignPrimaryCategoriesAsync(assignments.Select(a => new Koukei.Data.Dtos.PrimaryCategoryAssignment(a.ItemId, a.PrimaryCategory, a.ContentForm, a.ChangeContentForm, a.IncludeDescendants)).ToArray(), expectedRevisions, cancellationToken);
+        changes.Publish();
+    }
+
     public async Task<PagedResult<MediaLibraryItem>> SearchAsync(
         MediaLibraryQuery query,
         CancellationToken cancellationToken = default)
@@ -107,7 +114,8 @@ internal sealed class MediaLibraryBus(
             new DataMediaLibraryQuery
             {
                 SearchText = query.SearchText,
-                Kinds = GetDataKindsForFamily(query.Kind),
+                MediaClass = query.Kind is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video ? (MediaType?)(int)query.Kind : null,
+                PlayableOnly = true,
                 IncludeLocked = true
             },
             cancellationToken);
@@ -342,10 +350,17 @@ internal sealed class MediaLibraryBus(
                     : null;
         }
 
+        var tab = query.Tab is null ? null : MediaCategoryTabs.Resolve(query.PrimaryCategory
+            ?? throw new ArgumentException("A library tab requires a primary category.", nameof(query)), query.Tab);
         return new DataMediaLibraryQuery
         {
             SearchText = query.SearchText,
-            Kinds = kinds,
+            ContentForms = tab is { IsOther: false } ? tab.ContentForms : null,
+            ExcludedContentForms = tab is { IsOther: true } ? MediaCategoryTabs.ContentForms(tab.Category) : null,
+            WorksOnly = query.WorksOnly,
+            Kinds = query.PrimaryCategory is not null || query.OnlyUnclassified || (query.PlayableOnly && query.Category is null) ? null : kinds,
+            PrimaryCategory = query.PrimaryCategory, ContentForm = query.ContentForm, OnlyUnclassified = query.OnlyUnclassified, PlayableOnly = query.PlayableOnly,
+            MediaClass = query.Category is null && (query.PrimaryCategory is not null || query.OnlyUnclassified || query.PlayableOnly) && query.Kind is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video ? (MediaType?)(int)query.Kind.Value : null,
             LibraryId = query.LibraryId,
             RootId = query.RootId,
             OnlyManaged = query.OnlyManaged,
@@ -375,6 +390,8 @@ internal sealed class MediaLibraryBus(
                 MediaLibrarySortField.SortName => DataMediaLibrarySortField.SortName,
                 MediaLibrarySortField.ProductionYear => DataMediaLibrarySortField.ProductionYear,
                 MediaLibrarySortField.LastModified => DataMediaLibrarySortField.LastModified,
+                MediaLibrarySortField.CommunityRating => DataMediaLibrarySortField.CommunityRating,
+                MediaLibrarySortField.Duration => DataMediaLibrarySortField.Duration,
                 _ => DataMediaLibrarySortField.DateCreated
             },
             SortDirection = query.SortDirection == SortDirection.Ascending
@@ -436,6 +453,8 @@ internal sealed class MediaLibraryBus(
                 DataVideo => MediaDetailKind.Video,
                 _ => MediaDetailKind.Unknown
             },
+            IsPrimaryCategoryUserSelected = item.PrimaryCategoryOrigin == PrimaryCategoryOrigin.User,
+            PrimaryCategory = item.PrimaryCategory, ContentForm = item.ContentForm,
             Kind = summary.Kind,
             Category = summary.Category,
             Name = item.Name,

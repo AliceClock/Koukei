@@ -568,7 +568,7 @@ public sealed partial class MediaOrganizationSuggestionEngine : IMediaOrganizati
         _ => 1
     };
 
-    [GeneratedRegex(@"(?ix)(?:^|[\s._-])S(?<season>\d{1,3})[\s._-]*E(?<episode>\d{1,4})(?:[\s._-]|$)")]
+    [GeneratedRegex(@"(?ix)(?:^|[\s._-])S(?<season>\d{1,3})[\s._-]*E(?<episode>\d{1,4})(?!\.\d{1,3}(?:[\s._-]|$))(?:[\s._-]|$)")]
     private static partial Regex EpisodePattern();
 
     [GeneratedRegex(@"(?ix)^season[\s._-]*(?<season>\d{1,3})$")]

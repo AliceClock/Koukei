@@ -373,12 +373,15 @@ public sealed partial class MediaOrganizationPage
         await EditFileAsync(async scope =>
         {
             await scope.ServiceProvider.GetRequiredService<IMediaAttentionBus>().ExcludeFilesAsync([file.Id]);
+            // In the add window, an excluded file's media is also left out of the add.
+            Preview?.ExcludeFile(file.Path);
             return (string.Format(CultureInfo.CurrentCulture, Text("Management_FileExcludedFormat", "{0} excluded"), FileNameOf(file)),
                 Text("Management_FileExcludedNotice", "Scans skip it. The file itself was not deleted."),
                 async () =>
                 {
                     using var undo = Services!.CreateScope();
                     await undo.ServiceProvider.GetRequiredService<IMediaAttentionBus>().RestoreFilesAsync([file.Id]);
+                    if (Preview is { } preview) await preview.RestoreFileAsync(file.Path);
                 });
         });
     }
@@ -389,11 +392,13 @@ public sealed partial class MediaOrganizationPage
         await EditFileAsync(async scope =>
         {
             await scope.ServiceProvider.GetRequiredService<IMediaAttentionBus>().RestoreFilesAsync([file.Id]);
+            if (Preview is { } preview) await preview.RestoreFileAsync(file.Path);
             return (string.Format(CultureInfo.CurrentCulture, Text("Management_FileRestoredFormat", "{0} restored"), FileNameOf(file)), string.Empty,
                 async () =>
                 {
                     using var undo = Services!.CreateScope();
                     await undo.ServiceProvider.GetRequiredService<IMediaAttentionBus>().ExcludeFilesAsync([file.Id]);
+                    Preview?.ExcludeFile(file.Path);
                 });
         });
     }
@@ -403,7 +408,9 @@ public sealed partial class MediaOrganizationPage
         if (_activeFile is not { } file) return;
         await EditFileAsync(async scope =>
         {
-            await scope.ServiceProvider.GetRequiredService<IMediaAttentionBus>().RetryProbeAsync([file.Id]);
+            // In the add window the add reads the file again itself; media it can read now appears in the preview.
+            if (Preview is { } preview) await preview.RetryFileAsync(file.Path);
+            else await scope.ServiceProvider.GetRequiredService<IMediaAttentionBus>().RetryProbeAsync([file.Id]);
             return (Text("Management_FileRetryQueued", "Analysis requested"), Text("Management_FileRetryBody", "The result appears here once analysis finishes."), null);
         });
     }

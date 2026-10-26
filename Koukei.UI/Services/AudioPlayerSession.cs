@@ -30,6 +30,7 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     private long _confirmationTime;
     private double _lastAudibleVolume = 100;
     private bool _disposed;
+    private Guid _metadataSessionId;
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? StateChanged;
     public event EventHandler? PositionChanged;
@@ -39,7 +40,7 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     public string? Error { get; private set; }
     public bool HasMedia => State.Status != AudioPlaybackStatus.None;
     public bool CanControl => State.Status is AudioPlaybackStatus.Playing or AudioPlaybackStatus.Paused or AudioPlaybackStatus.Stopped;
-    public bool CanSeek => CanControl && State.IsSeekable && State.Duration > 0;
+    public bool CanSeek => State.Status is AudioPlaybackStatus.Playing or AudioPlaybackStatus.Paused && State.IsSeekable && State.Duration > 0;
     public double Position { get; private set; }
     public double Volume => _requestedVolume ?? State.Volume;
     public long MediaVersion { get; private set; }
@@ -73,9 +74,13 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     private void PlayerMediaChanged(object? sender, AudioMediaChangedEventArgs args) => _dispatcher?.TryEnqueue(() =>
     {
         if (_disposed || args.SessionId != (_pendingState ?? State).SessionId) return;
-        CancelRequests();
+        if (_metadataSessionId != args.SessionId)
+        {
+            CancelRequests();
+            _metadataSessionId = args.SessionId;
+            MediaVersion++;
+        }
         Metadata = args.Metadata;
-        MediaVersion++;
         Error = null;
         MediaChanged?.Invoke(this, EventArgs.Empty);
     });
@@ -157,6 +162,7 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
         using var cancellation = new CancellationTokenSource();
         _seek = cancellation;
         var version = MediaVersion;
+        var sessionId = State.SessionId;
         _confirmedSeek = null;
         var target = Math.Clamp(value, 0, State.Duration);
         _requestedPosition = target;
@@ -166,7 +172,7 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
         {
             await Task.Delay(80, cancellation.Token);
             if (version != MediaVersion) return;
-            await player.SeekAbsoluteAsync(target, cancellation.Token);
+            await queue.SeekAbsoluteAsync(target, sessionId, cancellation.Token);
             await Task.Delay(1600, cancellation.Token);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -206,15 +212,14 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
         }
     }
 
-    public Task TogglePlaybackAsync() => RunAsync(() => State.Status == AudioPlaybackStatus.Stopped && Position >= State.Duration - .1
-        ? queue.ReplayCurrentAsync() : player.SetPausedAsync(State.Status == AudioPlaybackStatus.Playing));
+    public Task TogglePlaybackAsync() => RunAsync(() => queue.SetPausedAsync(State.Status == AudioPlaybackStatus.Playing, State.SessionId));
     public Task ToggleMuteAsync() => RunAsync(async () =>
     {
         if (State.IsMuted) await player.SetMutedAsync(false);
         else if (Volume <= 0) await player.SetVolumeAsync(_lastAudibleVolume);
         else await player.SetMutedAsync(true);
     });
-    public Task SetSpeedAsync(double value) => RunAsync(() => player.SetSpeedAsync(value));
+    public Task SetSpeedAsync(double value) => RunAsync(() => queue.SetSpeedAsync(value, State.SessionId));
     public Task PreviousAsync() => RunAsync(() => queue.PlayPreviousAsync());
     public Task NextAsync() => RunAsync(() => queue.PlayNextAsync());
     public Task RetryAsync() => RunAsync(() => queue.RetryOutputAsync());
@@ -226,6 +231,7 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
         var version = MediaVersion;
         Error = null;
         try { await command(); }
+        catch (OperationCanceledException) { }
         catch (Exception ex) { if (version == MediaVersion) ReportError(ex); }
     }
     public void ReportError(Exception ex) { Error = ex.Message; StateChanged?.Invoke(this, EventArgs.Empty); }

@@ -49,6 +49,7 @@ namespace Koukei.UI
         public static IServiceProvider Services { get; private set; } = null!;
 
         public static Exception? DataInitializationException { get; private set; }
+        internal static Exception? NativeRuntimeException { get; private set; }
         internal static Exception? DataLocationChangeError { get; private set; }
         internal static string? AppliedDataLocation { get; private set; }
 
@@ -130,7 +131,7 @@ namespace Koukei.UI
                     WriteStartupDiagnostic("Data store initialization failed; continuing.", ex);
                 }
 
-                if (DataInitializationException is null || DataLocationHelper.PendingChange?.Rebuild == true) await ApplyPendingDataLocationAsync();
+                if (DataInitializationException is null || DataLocationHelper.PendingChange?.Fresh == true) await ApplyPendingDataLocationAsync();
                 _window = new MainWindow();
                 MainWindow = _window;
                 WriteStartupDiagnostic("Main window created.");
@@ -142,9 +143,15 @@ namespace Koukei.UI
                 _window.Activate();
                 _dataLocationProgressWindow?.Complete();
                 _dataLocationProgressWindow = null;
-                if (DataLocationChangeError is not null || AppliedDataLocation is not null || DataInitializationException is not null)
-                    ((MainWindow)_window).Navigate(typeof(Pages.SettingsPage));
                 WriteStartupDiagnostic("Main window activated.");
+                try { Koukei.Mpv.MpvRuntime.Validate(); }
+                catch (Exception error)
+                {
+                    WriteStartupDiagnostic("Native playback runtime validation failed.", error);
+                    NativeRuntimeException = error;
+                }
+                if (DataLocationChangeError is not null || AppliedDataLocation is not null || DataInitializationException is not null || NativeRuntimeException is not null)
+                    ((MainWindow)_window).Navigate(typeof(Pages.SettingsPage));
 #if DEBUG
                 if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KOUKEI_WORKSPACE_PREVIEW")) &&
                     !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KOUKEI_USER_DATA_HOME")))
@@ -210,7 +217,12 @@ namespace Koukei.UI
                 _dataLocationProgressWindow.Activate();
                 var cancellationToken = _dataLocationProgressWindow.CancellationToken;
                 var expectedOrigin = request.ExpectedOrigin;
-                using (var scope = Services.CreateScope())
+                if (request.Fresh)
+                {
+                    if (System.IO.Directory.Exists(request.DestinationDirectory)) throw new System.IO.IOException("A new library requires a new directory.");
+                    System.IO.Directory.CreateDirectory(request.DestinationDirectory);
+                }
+                else using (var scope = Services.CreateScope())
                 {
                     var archives = scope.ServiceProvider.GetRequiredService<IDatabaseArchiveBus>();
                     if (request.Rebuild)
@@ -233,7 +245,7 @@ namespace Koukei.UI
                 using (var scope = candidate.CreateScope())
                 {
                     await scope.ServiceProvider.GetRequiredService<IKoukeiDataGateway>().EnsureReadyAsync(cancellationToken);
-                    if (await scope.ServiceProvider.GetRequiredService<IDatabaseArchiveBus>().GetOriginIdAsync(cancellationToken) != expectedOrigin)
+                    if (!request.Fresh && await scope.ServiceProvider.GetRequiredService<IDatabaseArchiveBus>().GetOriginIdAsync(cancellationToken) != expectedOrigin)
                         throw new InvalidOperationException("The restored database identity does not match the location request.");
                 }
                 cancellationToken.ThrowIfCancellationRequested();
@@ -286,7 +298,8 @@ namespace Koukei.UI
             services.AddSingleton<IImportWorkspaceFactory>(p => new ImportWorkspaceFactory(p, CreateServiceProvider));
             if (includePlayback)
             {
-                services.AddSingleton<IVideoPlaybackService, MpvVideoPlaybackService>();
+                services.AddSingleton<HardwareDecodingPreferenceStore>();
+                services.AddSingleton<IVideoPlaybackService>(p => new MpvVideoPlaybackService(p.GetRequiredService<HardwareDecodingPreferenceStore>().Load()));
                 services.AddSingleton<IAudioOutputDeviceCatalog, WindowsAudioOutputDeviceCatalog>();
                 services.AddSingleton<AudioOutputPreferenceStore>();
                 services.AddSingleton(provider => {

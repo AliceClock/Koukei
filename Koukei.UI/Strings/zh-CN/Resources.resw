@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -4946,10 +4946,10 @@
   <data name="DataLocationProgressRestore" xml:space="preserve"><value>正在将数据库和图片恢复到新目录。</value></data>
   <data name="DataLocationProgressValidate" xml:space="preserve"><value>正在验证新数据库，验证通过后才会切换。</value></data>
   <data name="DataLocationProgressCanceling" xml:space="preserve"><value>正在取消切换，仍将使用原目录。</value></data>
-  <data name="SettingsPage_RebuildDatabase.Header" xml:space="preserve"><value>重建数据库</value></data>
-  <data name="SettingsPage_RebuildDatabase.Description" xml:space="preserve"><value>重启时归档现有数据库和资料图片，创建全新空库。需要重新导入媒体；原始媒体及旧库归档保留。</value></data>
-  <data name="SettingsPage_RebuildDatabaseButton.Content" xml:space="preserve"><value>选择目录并安排重建</value></data>
-  <data name="SettingsPage_RebuildPending_Message" xml:space="preserve"><value>重启后将归档旧库并在 {0} 创建全新空库。可在重启前取消。</value></data>
+  <data name="SettingsPage_RebuildDatabase.Header" xml:space="preserve"><value>新媒体库</value></data>
+  <data name="SettingsPage_RebuildDatabase.Description" xml:space="preserve"><value>在新资料目录创建空库并于重启后切换。原数据库、资料图片和媒体文件均保留。</value></data>
+  <data name="SettingsPage_RebuildDatabaseButton.Content" xml:space="preserve"><value>选择新资料目录</value></data>
+  <data name="SettingsPage_RebuildPending_Message" xml:space="preserve"><value>重启后将在 {0} 创建新媒体库。原库保持不变，可在重启前取消。</value></data>
   <data name="SettingsPage_RetireDatabase.Header" xml:space="preserve"><value>删除已归档的旧数据库</value></data>
   <data name="SettingsPage_RetireDatabase.Description" xml:space="preserve"><value>先验证新库、归档和旧库状态，再删除旧数据库。保留归档、资料图片和原始媒体。</value></data>
   <data name="SettingsPage_RetireDatabaseButton.Content" xml:space="preserve"><value>验证并删除旧数据库</value></data>
@@ -5356,7 +5356,7 @@
   <data name="Preview_Detail" xml:space="preserve"><value>先在这里整理分析结果。添加后才写入媒体库；放弃不会改动媒体库。</value></data>
   <data name="Preview_DoneTitle" xml:space="preserve"><value>已全部添加到媒体库</value></data>
   <data name="Preview_DoneDetail" xml:space="preserve"><value>可以关闭这个窗口，或继续添加来源。</value></data>
-  <data name="Preview_HeldBackFormat" xml:space="preserve"><value>{0} 项没能分析，留在来源列表中</value></data>
+  <data name="Preview_HeldBackFormat" xml:space="preserve"><value>{0} 个文件读不出来，在“文件”视图里</value></data>
   <data name="Preview_CommitSelectedFormat" xml:space="preserve"><value>添加所选 {0} 项</value></data>
   <data name="Preview_CommitAllFormat" xml:space="preserve"><value>添加 {0} 项到媒体库</value></data>
   <data name="Preview_CommittedFormat" xml:space="preserve"><value>已将 {0} 项添加到媒体库</value></data>
@@ -5411,7 +5411,7 @@
   <data name="Preview_AnalyzingSourceFormat" xml:space="preserve"><value>正在分析 {0}（{1} / {2}）· 已找到 {3} 个文件，已读取 {4} 个</value></data>
   <data name="Preview_AnalyzingFormat" xml:space="preserve"><value>正在分析 · 已找到 {0} 个文件，已读取 {1} 个</value></data>
   <data name="Preview_AddingFormat" xml:space="preserve"><value>正在添加 {0} / {1} · 已添加的内容会保留</value></data>
-  <data name="Preview_HeldBack.Content" xml:space="preserve"><value>查看未分析的文件</value></data>
+  <data name="Preview_HeldBack.Content" xml:space="preserve"><value>查看读不出的文件</value></data>
   <data name="Preview_UndoAdd.Content" xml:space="preserve"><value>撤销这次添加</value></data>
   <data name="Preview_ViewAdded.Content" xml:space="preserve"><value>在媒体管理中查看</value></data>
   <data name="Preview_ScopeListAllReadyFormat" xml:space="preserve"><value>预览库 · {0} 项媒体，都可以添加</value></data>
@@ -5711,4 +5711,100 @@
   <data name="MediaImport_RevealFile.ToolTipService.ToolTip" xml:space="preserve">
     <value>在资源管理器中显示媒体文件</value>
   </data>
+  <data name="Preview_PendingRemoveTip" xml:space="preserve"><value>从待分析列表移除，不删除原文件</value></data>
+  <data name="Preview_SavedDrafts" xml:space="preserve"><value>其他未完成的添加</value></data>
+  <data name="Preview_SavedDraftsFailed" xml:space="preserve"><value>读不出已保存的添加</value></data>
+  <data name="Preview_SourcesNeedAttention" xml:space="preserve"><value>有来源没能读取，可以在【来源】里重试。</value></data>
+  <data name="Preview_SourcesPaused" xml:space="preserve"><value>分析已停止。已分析的媒体留在这里，可以在【来源】里继续。</value></data>
+  <data name="Preview_NothingFound" xml:space="preserve"><value>这些来源里没有找到可以添加的音频或视频。</value></data>
+  <data name="AudioOutput_UnavailableDevice" xml:space="preserve"><value>{0}（不可用）</value></data>
+  <data name="VideoOptions_Decoder.Header" xml:space="preserve"><value>硬件解码</value></data>
+  <data name="VideoOptions_Decoder.AutomationProperties.Name" xml:space="preserve"><value>硬件解码模式</value></data>
+  <data name="VideoOptions_Auto.Content" xml:space="preserve"><value>自动</value></data>
+  <data name="VideoOptions_Software.Content" xml:space="preserve"><value>软件</value></data>
+  <data name="VideoOptions_ActualDecoder" xml:space="preserve"><value>实际硬件解码器：{0}</value></data>
+  <data name="VideoOptions_UnknownDecoder" xml:space="preserve"><value>无 / 尚未启用</value></data>
+  <data name="VideoOptions_AudioDelay.Header" xml:space="preserve"><value>音频延迟（秒）</value></data>
+  <data name="VideoOptions_AudioDelay.AutomationProperties.Name" xml:space="preserve"><value>音频延迟秒数</value></data>
+  <data name="VideoOptions_SubtitleDelay.Header" xml:space="preserve"><value>字幕延迟（秒）</value></data>
+  <data name="VideoOptions_SubtitleDelay.AutomationProperties.Name" xml:space="preserve"><value>字幕延迟秒数</value></data>
+  <data name="VideoOptions_Reset.Content" xml:space="preserve"><value>同步归零</value></data>
+  <data name="VideoOptions_Menu.Text" xml:space="preserve"><value>解码与同步…</value></data>
+  <data name="VideoOptions_Title" xml:space="preserve"><value>解码与同步</value></data>
+  <data name="VideoOptions_Close" xml:space="preserve"><value>关闭</value></data>
+  <data name="VideoOptions_OpenLocation" xml:space="preserve"><value>打开文件位置</value></data>
+  <data name="Playback_PowerReason" xml:space="preserve"><value>Koukei 媒体播放</value></data>
+  <data name="Playback_RuntimeHelp.Content" xml:space="preserve"><value>运行库恢复说明</value></data>
+  <data name="Playback_RuntimeFailure.Title" xml:space="preserve"><value>播放运行库不兼容</value></data>
+  <data name="Playback_RuntimeMismatch" xml:space="preserve"><value>请恢复与此应用版本匹配的运行库，然后重启 Koukei。</value></data>
+  <data name="Workspace_film_tv" xml:space="preserve"><value>影视</value></data>
+  <data name="Workspace_sports" xml:space="preserve"><value>体育</value></data>
+  <data name="Workspace_performances" xml:space="preserve"><value>演出</value></data>
+  <data name="Workspace_music" xml:space="preserve"><value>音乐</value></data>
+  <data name="Workspace_radio_podcasts" xml:space="preserve"><value>广播与播客</value></data>
+  <data name="Workspace_voice_sound" xml:space="preserve"><value>音声与声音</value></data>
+  <data name="Workspace_general" xml:space="preserve"><value>普通内容</value></data>
+  <data name="Workspace_all" xml:space="preserve"><value>全部</value></data>
+  <data name="Workspace_pending" xml:space="preserve"><value>待分类</value></data>
+  <data name="Workspace_all_media" xml:space="preserve"><value>全部媒介</value></data>
+  <data name="Workspace_video" xml:space="preserve"><value>视频</value></data>
+  <data name="Workspace_audio" xml:space="preserve"><value>音频</value></data>
+  <data name="Workspace_form" xml:space="preserve"><value>内容形式</value></data>
+  <data name="Workspace_medium" xml:space="preserve"><value>播放媒介</value></data>
+  <data name="Workspace_add" xml:space="preserve"><value>添加媒体</value></data>
+  <data name="Workspace_manage" xml:space="preserve"><value>管理媒体</value></data>
+  <data name="Workspace_albums" xml:space="preserve"><value>专辑</value></data>
+  <data name="Workspace_navigation" xml:space="preserve"><value>媒体导航</value></data>
+  <data name="Workspace_hide_empty" xml:space="preserve"><value>隐藏空分类</value></data>
+  <data name="Workspace_move_up" xml:space="preserve"><value>上移</value></data>
+  <data name="Workspace_move_down" xml:space="preserve"><value>下移</value></data>
+  <data name="Workspace_reset" xml:space="preserve"><value>恢复默认导航</value></data>
+  <data name="Workspace_classify" xml:space="preserve"><value>主要分类与内容形式</value></data>
+  <data name="Workspace_save" xml:space="preserve"><value>保存</value></data>
+  <data name="Workspace_cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Workspace_unavailable" xml:space="preserve"><value>不可用，请选择其他版本</value></data>
+  <data name="Workspace_unspecified" xml:space="preserve"><value>未细分</value></data>
+  <data name="Workspace_movie" xml:space="preserve"><value>电影</value></data>
+  <data name="Workspace_episode" xml:space="preserve"><value>剧集</value></data>
+  <data name="Workspace_program" xml:space="preserve"><value>节目</value></data>
+  <data name="Workspace_sports_event" xml:space="preserve"><value>赛事</value></data>
+  <data name="Workspace_sports_highlights" xml:space="preserve"><value>集锦</value></data>
+  <data name="Workspace_stage_performance" xml:space="preserve"><value>舞台演出</value></data>
+  <data name="Workspace_music_track" xml:space="preserve"><value>曲目</value></data>
+  <data name="Workspace_music_video" xml:space="preserve"><value>MV</value></data>
+  <data name="Workspace_music_performance" xml:space="preserve"><value>音乐演出</value></data>
+  <data name="Workspace_podcast_episode" xml:space="preserve"><value>播客单集</value></data>
+  <data name="Workspace_radio_episode" xml:space="preserve"><value>广播节目</value></data>
+  <data name="Workspace_audiobook" xml:space="preserve"><value>有声书</value></data>
+  <data name="Workspace_audio_drama" xml:space="preserve"><value>广播剧</value></data>
+  <data name="Workspace_voice_work" xml:space="preserve"><value>音声作品</value></data>
+  <data name="Workspace_reading" xml:space="preserve"><value>朗读</value></data>
+  <data name="Workspace_soundscape" xml:space="preserve"><value>环境音</value></data>
+  <data name="Workspace_new_library" xml:space="preserve"><value>选择新资料目录</value></data>
+  <data name="Workspace_old_library" xml:space="preserve"><value>此版本需要新媒体库。原数据库将保留，不会自动迁移。</value></data>
+  <data name="WorkspaceClassifyButton.Content" xml:space="preserve"><value>主要分类与内容形式</value></data>
+  <data name="WorkspacePendingButton.Content" xml:space="preserve"><value>待分类</value></data>
+  <data name="Workspace_save_error" xml:space="preserve"><value>无法保存导航设置，请重试</value></data>
+  <data name="Workspace_playlists" xml:space="preserve"><value>播放列表</value></data>
+  <data name="Workspace_incompatible_title" xml:space="preserve"><value>无法打开此媒体库</value></data>
+  <data name="Workspace_incompatible_description" xml:space="preserve"><value>此资料目录未通过本版兼容性检查，原媒体库保持不变。可选择新建媒体库，或关闭应用；本版不迁移旧库。</value></data>
+  <data name="Workspace_pending_count" xml:space="preserve"><value>待分类 ({0:N0})</value></data>
+  <data name="Workspace_learning" xml:space="preserve"><value>学习</value></data>
+  <data name="Workspace_theatre" xml:space="preserve"><value>戏剧</value></data>
+  <data name="Workspace_dance" xml:space="preserve"><value>舞蹈</value></data>
+  <data name="Workspace_gala" xml:space="preserve"><value>晚会与庆典</value></data>
+  <data name="Workspace_course" xml:space="preserve"><value>课程</value></data>
+  <data name="Workspace_lecture" xml:space="preserve"><value>讲座</value></data>
+  <data name="Workspace_tutorial" xml:space="preserve"><value>教程</value></data>
+  <data name="Workspace_vlog" xml:space="preserve"><value>Vlog</value></data>
+  <data name="Workspace_review" xml:space="preserve"><value>评测</value></data>
+  <data name="Workspace_gameplay" xml:space="preserve"><value>游戏实况</value></data>
+  <data name="Workspace_personal_record" xml:space="preserve"><value>个人记录</value></data>
+  <data name="Workspace_other" xml:space="preserve"><value>其他</value></data>
+  <data name="WorkspaceTab_music_track" xml:space="preserve"><value>音乐</value></data>
+  <data name="WorkspaceTab_podcast_episode" xml:space="preserve"><value>播客</value></data>
+  <data name="Workspace_tabs" xml:space="preserve"><value>内容类型</value></data>
+  <data name="LibraryPage_SortField_Rating.Text" xml:space="preserve"><value>评分</value></data>
+  <data name="LibraryPage_SortCurrent_Rating" xml:space="preserve"><value>评分</value></data>
+  <data name="Workspace_empty_title" xml:space="preserve"><value>这里还没有内容</value></data>
 </root>

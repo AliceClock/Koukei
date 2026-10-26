@@ -77,6 +77,7 @@ internal sealed partial class DatabaseArchiveService
             copied.Add(actual with { Path = Path.Combine(ArchiveSegments(entry.Path)) });
         }
         var database = Path.Combine(staging, "koukei.db");
+        await DatabaseSchemaCompatibility.EnsureAsync(database, token);
         await using (var inspection = new SqliteConnection(new SqliteConnectionStringBuilder
         { DataSource = database, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
         {

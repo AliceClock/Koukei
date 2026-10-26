@@ -48,7 +48,13 @@ public enum MetadataField
     ExternalIds = 16,
     Images = 17,
     Tagline = 18,
-    OfficialRating = 19
+    OfficialRating = 19,
+    EpisodeNumberText,
+    EpisodeType,
+    AirsBeforeSeasonNumber,
+    AirsBeforeEpisodeNumber,
+    AirsAfterSeasonNumber,
+    AirsAfterEpisodeNumber
 }
 
 public enum MetadataSourceKind
@@ -350,6 +356,13 @@ public sealed record MetadataItemEditor
     public int? IndexNumber { get; init; }
 
     public int? ParentIndexNumber { get; init; }
+
+    public string? EpisodeNumberText { get; init; }
+    public string? EpisodeType { get; init; }
+    public int? AirsBeforeSeasonNumber { get; init; }
+    public int? AirsBeforeEpisodeNumber { get; init; }
+    public int? AirsAfterSeasonNumber { get; init; }
+    public int? AirsAfterEpisodeNumber { get; init; }
 
     public IReadOnlyList<string> Genres { get; init; } = [];
 

@@ -105,6 +105,21 @@ public sealed class NfoMetadataProvider : ILocalMetadataProvider
         AddInteger(root, fields, MetadataField.ProductionYear, "year");
         AddInteger(root, fields, MetadataField.IndexNumber, "episode", "track");
         AddInteger(root, fields, MetadataField.ParentIndexNumber, "season", "disc");
+        if (mediaKind == MetadataMediaKind.TvEpisode)
+        {
+            AddText(root, fields, MetadataField.EpisodeNumberText, "episodenumbertext");
+            AddText(root, fields, MetadataField.EpisodeType, "episodetype");
+            AddEpisodeInteger(root, fields, MetadataField.AirsBeforeSeasonNumber, "airsbefore_season");
+            AddEpisodeInteger(root, fields, MetadataField.AirsBeforeEpisodeNumber, "airsbefore_episode");
+            AddEpisodeInteger(root, fields, MetadataField.AirsAfterSeasonNumber, "airsafter_season");
+            AddEpisodeInteger(root, fields, MetadataField.AirsAfterEpisodeNumber, "airsafter_episode");
+            if (fields.TryGetValue(MetadataField.EpisodeType, out var episodeType) && episodeType.Value is string type)
+                fields[MetadataField.EpisodeType] = MetadataValue.Provided(type.ToLowerInvariant());
+            var label = FindFirst(root, "episode")?.Value.Trim();
+            if (!fields.ContainsKey(MetadataField.EpisodeNumberText) && !string.IsNullOrEmpty(label) &&
+                !int.TryParse(label, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                fields[MetadataField.EpisodeNumberText] = MetadataValue.Provided(label);
+        }
         AddDate(root, fields, MetadataField.PremiereDate, "premiered");
         AddDate(root, fields, MetadataField.ReleaseDate, "releasedate");
         AddDouble(root, fields, MetadataField.CommunityRating, "rating");
@@ -305,6 +320,16 @@ public sealed class NfoMetadataProvider : ILocalMetadataProvider
         {
             fields[field] = MetadataValue.Provided(value);
         }
+    }
+
+    private static void AddEpisodeInteger(XElement root, IDictionary<MetadataField, MetadataValue> fields,
+        MetadataField field, string elementName)
+    {
+        var element = FindFirst(root, elementName);
+        if (element is null) return;
+        if (string.IsNullOrWhiteSpace(element.Value)) fields[field] = MetadataValue.Empty();
+        else if (int.TryParse(element.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            fields[field] = MetadataValue.Provided(value);
     }
 
     private static void AddDouble(

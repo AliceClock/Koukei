@@ -1,0 +1,84 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Top bar of a primary category page, on the window surface above the content card. The tabs
+    say where the user is (the category itself is the selected navigation item); the attention
+    link and page commands sit at the right of the same row.
+-->
+<UserControl
+    x:Class="Koukei.UI.Controls.MediaWorkspaceBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid
+        x:Name="BarRoot"
+        Padding="{StaticResource KoukeiShellPageBarPadding}"
+        ColumnSpacing="{StaticResource KoukeiSpace12}"
+        RowSpacing="{StaticResource KoukeiSpace4}"
+        SizeChanged="BarRoot_SizeChanged">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer
+            x:Name="TabsScroller"
+            VerticalAlignment="Center"
+            HorizontalScrollBarVisibility="Hidden"
+            HorizontalScrollMode="Auto"
+            IsTabStop="False"
+            VerticalScrollBarVisibility="Disabled"
+            VerticalScrollMode="Disabled">
+            <SelectorBar x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged" />
+        </ScrollViewer>
+
+        <StackPanel
+            x:Name="CommandsPanel"
+            Grid.Column="1"
+            VerticalAlignment="Center"
+            Orientation="Horizontal"
+            Spacing="{StaticResource KoukeiSpace8}">
+            <HyperlinkButton
+                x:Name="AttentionButton"
+                MinHeight="{StaticResource KoukeiControlTargetSize}"
+                Padding="8,4"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="Workspace_attention"
+                Click="AttentionButton_Click"
+                Foreground="{ThemeResource KoukeiTextSecondaryBrush}"
+                Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
+                    <FontIcon FontSize="14" Foreground="{ThemeResource KoukeiWarningBrush}" Glyph="&#xE7BA;" />
+                    <TextBlock x:Name="AttentionCountText" VerticalAlignment="Center" />
+                    <TextBlock x:Name="AttentionLabelText" x:Uid="LibraryBar_AttentionLabel" VerticalAlignment="Center" />
+                </StackPanel>
+            </HyperlinkButton>
+            <Button
+                x:Name="ManageButton"
+                x:Uid="LibraryBar_ManageButton"
+                MinHeight="{StaticResource KoukeiControlTargetSize}"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="Workspace_manage"
+                Click="ManageButton_Click">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                    <FontIcon FontSize="16" Glyph="&#xE8B3;" />
+                    <TextBlock x:Name="ManageLabel" x:Uid="LibraryBar_ManageLabel" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button
+                x:Name="AddButton"
+                MinHeight="{StaticResource KoukeiControlTargetSize}"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="Workspace_add"
+                Click="AddButton_Click"
+                Style="{StaticResource KoukeiPrimaryButtonStyle}">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                    <FontIcon FontSize="16" Glyph="&#xE710;" />
+                    <TextBlock x:Name="AddLabel" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </Grid>
+</UserControl>

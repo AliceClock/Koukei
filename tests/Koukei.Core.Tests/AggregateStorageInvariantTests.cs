@@ -36,29 +36,9 @@ public sealed class AggregateStorageInvariantTests
     [Theory]
     [InlineData("revision")]
     [InlineData("order")]
-    public async Task Invalid_existing_values_abort_migration_without_rewriting_records(string fault)
+    public async Task Older_aggregate_schema_is_rejected_without_repairing_records(string fault)
     {
-        using var temp = new TempDirectory(); var path = temp.GetPath("upgrade.db");
-        await using var db = SqliteTestDatabase.CreateContext(path);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20260930161000_PersonIdentitySearchIndex");
-        var movie = new Movie { Name = "Keep" }; var playlist = new Playlist { Name = "List" };
-        db.AddRange(movie, playlist); await db.SaveChangesAsync();
-        db.Add(new PlaylistItem { PlaylistId = playlist.Id, ItemId = movie.Id }); await db.SaveChangesAsync();
-        var before = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        var corrupt = fault == "revision" ? "UPDATE MediaItems SET Revision = -1" : "UPDATE PlaylistItems SET SortOrder = -1";
-        await db.Database.ExecuteSqlRawAsync(corrupt);
-        await Assert.ThrowsAnyAsync<Exception>(() => migrator.MigrateAsync());
-        Assert.Equal(before, await db.Database.GetAppliedMigrationsAsync());
-        Assert.Equal("Keep", await db.MediaItems.IgnoreAutoIncludes().AsNoTracking().Select(m => m.Name).SingleAsync());
-        var invalid = fault == "revision" ? await db.MediaItems.IgnoreAutoIncludes().AsNoTracking().Select(m => m.Revision).SingleAsync()
-            : await db.PlaylistItems.AsNoTracking().Select(m => (long)m.SortOrder).SingleAsync();
-        Assert.Equal(-1, invalid);
-        await db.Database.ExecuteSqlRawAsync(fault == "revision" ? "UPDATE MediaItems SET Revision = 1" : "UPDATE PlaylistItems SET SortOrder = 0");
-        await migrator.MigrateAsync();
-        Assert.True((await SqliteTestDatabase.VerifySchemaAsync(path)).IsValid);
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER AggregateInvariant_Playlists_Revision_1");
-        Assert.Contains("Aggregate invariants", (await SqliteTestDatabase.VerifySchemaAsync(path)).InvalidDefinitions);
+        await LegacyLibraryCompatibility.AssertRejectedAsync("20260930161000_PersonIdentitySearchIndex", fault);
     }
 
     [Fact]

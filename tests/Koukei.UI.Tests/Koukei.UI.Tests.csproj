@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
@@ -44,6 +44,8 @@
     <Compile Include="..\..\Koukei.UI\Services\AudioPlayerPageModel.cs" Link="ProductionSources\AudioPlayerPageModel.cs" />
     <Compile Include="..\..\Koukei.UI\Services\StorageLocationEditor.cs" Link="ProductionSources\StorageLocationEditor.cs" />
     <Compile Include="..\..\Koukei.UI\Helpers\DataLocationHelper.cs" Link="ProductionSources\DataLocationHelper.cs" />
+    <Compile Include="..\..\Koukei.UI\Navigation\MediaLibraryNavigationRoute.cs" Link="ProductionSources\MediaLibraryNavigationRoute.cs" />
+    <Compile Include="..\..\Koukei.UI\Helpers\MediaVersionChoice.cs" Link="ProductionSources\MediaVersionChoice.cs" />
     <Compile Include="..\..\Koukei.UI\Helpers\DataLocationSettings.cs" Link="ProductionSources\DataLocationSettings.cs" />
     <Compile Include="..\..\Koukei.UI\Helpers\MediaCreditAssociationDraft.cs" Link="ProductionSources\MediaCreditAssociationDraft.cs" />
     <Compile Include="..\..\Koukei.UI\Helpers\MediaCreditWorkNavigation.cs" Link="ProductionSources\MediaCreditWorkNavigation.cs" />

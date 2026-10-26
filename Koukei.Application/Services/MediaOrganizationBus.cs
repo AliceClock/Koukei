@@ -675,7 +675,8 @@ internal sealed class MediaOrganizationBus(
         return new DataDtos.MediaOrganizationQuery
         {
             ItemIds = query.ItemIds?.Distinct().ToArray(),
-            SearchText = query.SearchText,
+            PrimaryCategory = query.PrimaryCategory, ContentForm = query.ContentForm,
+            OnlyUnclassified = query.OnlyUnclassified, SearchText = query.SearchText,
             LibraryId = query.LibraryId,
             RootId = query.RootId,
             OnlyUnmanaged = query.OnlyUnmanaged,
@@ -715,7 +716,8 @@ internal sealed class MediaOrganizationBus(
         Name = value.Name,
         Path = value.Path,
         ThumbnailPath = value.ThumbnailPath,
-        Category = MediaBusMapper.ToCategory(value.ItemKind),
+        PrimaryCategory = value.PrimaryCategory, ContentForm = value.ContentForm,
+        Category = value.ItemKind == DataEnums.MediaItemKind.Generic ? (value.Family == DataDtos.MediaOrganizationFamily.Video ? MediaLibraryCategory.OtherVideo : MediaLibraryCategory.OtherAudio) : MediaBusMapper.ToCategory(value.ItemKind),
         Family = ToBusFamily(value.Family),
         LibraryIds = value.LibraryIds,
         RootId = value.RootId,

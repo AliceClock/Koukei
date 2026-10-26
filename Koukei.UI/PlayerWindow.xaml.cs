@@ -224,6 +224,18 @@ public sealed partial class PlayerWindow : Window
         VideoSubtitleSidecar.SupportedExtensions;
 
     private static PlayerWindow? s_current;
+    internal static bool ReportPlaybackError(Exception error)
+    {
+        if (s_current is not { } window || window._isClosed || window._isClosing) return false;
+        window.PlaybackErrorBar.Severity = InfoBarSeverity.Error;
+        window.PlaybackErrorBar.ActionButton = null;
+        window.PlaybackErrorBar.Message = error.Message;
+        window.PlaybackErrorBar.IsOpen = true;
+        return true;
+    }
+    internal static event EventHandler? PlaybackVisibilityChanged;
+    internal static bool IsVideoVisible => s_current is { _isClosed: false, _isClosing: false } window &&
+        window.AppWindow.IsVisible && window.AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
     private static readonly SemaphoreSlim s_videoOperationGate = new(1, 1);
     private static readonly List<(string Title, string FilePath)> s_pendingVideoQueue = [];
 
@@ -288,6 +300,7 @@ public sealed partial class PlayerWindow : Window
     private SizeInt32 _pendingCompositionPixelSize;
     private SizeInt32? _preparedInitialVideoSize;
     private IntPtr _currentSwapChain;
+    private SwapChainReference? _swapChainReference;
     private string? _currentMediaPath;
     private string? _displayedTitleMediaPath;
     private string? _seekPreviewDisplayedPath;
@@ -1014,7 +1027,7 @@ public sealed partial class PlayerWindow : Window
     private static Task CloseCurrentOnUiThreadAsync()
     {
         return s_current is { _isClosed: false } window
-            ? window.CloseWithAnimationAsync()
+            ? window.CloseWithAnimationAsync(userInitiated: false)
             : Task.CompletedTask;
     }
 
@@ -1670,22 +1683,27 @@ public sealed partial class PlayerWindow : Window
             return;
         }
 
-        _ = DispatcherQueue.TryEnqueue(() =>
+        var lease = args.AcquireReference();
+        if (!DispatcherQueue.TryEnqueue(() =>
         {
-            if (args.SessionId != _player.SessionId) return;
-            if (_isClosed || _isClosing || !_usesD3D11Composition)
+            if (args.SessionId != _player.SessionId || args.OutputGeneration != _player.OutputGeneration ||
+                _isClosed || _isClosing || !_usesD3D11Composition)
             {
+                lease.Dispose();
                 return;
             }
-
-            _currentSwapChain = args.SwapChain;
-            SetVideoPanelSwapChain(args.SwapChain);
-
-            if (args.SwapChain != IntPtr.Zero)
+            try
             {
+                var pointer = lease.DangerousGetHandle();
+                SetVideoPanelSwapChain(pointer);
+                var previous = _swapChainReference;
+                _swapChainReference = lease;
+                _currentSwapChain = pointer;
+                previous?.Dispose();
                 AudioFallbackPanel.Visibility = Visibility.Collapsed;
             }
-        });
+            catch (Exception ex) { lease.Dispose(); PlaybackErrorBar.Message = ex.Message; PlaybackErrorBar.IsOpen = true; }
+        })) lease.Dispose();
     }
 
     private void SetVideoPanelSwapChain(IntPtr swapChain)
@@ -1943,16 +1961,10 @@ public sealed partial class PlayerWindow : Window
                 item => item.StableKey,
                 StringComparer.OrdinalIgnoreCase);
             var desiredItems = new List<PlayerQueueItem>(queue.Count);
-            var stableKeyOccurrences = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (var index = 0; index < queue.Count; index++)
             {
                 var item = queue[index];
-                var stableKeyRoot = item.MediaId is { } mediaId
-                    ? mediaId.ToString("N")
-                    : $"{(int)item.Kind}:{item.FilePath}";
-                stableKeyOccurrences.TryGetValue(stableKeyRoot, out var occurrence);
-                stableKeyOccurrences[stableKeyRoot] = occurrence + 1;
-                var stableKey = $"{stableKeyRoot}\u001F{occurrence}";
+                var stableKey = item.QueueEntryId.ToString("N");
                 if (existingItemsByKey.Remove(stableKey, out var existingItem))
                 {
                     existingItem.FilePath = item.FilePath;
@@ -2412,7 +2424,7 @@ public sealed partial class PlayerWindow : Window
             return;
         }
 
-        await _playbackCoordinator.PlayQueueItemAsync(index);
+        await ExecutePlaybackCommandAsync(() => _playbackCoordinator.PlayQueueItemAsync(Guid.Parse(item.StableKey)));
     }
 
     private async Task PlayVideoQueueItemUnderGateAsync(PlayerQueueItem selectedItem, long requestId)
@@ -2455,7 +2467,8 @@ public sealed partial class PlayerWindow : Window
     {
         if (VideoPlaylistList.SelectedIndex >= 0)
         {
-            await _playbackCoordinator.RemoveQueueItemAsync(VideoPlaylistList.SelectedIndex);
+            if (VideoPlaylistList.SelectedItem is PlayerQueueItem item)
+                await ExecutePlaybackCommandAsync(() => _playbackCoordinator.RemoveQueueItemAsync(Guid.Parse(item.StableKey)));
         }
     }
 
@@ -2990,9 +3003,13 @@ public sealed partial class PlayerWindow : Window
         {
             allTracks = await _player.GetTracksAsync();
         }
-        catch
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex)
         {
-            allTracks = Array.Empty<VideoTrackInfo>();
+            PlaybackErrorBar.Severity = InfoBarSeverity.Error;
+            PlaybackErrorBar.Message = ex.Message;
+            PlaybackErrorBar.IsOpen = true;
+            return;
         }
         finally
         {
@@ -3171,7 +3188,20 @@ public sealed partial class PlayerWindow : Window
         MoreScreenshotItem.IsEnabled = false;
         try
         {
-            await ExecutePlaybackCommandAsync(() => _player.ScreenshotAsync());
+            await ExecutePlaybackCommandAsync(async () =>
+            {
+                var path = await _player.ScreenshotAsync();
+                PlaybackErrorBar.Severity = InfoBarSeverity.Success;
+                PlaybackErrorBar.Message = path;
+                var open = new Button { Content = _resourceLoader.GetString("VideoOptions_OpenLocation") };
+                open.Click += async (_, _) => await ExecutePlaybackCommandAsync(() =>
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+                    return Task.CompletedTask;
+                });
+                PlaybackErrorBar.ActionButton = open;
+                PlaybackErrorBar.IsOpen = true;
+            });
         }
         finally
         {
@@ -3187,6 +3217,14 @@ public sealed partial class PlayerWindow : Window
     {
         NotifyPlayerInteraction();
         await ExecutePlaybackCommandAsync(() => _player.ToggleStatisticsAsync());
+    }
+
+    private async void VideoOptions_Click(object sender, RoutedEventArgs args)
+    {
+        var dialog = new ContentDialog { XamlRoot = RootPanel.XamlRoot,
+            Title = _resourceLoader.GetString("VideoOptions_Title"), CloseButtonText = _resourceLoader.GetString("VideoOptions_Close"),
+            Content = new VideoPlaybackOptionsControl { ShowSynchronization = true } };
+        await ExecutePlaybackCommandAsync(async () => { await dialog.ShowAsync(); });
     }
 
     private string GetPlayerResourceString(string key, string fallback)
@@ -3207,7 +3245,9 @@ public sealed partial class PlayerWindow : Window
 
     private async Task TogglePauseAsync()
     {
-        await ExecutePlaybackCommandAsync(() => _player.SetPausedAsync(!_playbackState.IsPaused));
+        var state = _playbackState;
+        await ExecutePlaybackCommandAsync(() => _playbackCoordinator.SetPausedAsync(
+            state.Status is VideoPlaybackStatus.Stopped or VideoPlaybackStatus.Failed ? false : !state.IsPaused, state.SessionId));
     }
 
     private async Task ToggleMuteAsync()
@@ -3243,8 +3283,12 @@ public sealed partial class PlayerWindow : Window
             await command();
             return true;
         }
-        catch
+        catch (OperationCanceledException) { return false; }
+        catch (Exception ex)
         {
+            PlaybackErrorBar.Severity = InfoBarSeverity.Error;
+            PlaybackErrorBar.Message = ex.Message;
+            PlaybackErrorBar.IsOpen = true;
             return false;
         }
         finally
@@ -3778,16 +3822,38 @@ public sealed partial class PlayerWindow : Window
             return;
         }
 
-        _ = DispatcherQueue.TryEnqueue(() =>
+        lock (_videoStateDispatchLock)
         {
-            if (!_isClosed && !_isClosing && args.State.SessionId == _player.SessionId)
+            _pendingVideoState = args.State;
+            if (_videoStateDispatchPending) return;
+            _videoStateDispatchPending = true;
+        }
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            VideoPlaybackState? state;
+            lock (_videoStateDispatchLock) { state = _pendingVideoState; _pendingVideoState = null; _videoStateDispatchPending = false; }
+            if (state is not null && !_isClosed && !_isClosing && state.SessionId == _player.SessionId)
             {
-                ApplyPlaybackState(args.State);
-                PlaybackErrorBar.Message = args.State.ErrorMessage;
-                PlaybackErrorBar.IsOpen = !string.IsNullOrWhiteSpace(args.State.ErrorMessage);
+                ApplyPlaybackState(state);
+                if (!string.IsNullOrWhiteSpace(state.ErrorMessage))
+                {
+                    _displayedNativeError = state.ErrorMessage;
+                    PlaybackErrorBar.Severity = InfoBarSeverity.Error;
+                    PlaybackErrorBar.Message = state.ErrorMessage;
+                    var retry = new Button { Content = _resourceLoader.GetString("PlayerWindow_RetryPlayback.Content") };
+                    retry.Click += RetryPlayback_Click;
+                    PlaybackErrorBar.ActionButton = retry;
+                    PlaybackErrorBar.IsOpen = true;
+                }
+                else if (_displayedNativeError is not null)
+                { _displayedNativeError = null; PlaybackErrorBar.IsOpen = false; }
             }
-        });
+        })) lock (_videoStateDispatchLock) { _videoStateDispatchPending = false; _pendingVideoState = null; }
     }
+    private readonly object _videoStateDispatchLock = new();
+    private VideoPlaybackState? _pendingVideoState;
+    private bool _videoStateDispatchPending;
+    private string? _displayedNativeError;
 
     private async void RetryPlayback_Click(object sender, RoutedEventArgs args)
     {
@@ -4115,9 +4181,10 @@ public sealed partial class PlayerWindow : Window
             CurrentTimeText.Text = FormatTime(_isSeeking ? PlaybackSeekBar.Value : position);
             DurationText.Text = FormatTime(duration);
             SpeedText.Text = $"{state.Speed:0.0}x";
-            SetPlayPauseSymbol(state.IsPaused ? Symbol.Play : Symbol.Pause);
+            var canResume = state.IsPaused || state.Status is VideoPlaybackStatus.Stopped or VideoPlaybackStatus.Failed;
+            SetPlayPauseSymbol(canResume ? Symbol.Play : Symbol.Pause);
             SetVolumeSymbol(state.IsMuted || state.Volume <= 0 ? Symbol.Mute : Symbol.Volume);
-            var playPauseDescription = state.IsPaused
+            var playPauseDescription = canResume
                 ? GetPlayerResourceString("PlayerWindow_Play", "Play")
                 : GetPlayerResourceString("PlayerWindow_Pause", "Pause");
             SetPlayerElementDescription(PlayPauseButton, playPauseDescription);
@@ -4716,6 +4783,9 @@ public sealed partial class PlayerWindow : Window
                 workArea.Height / (double)videoHeight));
         var windowWidth = Math.Max(1, (int)Math.Round(videoWidth * fitScale));
         var windowHeight = Math.Max(1, (int)Math.Round(videoHeight * fitScale));
+        var dpiScale = RootPanel.XamlRoot?.RasterizationScale ?? 1;
+        windowWidth = Math.Min(workArea.Width, Math.Max(windowWidth, (int)Math.Ceiling(360 * dpiScale) + Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width)));
+        windowHeight = Math.Min(workArea.Height, Math.Max(windowHeight, (int)Math.Ceiling(240 * dpiScale) + Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height)));
         var x = workArea.X + (workArea.Width - windowWidth) / 2;
         var y = workArea.Y + (workArea.Height - windowHeight) / 2;
 
@@ -5010,6 +5080,14 @@ public sealed partial class PlayerWindow : Window
 
     private void PlayerWindow_AppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
+        PlaybackVisibilityChanged?.Invoke(this, EventArgs.Empty);
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            var scale = RootPanel.XamlRoot?.RasterizationScale ?? 1;
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            presenter.PreferredMinimumWidth = Math.Min(work.Width, (int)Math.Ceiling(360 * scale) + Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width));
+            presenter.PreferredMinimumHeight = Math.Min(work.Height, (int)Math.Ceiling(240 * scale) + Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height));
+        }
         if (args.DidSizeChange)
         {
             ResizePlayerSurface();
@@ -5139,7 +5217,7 @@ public sealed partial class PlayerWindow : Window
         ControlsRow.MinHeight = useCompactHeight ? 50 : 59;
     }
 
-    private Task CloseWithAnimationAsync()
+    private Task CloseWithAnimationAsync(bool userInitiated = true)
     {
         _returnFocusAfterClose |= WindowOwnership.ShouldReturnFocusToMainWindow(this);
         if (_closeTask is not null)
@@ -5152,6 +5230,7 @@ public sealed partial class PlayerWindow : Window
             return Task.CompletedTask;
         }
 
+        if (userInitiated) _playbackCoordinator.CancelPendingVideoActivation(_player.SessionId);
         _closeTask = CloseWithAnimationSerializedAsync();
         return _closeTask;
     }
@@ -5200,6 +5279,7 @@ public sealed partial class PlayerWindow : Window
         {
             SwapChainPanelHost.SetSwapChain(VideoPanel, IntPtr.Zero);
             _currentSwapChain = IntPtr.Zero;
+            _swapChainReference?.Dispose(); _swapChainReference = null;
         }
 
         try
@@ -5266,6 +5346,7 @@ public sealed partial class PlayerWindow : Window
         {
             SwapChainPanelHost.SetSwapChain(VideoPanel, IntPtr.Zero);
             _currentSwapChain = IntPtr.Zero;
+            _swapChainReference?.Dispose(); _swapChainReference = null;
         }
 
         if (_videoHwnd != IntPtr.Zero)

@@ -17,33 +17,6 @@ namespace Koukei.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "8.0.28");
 
-            modelBuilder.Entity("Koukei.Data.Entities.ImportCommitReceipt", b => {
-                b.Property<string>("OperationId").HasColumnType("TEXT");
-                b.Property<Guid>("ItemId").HasColumnType("TEXT");
-                b.Property<long>("ItemRevision").HasColumnType("INTEGER");
-                b.Property<bool>("Created").HasColumnType("INTEGER");
-                b.Property<bool>("Undone").HasColumnType("INTEGER");
-                b.Property<string>("RequestsJson").IsRequired().HasColumnType("TEXT");
-                b.HasKey("OperationId"); b.ToTable("ImportCommitReceipts");
-            });
-            modelBuilder.Entity("Koukei.Data.Entities.MediaNfoExport", b =>
-                {
-                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
-                    b.Property<Guid>("ItemId").HasColumnType("TEXT");
-                    b.Property<long>("RequestedAt").HasColumnType("INTEGER");
-                    b.Property<long?>("LastAttemptAt").HasColumnType("INTEGER");
-                    b.Property<int>("Attempts").HasColumnType("INTEGER");
-                    b.HasKey("Id");
-                    b.HasIndex("ItemId");
-                    b.HasIndex("LastAttemptAt", "RequestedAt", "Id");
-                    b.ToTable("MediaNfoExports", t =>
-                        {
-                            t.HasCheckConstraint("CK_MediaNfoExports_Times", "RequestedAt >= 0 AND (LastAttemptAt IS NULL OR LastAttemptAt >= 0)");
-                            t.HasCheckConstraint("CK_MediaNfoExports_Attempts", "Attempts >= 0");
-                        });
-                    b.HasOne("Koukei.Data.Entities.MediaItem", null).WithMany().HasForeignKey("ItemId").OnDelete(DeleteBehavior.Cascade).IsRequired();
-                });
-
             modelBuilder.Entity("Koukei.Data.Entities.ArtworkAsset", b =>
                 {
                     b.Property<Guid>("Id")
@@ -425,6 +398,32 @@ namespace Koukei.Data.Migrations
                     b.ToTable("ImageInfos", (string)null);
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.ImportCommitReceipt", b =>
+                {
+                    b.Property<string>("OperationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Created")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ItemRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RequestsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Undone")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("OperationId");
+
+                    b.ToTable("ImportCommitReceipts", (string)null);
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.ItemGenre", b =>
                 {
                     b.Property<Guid>("ItemId")
@@ -773,6 +772,10 @@ namespace Koukei.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ContentForm")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("DateCreated")
                         .HasColumnType("INTEGER");
 
@@ -827,6 +830,13 @@ namespace Koukei.Data.Migrations
                     b.Property<int?>("ParentIndexNumber")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("PrimaryCategory")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("PrimaryCategoryOrigin")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("ProductionYear")
                         .HasColumnType("INTEGER");
 
@@ -863,6 +873,8 @@ namespace Koukei.Data.Migrations
                     b.HasIndex("ItemKind", "Name");
 
                     b.HasIndex("ItemKind", "SortName");
+
+                    b.HasIndex("PrimaryCategory", "DateCreated");
 
                     b.ToTable("MediaItems", (string)null);
 
@@ -1270,10 +1282,6 @@ namespace Koukei.Data.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("ResourceType")
-                        .HasMaxLength(128)
-                        .HasColumnType("TEXT");
-
                     b.Property<bool>("IsPrimary")
                         .HasColumnType("INTEGER");
 
@@ -1282,6 +1290,10 @@ namespace Koukei.Data.Migrations
 
                     b.Property<string>("ProviderKey")
                         .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResourceType")
                         .HasMaxLength(128)
                         .HasColumnType("TEXT");
 
@@ -1358,6 +1370,38 @@ namespace Koukei.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("MediaMetadataFieldSources", (string)null);
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaNfoExport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("LastAttemptAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("RequestedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("LastAttemptAt", "RequestedAt", "Id");
+
+                    b.ToTable("MediaNfoExports", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaNfoExports_Attempts", "Attempts >= 0");
+
+                            t.HasCheckConstraint("CK_MediaNfoExports_Times", "RequestedAt >= 0 AND (LastAttemptAt IS NULL OR LastAttemptAt >= 0)");
+                        });
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationEvidence", b =>
@@ -1835,6 +1879,9 @@ namespace Koukei.Data.Migrations
 
                     b.Property<Guid>("ItemId")
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("MediaClass")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Name")
                         .HasMaxLength(256)
@@ -2532,6 +2579,13 @@ namespace Koukei.Data.Migrations
                     b.HasDiscriminator().HasValue(10009);
                 });
 
+            modelBuilder.Entity("Koukei.Data.Entities.GenericMediaEntry", b =>
+                {
+                    b.HasBaseType("Koukei.Data.Entities.MediaItem");
+
+                    b.HasDiscriminator().HasValue(2);
+                });
+
             modelBuilder.Entity("Koukei.Data.Entities.Image.Comic.Comic", b =>
                 {
                     b.HasBaseType("Koukei.Data.Entities.MediaItem");
@@ -2808,6 +2862,26 @@ namespace Koukei.Data.Migrations
 
             modelBuilder.Entity("Koukei.Data.Entities.Video.TV.TvEpisode", b =>
                 {
+                    b.Property<string>("EpisodeNumberText")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EpisodeType")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("AirsBeforeSeasonNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AirsBeforeEpisodeNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AirsAfterSeasonNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AirsAfterEpisodeNumber")
+                        .HasColumnType("INTEGER");
+
                     b.HasBaseType("Koukei.Data.Entities.Video.Video");
 
                     b.Property<long?>("PremiereDate")
@@ -3323,6 +3397,15 @@ namespace Koukei.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Koukei.Data.Entities.MediaNfoExport", b =>
+                {
+                    b.HasOne("Koukei.Data.Entities.MediaItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Koukei.Data.Entities.MediaOrganizationEvidence", b =>

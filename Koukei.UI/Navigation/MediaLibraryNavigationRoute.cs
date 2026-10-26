@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Koukei.Application.Models;
 using Koukei.UI.Helpers;
 
@@ -9,6 +10,21 @@ namespace Koukei.UI.Navigation;
 /// </summary>
 public sealed record MediaLibraryNavigationRoute
 {
+    public string? PrimaryCategory { get; }
+    /// <summary>The <see cref="MediaCategoryTabs"/> key; null only for the unclassified list.</summary>
+    public string? Tab { get; }
+    public MediaLibraryItemKind? Medium { get; }
+    public bool OnlyUnclassified { get; }
+    /// <summary>Unknown tab keys, including content forms from older routes, open the category's first tab.</summary>
+    public MediaLibraryNavigationRoute(string primaryCategory, string? tab = null, MediaLibraryItemKind? medium = null, bool onlyUnclassified = false)
+    {
+        if (!PrimaryMediaCategories.All.Contains(primaryCategory)) throw new ArgumentOutOfRangeException(nameof(primaryCategory));
+        if (medium is not null && medium is not (MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video)) throw new ArgumentOutOfRangeException(nameof(medium));
+        PrimaryCategory = primaryCategory; Medium = medium; OnlyUnclassified = onlyUnclassified;
+        Tab = onlyUnclassified ? null : MediaCategoryTabs.Resolve(primaryCategory, tab).Key;
+        Family = MediaLibraryItemKind.Unknown;
+    }
+
     public const string VideoAllKey = "media.video.all";
     public const string VideoMovieKey = "media.video.movie";
     /// <summary>
@@ -53,7 +69,7 @@ public sealed record MediaLibraryNavigationRoute
 
     public MediaLibraryCategory? Category { get; }
 
-    public string NavigationKey => (Family, Category) switch
+    public string NavigationKey => PrimaryCategory is { } primary ? $"media.{primary}.{Tab ?? "all"}.{Medium}.{OnlyUnclassified}" : (Family, Category) switch
     {
         (MediaLibraryItemKind.Video, null) => VideoAllKey,
         (MediaLibraryItemKind.Video, MediaLibraryCategory.Movie) => VideoMovieKey,
@@ -71,6 +87,20 @@ public sealed record MediaLibraryNavigationRoute
 
     public static bool TryParse(string? navigationKey, out MediaLibraryNavigationRoute route)
     {
+        var parts = navigationKey?.Split('.');
+        if (parts is { Length: 5 } && parts[0] == "media" && PrimaryMediaCategories.All.Contains(parts[1]) &&
+            bool.TryParse(parts[4], out var pending))
+        {
+            MediaLibraryItemKind? medium = null;
+            if (parts[3].Length > 0)
+            {
+                if (!Enum.TryParse<MediaLibraryItemKind>(parts[3], out var parsed) || parsed is not (MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video))
+                { route = null!; return false; }
+                medium = parsed;
+            }
+            route = new(parts[1], parts[2], medium, pending);
+            return true;
+        }
         route = navigationKey switch
         {
             VideoAllKey => new(MediaLibraryItemKind.Video),

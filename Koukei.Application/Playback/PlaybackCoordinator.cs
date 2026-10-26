@@ -45,7 +45,7 @@ public sealed class TrackSelectionFallbackEventArgs(
     public TrackSelectionFallbackKind Kind { get; } = kind;
 }
 
-public sealed class PlaybackCoordinator : IPlaybackService
+public sealed partial class PlaybackCoordinator : IPlaybackService
 {
     private const string AudioShuffleSettingKey = "AudioPlayback_IsShuffleEnabled";
     private const string AudioRepeatModeSettingKey = "AudioPlayback_RepeatMode";
@@ -102,13 +102,27 @@ public sealed class PlaybackCoordinator : IPlaybackService
     private readonly object _queueLock = new();
     private readonly object _progressLock = new();
     private CancellationTokenSource? _activationCancellation;
+    private long _activationGeneration;
+    private long _activePlaybackGeneration;
+    private Guid _completedPlaybackSessionId;
     private CancellationTokenSource BeginActivation(CancellationToken token) {
         lock (_queueLock) {
+            _recovery = null;
+            _activationGeneration++;
             try { _activationCancellation?.Cancel(); } catch (ObjectDisposedException) { }
             return _activationCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
         }
     }
-    private void CancelActivation() { lock (_queueLock) try { _activationCancellation?.Cancel(); } catch (ObjectDisposedException) { } }
+    private void CancelActivation() { lock (_queueLock) { _recovery = null; _activationGeneration++; try { _activationCancellation?.Cancel(); } catch (ObjectDisposedException) { } } }
+    public void CancelPendingVideoActivation(Guid sessionId)
+    {
+        lock (_queueLock)
+        {
+            if (_currentIndex < 0 || _currentIndex >= _queue.Count || _queue[_currentIndex].Kind != MediaLibraryItemKind.Video) return;
+            if (_activeVideoSessionId != Guid.Empty && _activeVideoSessionId != sessionId) return;
+            CancelActivation();
+        }
+    }
     private readonly SemaphoreSlim _playbackGate = new(1, 1);
     private readonly SemaphoreSlim _progressPersistenceGate = new(1, 1);
     private Task _videoClosePersistence = Task.CompletedTask;
@@ -140,7 +154,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
 
     public PlaybackSnapshot Snapshot {
         get { var output = (_audioPlaybackService as IAudioOutputService)?.Output; lock (_queueLock) return new(_currentIndex >= 0 && _currentIndex < _queue.Count ? _queue[_currentIndex].QueueEntryId : null,
-            _activeAudioPlaybackRequest?.SessionId ?? _activeVideoSessionId, PlaybackQueue.ToImmutableArray(), CanPlayPrevious, CanPlayNext,
+            _activeAudioPlaybackRequest?.SessionId ?? _activeVideoSessionId, QueueProjectionNoLock(), CanPlayPrevious, CanPlayNext,
             _audioSnapshot, output, _videoSnapshot); }
     }
     private volatile AudioPlaybackState? _audioSnapshot;
@@ -218,7 +232,21 @@ public sealed class PlaybackCoordinator : IPlaybackService
         {
             lock (_queueLock)
             {
-                return _queue
+                return QueueProjectionNoLock();
+            }
+        }
+    }
+
+    private ImmutableArray<PlaybackQueueItem> _queueProjection;
+    private ImmutableArray<PlaybackQueueEntry> _projectionEntries;
+    private int _projectionCurrentIndex = int.MinValue;
+    private ImmutableArray<PlaybackQueueItem> QueueProjectionNoLock()
+    {
+        if (_queueProjection.IsDefault || _projectionCurrentIndex != _currentIndex || !_queue.SequenceEqual(_projectionEntries))
+        {
+            _projectionCurrentIndex = _currentIndex;
+            _projectionEntries = _queue.ToImmutableArray();
+            _queueProjection = _queue
                     .Select((item, index) => new PlaybackQueueItem(
                         item.MediaId,
                         item.Title,
@@ -230,9 +258,9 @@ public sealed class PlaybackCoordinator : IPlaybackService
                         item.ThumbnailPath,
                         item.PlaybackPosition,
                         item.PreferredAttachmentPath) { QueueEntryId = item.QueueEntryId })
-                    .ToList();
-            }
+                    .ToImmutableArray();
         }
+        return _queueProjection;
     }
 
     public void UpdateQueueItemMetadata(
@@ -612,7 +640,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
     }
 
     public async Task PlayQueueItemAsync(
-        int index,
+        Guid queueEntryId,
         CancellationToken cancellationToken = default)
     {
         using var activation = BeginActivation(cancellationToken);
@@ -624,6 +652,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
             PlaybackQueueEntry? item;
             lock (_queueLock)
             {
+                var index = _queue.FindIndex(entry => entry.QueueEntryId == queueEntryId);
                 if (index < 0 || index >= _queue.Count)
                 {
                     return;
@@ -647,18 +676,20 @@ public sealed class PlaybackCoordinator : IPlaybackService
         }
     }
 
-    public Task PlayPreviousAsync(CancellationToken cancellationToken = default)
+    public Task PlayPreviousAsync(CancellationToken cancellationToken = default, PlayerActivationIntent activationIntent = PlayerActivationIntent.UserInitiated)
     {
-        return NavigateAsync(PlaybackNavigationDirection.Previous, cancellationToken);
+        return NavigateAsync(PlaybackNavigationDirection.Previous, cancellationToken, activationIntent);
     }
 
-    public Task PlayNextAsync(CancellationToken cancellationToken = default)
+    public Task PlayNextAsync(CancellationToken cancellationToken = default, PlayerActivationIntent activationIntent = PlayerActivationIntent.UserInitiated)
     {
-        return NavigateAsync(PlaybackNavigationDirection.Next, cancellationToken);
+        return NavigateAsync(PlaybackNavigationDirection.Next, cancellationToken, activationIntent);
     }
 
     public async Task ReplayCurrentAsync(CancellationToken cancellationToken = default)
     {
+        using var activation = BeginActivation(cancellationToken);
+        cancellationToken = activation.Token;
         await _playbackGate.WaitAsync(cancellationToken);
         try
         {
@@ -672,14 +703,83 @@ public sealed class PlaybackCoordinator : IPlaybackService
         }
     }
 
+    public async Task SetPausedAsync(bool isPaused, Guid? expectedSessionId = null, CancellationToken cancellationToken = default)
+    {
+        await _playbackGate.WaitAsync(cancellationToken);
+        try
+        {
+            var snapshot = Snapshot;
+            if (expectedSessionId is { } expected && expected != snapshot.SessionId) return;
+            if (snapshot.QueueEntryId is null) return;
+            if (!isPaused && (snapshot.Audio?.Status is AudioPlaybackStatus.Stopped or AudioPlaybackStatus.Failed || snapshot.Video?.Status is VideoPlaybackStatus.Stopped or VideoPlaybackStatus.Failed))
+            {
+                using var activation = BeginActivation(cancellationToken);
+                await ReplayCurrentCoreAsync(PlayerActivationIntent.BackgroundContinuation, activation.Token);
+            }
+            else if (snapshot.Audio is not null) await _audioPlaybackService.SetPausedAsync(isPaused, cancellationToken);
+            else if (snapshot.Video is not null) await _videoPlaybackService.SetPausedAsync(isPaused, cancellationToken);
+        }
+        finally { _playbackGate.Release(); }
+    }
+
+    public Task SeekAbsoluteAsync(double seconds, Guid? expectedSessionId = null, CancellationToken cancellationToken = default)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException(nameof(seconds));
+        return ControlCurrentAsync(expectedSessionId, async snapshot =>
+        {
+            if (snapshot.Audio is { IsSeekable: true, Duration: > 0 } audio && audio.Status is AudioPlaybackStatus.Playing or AudioPlaybackStatus.Paused)
+                await _audioPlaybackService.SeekAbsoluteAsync(Math.Min(seconds, audio.Duration), cancellationToken);
+            else if (snapshot.Video is { IsSeekable: true, Duration: > 0 } video && video.Status is VideoPlaybackStatus.Playing or VideoPlaybackStatus.Paused)
+                await _videoPlaybackService.SeekAbsoluteAsync(Math.Min(seconds, video.Duration), cancellationToken);
+        }, cancellationToken);
+    }
+
+    public Task SetSpeedAsync(double speed, Guid? expectedSessionId = null, CancellationToken cancellationToken = default)
+    {
+        if (!double.IsFinite(speed) || speed < .25 || speed > 4) throw new ArgumentOutOfRangeException(nameof(speed));
+        return ControlCurrentAsync(expectedSessionId, snapshot => snapshot.Audio is not null
+            ? _audioPlaybackService.SetSpeedAsync(speed, cancellationToken)
+            : _videoPlaybackService.SetSpeedAsync(speed, cancellationToken), cancellationToken);
+    }
+
+    public async Task SetVideoDelaysAsync(double? audioDelay, double? subtitleDelay, Guid queueEntryId, Guid expectedSessionId, CancellationToken cancellationToken = default)
+    {
+        if (audioDelay is { } audio && !double.IsFinite(audio)) throw new ArgumentOutOfRangeException(nameof(audioDelay));
+        if (subtitleDelay is { } subtitle && !double.IsFinite(subtitle)) throw new ArgumentOutOfRangeException(nameof(subtitleDelay));
+        await _playbackGate.WaitAsync(cancellationToken);
+        try
+        {
+            var snapshot = Snapshot;
+            if (snapshot.QueueEntryId != queueEntryId || snapshot.SessionId != expectedSessionId || snapshot.Video is null) return;
+            if (audioDelay is { } a) await _videoPlaybackService.SetAudioDelayAsync(a, cancellationToken);
+            if (subtitleDelay is { } s) await _videoPlaybackService.SetSubtitleDelayAsync(s, cancellationToken);
+        }
+        finally { _playbackGate.Release(); }
+    }
+
+    private async Task ControlCurrentAsync(Guid? expectedSessionId, Func<PlaybackSnapshot, Task> control, CancellationToken token)
+    {
+        await _playbackGate.WaitAsync(token);
+        try
+        {
+            var snapshot = Snapshot;
+            if (snapshot.QueueEntryId is null || expectedSessionId is { } expected && expected != snapshot.SessionId) return;
+            await control(snapshot);
+        }
+        finally { _playbackGate.Release(); }
+    }
+
     public Task MoveQueueItemAsync(
-        int index,
-        int targetIndex,
+        Guid queueEntryId,
+        Guid targetQueueEntryId,
+        QueuePlacement placement,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (_queueLock)
         {
+            var index = _queue.FindIndex(entry => entry.QueueEntryId == queueEntryId);
+            var targetIndex = _queue.FindIndex(entry => entry.QueueEntryId == targetQueueEntryId);
             if (index < 0 ||
                 index >= _queue.Count ||
                 targetIndex < 0 ||
@@ -689,22 +789,21 @@ public sealed class PlaybackCoordinator : IPlaybackService
                 return Task.CompletedTask;
             }
 
-            var item = _queue[index];
-            _queue.RemoveAt(index);
-            _queue.Insert(targetIndex, item);
-
-            if (_currentIndex == index)
-            {
-                _currentIndex = targetIndex;
-            }
-            else if (index < _currentIndex && targetIndex >= _currentIndex)
-            {
-                _currentIndex--;
-            }
-            else if (index > _currentIndex && targetIndex <= _currentIndex)
-            {
-                _currentIndex++;
-            }
+            if (!Enum.IsDefined(placement)) throw new ArgumentOutOfRangeException(nameof(placement));
+            var first = VersionPlaybackQueue.First(_queue, index);
+            var last = index;
+            while (VersionPlaybackQueue.Adjacent(_queue, last, 1) is >= 0 and var next) last = next;
+            if (targetIndex >= first && targetIndex <= last) return Task.CompletedTask;
+            var currentId = _currentIndex >= 0 && _currentIndex < _queue.Count ? _queue[_currentIndex].QueueEntryId : (Guid?)null;
+            var targetFirst = VersionPlaybackQueue.First(_queue, targetIndex);
+            var targetLast = targetIndex;
+            while (VersionPlaybackQueue.Adjacent(_queue, targetLast, 1) is >= 0 and var next) targetLast = next;
+            var insertion = placement == QueuePlacement.Before ? targetFirst : targetLast + 1;
+            var group = _queue.GetRange(first, last - first + 1);
+            _queue.RemoveRange(first, group.Count);
+            if (insertion > first) insertion -= group.Count;
+            _queue.InsertRange(insertion, group);
+            _currentIndex = currentId is { } id ? _queue.FindIndex(entry => entry.QueueEntryId == id) : -1;
 
             ResetShuffleStateNoLock();
         }
@@ -714,9 +813,26 @@ public sealed class PlaybackCoordinator : IPlaybackService
     }
 
     public async Task RemoveQueueItemAsync(
-        int index,
+        Guid queueEntryId,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        var removedInactive = false;
+        lock (_queueLock)
+        {
+            var index = _queue.FindIndex(entry => entry.QueueEntryId == queueEntryId);
+            if (index < 0) return;
+            if (index != _currentIndex)
+            {
+                _queue.RemoveAt(index);
+                if (index < _currentIndex) _currentIndex--;
+                ResetShuffleStateNoLock();
+                removedInactive = true;
+            }
+        }
+        if (removedInactive) { RaisePlaybackQueueChanged(); return; }
+        using var activation = BeginActivation(cancellationToken);
+        cancellationToken = activation.Token;
         await _playbackGate.WaitAsync(cancellationToken);
         try
         {
@@ -725,6 +841,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
             var queueIsEmpty = false;
             lock (_queueLock)
             {
+                var index = _queue.FindIndex(entry => entry.QueueEntryId == queueEntryId);
                 if (index < 0 || index >= _queue.Count)
                 {
                     return;
@@ -775,6 +892,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
 
     public async Task ClearQueueAsync(CancellationToken cancellationToken = default)
     {
+        CancelActivation();
         await _playbackGate.WaitAsync(cancellationToken);
         try
         {
@@ -956,8 +1074,10 @@ public sealed class PlaybackCoordinator : IPlaybackService
 
     private async Task NavigateAsync(
         PlaybackNavigationDirection direction,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        PlayerActivationIntent activationIntent)
     {
+        lock (_queueLock) { if (!CanNavigateNoLock(direction)) return; }
         using var activation = BeginActivation(cancellationToken);
         cancellationToken = activation.Token;
         await _playbackGate.WaitAsync(cancellationToken);
@@ -965,7 +1085,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
         {
             await NavigateCoreAsync(
                 direction,
-                PlayerActivationIntent.UserInitiated,
+                activationIntent,
                 cancellationToken);
         }
         finally
@@ -1030,20 +1150,38 @@ public sealed class PlaybackCoordinator : IPlaybackService
     private async Task ActivateItemAsync(
         PlaybackQueueEntry item,
         PlayerActivationIntent activationIntent,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RecoverySnapshot? recovery = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_queueLock) _activePlaybackGeneration = _activationGeneration;
         await PersistAndClearActivePlaybackPositionAsync();
         item = await HydrateQueueEntryAsync(item, cancellationToken);
         item = await ExpandVersionAsync(item, cancellationToken);
+        var synchronizationKey = (item.MediaId, item.VersionId, item.VersionPartId, item.FilePath);
+        if (_synchronizationKey != synchronizationKey)
+        {
+            await _videoPlaybackService.SetAudioDelayAsync(0, cancellationToken);
+            await _videoPlaybackService.SetSubtitleDelayAsync(0, cancellationToken);
+            _synchronizationKey = synchronizationKey;
+        }
         var resumePosition = item.PlaybackPosition;
         if (item.Kind == MediaLibraryItemKind.Audio)
         {
             await _presentation.CloseCurrentAsync();
             cancellationToken.ThrowIfCancellationRequested();
             _pendingAudioActivation = item;
-            await PlayAudioEntryAsync(item, cancellationToken);
+            if (recovery?.Audio is { } controls)
+            {
+                await _audioPlaybackService.SetVolumeAsync(controls.Volume, cancellationToken);
+                await _audioPlaybackService.SetMutedAsync(controls.IsMuted, cancellationToken);
+                await _audioPlaybackService.SetSpeedAsync(controls.Speed, cancellationToken);
+            }
+            await PlayAudioEntryAsync(item, cancellationToken, startPaused: recovery is not null);
             var state = await _audioPlaybackService.GetPlaybackStateAsync(cancellationToken);
-            var resumedPosition = await ApplyResumePositionAsync(
+            _audioSnapshot = state;
+            SnapshotChanged?.Invoke(this, new(Snapshot));
+            var resumedPosition = recovery is not null ? await RestoreAudioAsync(recovery, state, cancellationToken) : await ApplyResumePositionAsync(
                 item,
                 resumePosition,
                 state.Duration,
@@ -1056,7 +1194,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
                 state.Duration,
                 state.IsSeekable);
             _pendingAudioActivation = null;
-            await RecordPlaybackStartedAsync(item, resumedPosition);
+            if (recovery is null || !recovery.WasStarted) await RecordPlaybackStartedAsync(item, resumedPosition);
             return;
         }
 
@@ -1067,20 +1205,30 @@ public sealed class PlaybackCoordinator : IPlaybackService
         }
         await _audioPlaybackService.CloseAsync(CancellationToken.None);
         cancellationToken.ThrowIfCancellationRequested();
-        await _presentation.ShowPlaylistAsync(
-            [(item.Title, item.FilePath)],
-            startIndex: 0,
-            activationIntent: activationIntent,
-            deferForegroundActivation:
-                activationIntent == PlayerActivationIntent.UserInitiated,
-            cancellationToken: cancellationToken);
+        await _videoPlaybackService.PrepareLoadAsync(recovery is not null, cancellationToken);
+        if (recovery?.Video is { } videoControls)
+        {
+            await _videoPlaybackService.SetVolumeAsync(videoControls.Volume, cancellationToken);
+            await _videoPlaybackService.SetMutedAsync(videoControls.IsMuted, cancellationToken);
+            await _videoPlaybackService.SetSpeedAsync(videoControls.Speed, cancellationToken);
+            await _videoPlaybackService.SetHardwareDecodingAsync(videoControls.HardwareDecoding, cancellationToken);
+            await _videoPlaybackService.SetAudioDelayAsync(videoControls.AudioDelay, cancellationToken);
+            await _videoPlaybackService.SetSubtitleDelayAsync(videoControls.SubtitleDelay, cancellationToken);
+        }
         try
         {
+            await _presentation.ShowPlaylistAsync(
+                [(item.Title, item.FilePath)],
+                startIndex: 0,
+                activationIntent: activationIntent,
+                deferForegroundActivation: activationIntent == PlayerActivationIntent.UserInitiated,
+                cancellationToken: cancellationToken);
             await TryLoadLinkedSubtitleAsync(item, cancellationToken);
             await ApplyRequestedTrackSelectionAsync(item, cancellationToken);
             var videoState = await _videoPlaybackService.GetPlaybackStateAsync(cancellationToken);
-            lock (_queueLock) _activeVideoSessionId = videoState.SessionId;
-            var resumedVideoPosition = await ApplyResumePositionAsync(
+            lock (_queueLock) { _activeVideoSessionId = videoState.SessionId; _videoSnapshot = videoState; }
+            SnapshotChanged?.Invoke(this, new(Snapshot));
+            var resumedVideoPosition = recovery is not null ? await RestoreVideoAsync(item, recovery, videoState, cancellationToken) : await ApplyResumePositionAsync(
                 item,
                 resumePosition,
                 videoState.Duration,
@@ -1092,7 +1240,14 @@ public sealed class PlaybackCoordinator : IPlaybackService
                 resumedVideoPosition,
                 videoState.Duration,
                 videoState.IsSeekable);
-            await RecordPlaybackStartedAsync(item, resumedVideoPosition);
+            if (recovery is null || !recovery.WasStarted) await RecordPlaybackStartedAsync(item, resumedVideoPosition);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var failed = await _videoPlaybackService.GetPlaybackStateAsync(CancellationToken.None);
+            lock (_queueLock) { _activeVideoSessionId = failed.SessionId; _videoSnapshot = failed with { Status = VideoPlaybackStatus.Failed, ErrorMessage = ex.Message }; }
+            SnapshotChanged?.Invoke(this, new(Snapshot));
+            throw;
         }
         finally
         {
@@ -1310,12 +1465,12 @@ public sealed class PlaybackCoordinator : IPlaybackService
         }
     }
 
-    private async Task PlayAudioEntryAsync(PlaybackQueueEntry item, CancellationToken cancellationToken)
+    private async Task PlayAudioEntryAsync(PlaybackQueueEntry item, CancellationToken cancellationToken, bool startPaused = false)
     {
         var request = new AudioPlaybackRequest(
             item.FilePath,
             item.Title,
-            Guid.NewGuid());
+            Guid.NewGuid(), startPaused);
         lock (_queueLock)
         {
             _activeAudioPlaybackRequest = request;
@@ -1403,6 +1558,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
 
             var hydratedItem = item with
             {
+                Kind = persistedItem.Kind,
                 MediaId = persistedItem.Id,
                 FilePath = persistedItem.Path,
                 MediaFileId = persistedItem.MediaFileId,
@@ -1925,7 +2081,13 @@ public sealed class PlaybackCoordinator : IPlaybackService
         object? sender,
         VideoPlaybackStateChangedEventArgs args)
     {
-        if (args.State.SessionId != _activeVideoSessionId) return;
+        lock (_queueLock)
+        {
+            if (_activeVideoSessionId == Guid.Empty && _activeVideoPath is not null &&
+                args.State.Status == VideoPlaybackStatus.Loading && _activePlaybackGeneration == _activationGeneration)
+                _activeVideoSessionId = args.State.SessionId;
+            if (args.State.SessionId != _activeVideoSessionId || _activeVideoPath is null) return;
+        }
         _videoSnapshot = args.State;
         SnapshotChanged?.Invoke(this, new(Snapshot));
         UpdateActivePlaybackProgress(
@@ -2149,6 +2311,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
 
     private void InvalidateActivePlaybackNoLock()
     {
+        _completedPlaybackSessionId = Guid.Empty;
         _activeAudioPlaybackRequest = null;
         _pendingAudioActivation = null;
         _audioSnapshot = null;
@@ -2158,6 +2321,7 @@ public sealed class PlaybackCoordinator : IPlaybackService
     }
 
     private void RaisePlaybackQueueChanged() {
+        lock (_queueLock) _queueProjection = default;
         PlaybackQueueChanged?.Invoke(this, EventArgs.Empty);
         SnapshotChanged?.Invoke(this, new(Snapshot));
     }
@@ -2189,9 +2353,24 @@ public sealed class PlaybackCoordinator : IPlaybackService
         string filePath,
         AudioPlaybackRequest? audioRequest, Guid videoSessionId = default)
     {
-        await _playbackGate.WaitAsync();
+        CancellationTokenSource activation;
+        lock (_queueLock)
+        {
+            var sessionId = kind == MediaLibraryItemKind.Audio ? audioRequest?.SessionId ?? Guid.Empty : videoSessionId;
+            if (_activePlaybackGeneration != _activationGeneration || sessionId == Guid.Empty ||
+                _completedPlaybackSessionId == sessionId ||
+                (kind == MediaLibraryItemKind.Audio ? !IsSameAudioPlayback(_activeAudioPlaybackRequest, audioRequest)
+                    : _activeVideoSessionId != videoSessionId)) return;
+            _completedPlaybackSessionId = sessionId;
+            activation = BeginActivation(CancellationToken.None);
+        }
+        using var continuation = activation;
+        var token = continuation.Token;
+        var entered = false;
         try
         {
+            await _playbackGate.WaitAsync(token);
+            entered = true;
             var isCurrentPlayback = false;
             var repeatCurrent = false;
             PlaybackQueueEntry? completedItem = null;
@@ -2208,7 +2387,8 @@ public sealed class PlaybackCoordinator : IPlaybackService
                 if (isCurrentPlayback)
                 {
                     completedItem = _queue[_currentIndex];
-                    InvalidateActivePlaybackNoLock();
+                    if (_audioSnapshot is { } audio) _audioSnapshot = audio with { Status = AudioPlaybackStatus.Stopped };
+                    if (_videoSnapshot is { } video) _videoSnapshot = video with { Status = VideoPlaybackStatus.Stopped, IsPaused = true };
                 }
             }
 
@@ -2223,6 +2403,8 @@ public sealed class PlaybackCoordinator : IPlaybackService
                 _pendingResume = null;
             }
             await ClearStoredPlaybackPositionAsync(completedItem?.MediaId, completedItem?.VersionPartId);
+            token.ThrowIfCancellationRequested();
+            SnapshotChanged?.Invoke(this, new(Snapshot));
 
             var sequenceTarget = -1;
             lock (_queueLock)
@@ -2233,29 +2415,30 @@ public sealed class PlaybackCoordinator : IPlaybackService
             if (sequenceTarget >= 0)
             {
                 RaisePlaybackQueueChanged();
-                await ReplayCurrentCoreAsync(PlayerActivationIntent.BackgroundContinuation, CancellationToken.None);
+                await ReplayCurrentCoreAsync(PlayerActivationIntent.BackgroundContinuation, token);
             }
             else if (repeatCurrent)
             {
                 await ReplayCurrentCoreAsync(
                     PlayerActivationIntent.BackgroundContinuation,
-                    CancellationToken.None);
+                    token);
             }
             else
             {
                 await NavigateCoreAsync(
                     PlaybackNavigationDirection.Next,
                     PlayerActivationIntent.BackgroundContinuation,
-                    CancellationToken.None);
+                    token);
             }
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to continue the playback queue: {ex}");
         }
         finally
         {
-            _playbackGate.Release();
+            if (entered) _playbackGate.Release();
         }
     }
 

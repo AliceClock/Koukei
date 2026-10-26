@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -12,22 +12,19 @@ using Koukei.UI.Navigation;
 using Koukei.UI.Pages;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Animation;
 
 namespace Koukei.UI;
 
 /// <summary>
-/// Once analysis starts the add window shows media management over a preview library: analysed media appears
+/// The add window shows media management over a preview library from the moment it opens: analysed media appears
 /// there as it is read, and the library itself changes only when the person adds items from the preview.
 /// </summary>
 public sealed partial class MediaImportWindow
 {
     private IImportWorkspace? _preview;
     private MediaPreviewSession? _previewSession;
-    private bool _showPreview;
     private bool _discardPreviewOnClose;
     private bool _previewAdding;
     private readonly List<Guid> _addedItemIds = [];
@@ -45,7 +42,7 @@ public sealed partial class MediaImportWindow
         _preview = preview;
         foreach (var id in preview.AddedItemIds) if (!_addedItemIds.Contains(id)) _addedItemIds.Add(id);
         _coordinator.Resources = preview.Services.GetRequiredService<IApplicationText>();
-        _coordinator.CommitTarget = preview.Services.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        _coordinator.CommitTarget = preview.Services.GetRequiredService<IServiceScopeFactory>();
         _coordinator.PrepareRequestAsync = preview.PrepareAsync;
         _coordinator.CommittedAsync = (request, result) => preview.RecordAsync(request, result);
         _coordinator.AllowIncompleteGrouping = true;
@@ -54,102 +51,97 @@ public sealed partial class MediaImportWindow
         return preview;
     }
 
-    /// <summary>A preview left by an earlier session of this add window opens with its draft.</summary>
-    private async Task RestorePreviewAsync()
+    /// <summary>
+    /// Writes what is analysed so far to the preview, so it appears while analysis goes on: ready media as media,
+    /// and files that could not be read as unreadable files, as media management shows them.
+    /// </summary>
+    private async Task WriteReadyToPreviewAsync()
     {
-        if (!MediaPreviewLibrary.Exists(PreviewDirectory)) return;
-        try
-        {
-            await EnsurePreviewAsync();
-            if (PreviewHasItems) ShowPreviewPage();
-        }
-        catch (Exception exception) { ShowMessage(exception.Message, InfoBarSeverity.Error); }
+        if (_preview is not { } preview || _closingDraft || _isClosed) return;
+        var ready = _session.Groups.Where(group => group.CanCommit).Select(group => group.Id).ToArray();
+        if (ready.Length > 0) await _coordinator.CommitReadyAsync(ready);
+        var unreadable = await RegisterUnreadableFilesAsync(preview);
+        if ((ready.Length > 0 || unreadable) && ContentFrame.Content is MediaOrganizationPage page) await page.ReloadPreviewAsync();
     }
 
-    /// <summary>Analysis runs in the preview: switch to it as soon as analysis starts.</summary>
-    private async Task BeginPreviewAnalysisAsync()
+    /// <summary>
+    /// Files that could not be read go into the preview as files without media, with the reason: the 文件 view lists
+    /// them under 需处理 and offers 重新分析 and 排除, as for the library. No placeholder media is created for them.
+    /// </summary>
+    private async Task<bool> RegisterUnreadableFilesAsync(IImportWorkspace preview)
     {
-        await EnsurePreviewAsync();
-        ShowPreviewPage();
+        var files = UnreadableGroups().SelectMany(group => group.Files.Where(file => file.NeedsAttention))
+            .Where(file => !_registeredUnreadable.Contains(file.Path)).ToArray();
+        if (files.Length == 0) return false;
+        using var scope = preview.Services.CreateScope();
+        var bus = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
+        foreach (var file in files)
+        {
+            var info = new FileInfo(file.Path);
+            var registered = await bus.RegisterDiscoveredFileAsync(new MediaFileDiscovery
+            {
+                Path = file.Path,
+                FileSize = info.Exists ? info.Length : null,
+                FileCreatedAt = info.Exists ? info.CreationTimeUtc : null,
+                FileModifiedAt = info.Exists ? info.LastWriteTimeUtc : null
+            });
+            await bus.SetFileProbeStatusAsync(registered.Id, MediaFileProbeStatus.Failed,
+                file.ErrorMessage ?? GetString("Management_FileUnreadableBody", "The media information could not be read; the file may be damaged."));
+            _registeredUnreadable.Add(file.Path);
+        }
+        return true;
+    }
+
+    private readonly HashSet<string> _registeredUnreadable = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Shows media management over the preview: the same page as the media management window.</summary>
+    private void ShowPreviewPage()
+    {
+        if (_isClosed || _isClosing || _preview is not { } preview || ContentFrame.Content is MediaOrganizationPage) return;
+        _previewSession = new MediaPreviewSession(preview, this)
+        {
+            CommitAsync = CommitPreviewAsync,
+            UndoAddAsync = UndoAddAsync,
+            ShowInLibrary = ids => MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute(itemIds: ids)),
+            DiscardAsync = DiscardPreviewAsync,
+            Finish = () => _ = SaveAndCloseAsync(),
+            Sources = PreviewSources,
+            AddSourcesAsync = AddSourcesFromPreviewAsync,
+            ExpandSourceAsync = ExpandSourceFromPreviewAsync,
+            RetrySourceAsync = RetrySourceFromPreviewAsync,
+            StopAnalysis = () => { _wizard.Stop(); _coordinator.Stop(); },
+            UnreadableCount = () => UnreadableGroups().Count(),
+            RetryFileAsync = RetryFileAsync,
+            ExcludeFile = ExcludeFile,
+            RestoreFileAsync = RestoreFileAsync,
+            IsStarting = IsStarting,
+            RequiredPrimaryCategory = _primaryCategory,
+            ContextText = ContextText,
+            TypeOptions = _typeOptions,
+            SelectedType = SelectedType,
+            TypeLocked = TypeLocked,
+            SelectType = SelectType,
+            PendingSources = PendingSources,
+            SetIncludeSubfolders = SetIncludeSubfolders,
+            RemovePendingSource = RemovePendingSource,
+            AnalyzePendingAsync = () => AnalyzeSourcesAsync(),
+            SavedDraftsAsync = SavedDraftsAsync
+        };
+        if (_pendingMessage is { } message)
+        {
+            _pendingMessage = null;
+            _previewSession.ShowMessage(message.Text, message.Severity);
+        }
+        var route = new MediaOrganizationNavigationRoute(
+            _requestedFamily is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video ? _requestedFamily : null,
+            _preferredCategory)
+        { Preview = _previewSession };
+        ContentFrame.Navigate(typeof(MediaOrganizationPage), route, new SuppressNavigationTransitionInfo());
         UpdatePreviewActivity();
     }
 
-    /// <summary>Writes the items that are ready so far to the preview, so they appear while analysis goes on.</summary>
-    private async Task WriteReadyToPreviewAsync()
-    {
-        if (_preview is null || _closingDraft || _isClosed) return;
-        var ready = _session.Groups.Where(group => group.CanCommit).Select(group => group.Id).ToArray();
-        if (ready.Length == 0) return;
-        await _coordinator.CommitReadyAsync(ready);
-        if (PreviewFrame.Content is MediaOrganizationPage page) await page.ReloadPreviewAsync();
-    }
-
-    /// <summary>Writes every ready item to the preview library and shows it in media management.</summary>
-    private async Task ShowPreviewAsync()
-    {
-        if (_closingDraft || _isClosed) return;
-        using var feedbackOperation = Koukei.UI.Controls.InfoBarFeedback.Begin(StatusInfoBar);
-        try
-        {
-            await EnsurePreviewAsync();
-            var ready = _session.Groups.Where(group => group.CanCommit).Select(group => group.Id).ToArray();
-            if (ready.Length > 0) await _coordinator.CommitReadyAsync(ready);
-            await SaveDraftSafelyAsync();
-            if (_closingDraft || _isClosed) return;
-            if (PreviewHasItems || _showPreview) ShowPreviewPage();
-            else if (ready.Length > 0)
-                ShowMessage(GetString("Preview_NothingWritten", "None of the analysed items could be placed in the preview. Check them in the list."), InfoBarSeverity.Warning);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception exception) { ShowMessage(exception.Message, InfoBarSeverity.Error); }
-        finally { UpdateUi(); }
-    }
-
-    private void ShowPreviewPage()
-    {
-        if (_preview is not { } preview) return;
-        if (PreviewFrame.Content is MediaOrganizationPage page) _ = page.ReloadPreviewAsync();
-        else
-        {
-            _previewSession = new MediaPreviewSession(preview, this)
-            {
-                CommitAsync = CommitPreviewAsync,
-                UndoAddAsync = UndoAddAsync,
-                ShowInLibrary = ids => MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute(itemIds: ids)),
-                DiscardAsync = DiscardPreviewAsync,
-                Finish = () => _ = SaveAndCloseAsync(),
-                Sources = PreviewSources,
-                AddSourcesAsync = AddSourcesFromPreviewAsync,
-                ExpandSourceAsync = ExpandSourceFromPreviewAsync,
-                RetrySourceAsync = RetrySourceFromPreviewAsync,
-                StopAnalysis = () => { _wizard.Stop(); _coordinator.Stop(); },
-                HeldBackCount = () => _session.Groups.Count(group => !group.IsIgnored && group.Files.All(file => file.CommittedMediaItemId is null)),
-                ShowHeldBack = ShowQueue
-            };
-            var route = new MediaOrganizationNavigationRoute(
-                _requestedFamily is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video ? _requestedFamily : null,
-                _preferredCategory)
-            { Preview = _previewSession };
-            PreviewFrame.Navigate(typeof(MediaOrganizationPage), route, new SuppressNavigationTransitionInfo());
-        }
-        _showPreview = true;
-        UpdatePreviewVisibility();
-    }
-
-    /// <summary>Shows the add window's own list, where files that could not be read are retried or removed.</summary>
-    private void ShowQueue()
-    {
-        _showPreview = false;
-        UpdatePreviewVisibility();
-        NavigateWizard(MediaImportWizardStep.Review);
-        UpdateUi();
-    }
-
-    private void UpdatePreviewVisibility()
-    {
-        ImportScaffold.Visibility = _showPreview ? Visibility.Collapsed : Visibility.Visible;
-        PreviewFrame.Visibility = _showPreview ? Visibility.Visible : Visibility.Collapsed;
-    }
+    /// <summary>Nothing has been analysed into this add yet: the page shows how to start.</summary>
+    private bool IsStarting() => !_analyzingBatch && !_session.IsDiscovering && !PreviewHasItems && _addedItemIds.Count == 0 && !UnreadableGroups().Any();
 
     /// <summary>Tells the preview what the window is doing: analysing (with its progress) or nothing.</summary>
     private void UpdatePreviewActivity()
@@ -165,25 +157,8 @@ public sealed partial class MediaImportWindow
         session.SetActivity(new MediaPreviewActivity(MediaPreviewActivityKind.Analyzing, headline));
     }
 
-    /// <summary>In the queue, the commit button sends ready items to the preview, or returns to it.</summary>
-    private void UpdatePreviewCommand()
-    {
-        var scope = _session.GetCommitScope().Count;
-        if (scope == 0 && PreviewHasItems)
-        {
-            ImportButton.Content = string.Format(CultureInfo.CurrentCulture,
-                GetString("Preview_ReturnFormat", "Back to the preview · {0} items"), _preview!.Count);
-            ImportButton.IsEnabled = !WizardBusy && !_closingDraft;
-            ImportButton.Visibility = Visibility.Visible;
-        }
-        else
-            ImportButton.Content = string.Format(CultureInfo.CurrentCulture,
-                GetString("Preview_OrganizeFormat", "Organize {0} items"), scope);
-        AutomationProperties.SetName(ImportButton, ImportButton.Content?.ToString());
-        UpdatePreviewActivity();
-    }
-
     private IReadOnlyList<MediaPreviewSource> PreviewSources() => _wizard.Sources
+        .Where(source => source.State != MediaImportSourceState.Pending)
         .Select(source => new MediaPreviewSource(source.DisplayName, source.Path, source.IsFolder, source.StatusText,
             source.CanExpand && !WizardBusy, source.CanSkip && !WizardBusy))
         .ToArray();
@@ -202,6 +177,49 @@ public sealed partial class MediaImportWindow
     {
         if (_wizard.Sources.FirstOrDefault(value => value.Path == source.Path) is { } match) await AnalyzeSourcesAsync(match);
     }
+
+    /* ---- Files that could not be read: unreadable files in the preview ---- */
+
+    /// <summary>Analysed media whose file could not be read, so it is in the preview only as an unreadable file.</summary>
+    private IEnumerable<MediaImportGroupViewModel> UnreadableGroups() => _session.Groups.Where(group =>
+        !group.IsIgnored && !group.IsPreparing && !group.CanCommit && group.Files.Any(file => file.NeedsAttention) &&
+        group.Files.All(file => file.CommittedMediaItemId is null));
+
+    private MediaImportGroupViewModel? GroupOf(string path) => _session.Groups.FirstOrDefault(group =>
+        group.Files.Any(file => string.Equals(file.Path, path, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>重新分析 in the 文件 view: the add reads the file again, and media it can read now goes to the preview.</summary>
+    private async Task RetryFileAsync(string path)
+    {
+        if (WizardBusy || GroupOf(path) is not { } group) return;
+        try
+        {
+            await _coordinator.RetryAsync([group]);
+            await WriteReadyToPreviewAsync();
+            await SaveDraftSafelyAsync();
+        }
+        catch (Exception exception) { ShowMessage(exception.Message, InfoBarSeverity.Error); }
+        finally { UpdateUi(); }
+    }
+
+    /// <summary>排除 in the 文件 view: the add leaves the file's media out as well.</summary>
+    private void ExcludeFile(string path)
+    {
+        if (WizardBusy || GroupOf(path) is not { IsIgnored: false } group) return;
+        _coordinator.Ignore([group]);
+        ScheduleDraftSave();
+        UpdateUi();
+    }
+
+    private async Task RestoreFileAsync(string path)
+    {
+        if (WizardBusy || GroupOf(path) is not { IsIgnored: true } group) return;
+        await _coordinator.RestoreIgnoredAsync([group]);
+        ScheduleDraftSave();
+        UpdateUi();
+    }
+
+    /* ---- Adding the preview to the library ---- */
 
     private async Task<MediaPreviewCommitResult?> CommitPreviewAsync(IReadOnlyCollection<Guid> itemIds, bool addPendingVersions,
         IProgress<int>? progress, CancellationToken cancellationToken)
@@ -294,5 +312,5 @@ public sealed partial class MediaImportWindow
 
     /// <summary>What the window reports to its caller once it has worked through the preview.</summary>
     private DirectMediaImportResult CreatePreviewResult(bool wasCanceled) => new(
-        wasCanceled, _newItemIds.Count, _addedItemIds.Count - _newItemIds.Count, 0, _addedItemIds.ToArray(), _openMetadataEditorAfterClose);
+        wasCanceled, _newItemIds.Count, _addedItemIds.Count - _newItemIds.Count, 0, _addedItemIds.ToArray(), false);
 }

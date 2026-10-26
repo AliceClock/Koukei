@@ -51,7 +51,7 @@ public sealed class AttentionFileQueryTests
         var generic = new Koukei.Data.Entities.Video.Video { Name = "ＡＢＣ", Versions = [MediaVersion.ForFile(main.Id), MediaVersion.ForFile(alternate.Id, false)] };
         var independent = new Koukei.Data.Entities.Video.Movie.Movie { Name = "Independent" };
         var suggested = new Koukei.Data.Entities.Video.Movie.Movie { Name = "Suggested" };
-        var resolved = new Koukei.Data.Entities.Video.Video { Name = "Resolved" };
+        var resolved = new Koukei.Data.Entities.Video.Video { Name = "Resolved", PrimaryCategory = "general", PrimaryCategoryOrigin = PrimaryCategoryOrigin.User };
         db.AddRange(main, alternate, generic, independent, suggested, resolved);
         db.MediaOrganizationSuggestions.AddRange(
             new() { Item = independent, SortOrder = 0, Confidence = MediaOrganizationConfidence.None },

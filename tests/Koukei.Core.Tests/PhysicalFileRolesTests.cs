@@ -61,37 +61,8 @@ public sealed class PhysicalFileRolesTests
     }
 
     [Fact]
-    public async Task Upgrade_removes_only_physical_role_preserving_relationships_locations_and_search_triggers()
+    public async Task Old_physical_role_schema_is_rejected_without_changing_its_contents()
     {
-        using var temp = new TempDirectory();
-        var path = temp.GetPath("upgrade.db");
-        await using var db = SqliteTestDatabase.CreateContext(path);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20260929152942_VersionOwnerLookupIndex");
-        var root = new StorageRoot { Path = temp.GetPath("files") };
-        var movie = new Movie { Name = "Existing" };
-        db.AddRange(root, movie); await db.SaveChangesAsync();
-        var fileId = Guid.NewGuid();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO MediaFiles(Id,StorageRootId,RelativePath,NormalizedRelativePath,ContentRevision,Role,FileName,DateDiscovered,ProbeStatus,SourceType,Availability)
-            VALUES({fileId},{root.Id},{"existing.mkv"},koukei_relative_key({"existing.mkv"}),9,5,{"existing.mkv"},0,0,0,0)
-            """);
-        // An inaccurate old physical role must not erase or reinterpret the actual version relationship.
-        movie.SetDefaultFileId(fileId);
-        await db.SaveChangesAsync();
-        var partId = movie.Versions.Single().Parts.Single().Id;
-        await migrator.MigrateAsync();
-        db.ChangeTracker.Clear();
-        var saved = await db.MediaFiles.SingleAsync();
-        Assert.Equal(fileId, saved.Id);
-        Assert.Equal(9, saved.ContentRevision);
-        Assert.Equal(partId, (await db.VersionParts.SingleAsync()).Id);
-        Assert.Equal([MediaFileRole.Playable], (await new MediaFileService(db).GetOwnershipAsync([fileId]))[fileId].Roles);
-        saved.Path = temp.GetPath("files/renamed.mkv");
-        await db.SaveChangesAsync();
-        Assert.Equal([fileId], await SqliteSearchIndex.Match(db, "MediaFiles", "renamed").ToArrayAsync());
-        Assert.Empty(await SqliteSearchIndex.Match(db, "MediaFiles", "existing").ToArrayAsync());
-        Assert.True((await SqliteTestDatabase.VerifySchemaAsync(path)).IsValid);
-        Assert.False(db.Database.HasPendingModelChanges());
+        await LegacyLibraryCompatibility.AssertRejectedAsync("20260929152942_VersionOwnerLookupIndex", "roles");
     }
 }

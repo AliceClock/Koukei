@@ -37,7 +37,7 @@ public sealed partial class MediaOrganizationPage
         string? cursor = null;
         do {
             var conflicts = await bus.SearchInboxAsync(new MediaOrganizationQuery {
-                IssueKinds = AttentionIssues, IncludeResolved = true, IncludeAllPlayable = true, Take = 256, Cursor = cursor
+                IssueKinds = AttentionIssues.Where(i => i != MediaOrganizationIssueKind.UnconfirmedCategory).ToArray(), IncludeResolved = true, IncludeAllPlayable = true, Take = 256, Cursor = cursor
             }, cancellationToken);
             ids.UnionWith(conflicts.Items.Select(item => item.ItemId));
             cursor = conflicts.NextCursor;
@@ -101,11 +101,12 @@ public sealed partial class MediaOrganizationPage
         {
             _previewActivitySubscribed = true;
             preview.ActivityChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!_detached) UpdateManagementUi(); });
+            OnPreviewAttached(preview);
         }
 
+        // The header is media management's (添加媒体…, 历史与撤销) with the add's sources beside them.
         PreviewBanner.Visibility = Visibility.Visible;
         PreviewSourcesButton.Visibility = Visibility.Visible;
-        ManagementAddMediaButton.Visibility = Visibility.Collapsed;
         PreviewSourcesLabel.Text = string.Format(CultureInfo.CurrentCulture, Text("Preview_SourcesFormat", "Sources · {0}"), preview.Sources().Count);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PreviewSourcesButton, PreviewSourcesLabel.Text);
 
@@ -130,8 +131,8 @@ public sealed partial class MediaOrganizationPage
         else if (attention > 0)
             lines.Add(string.Format(CultureInfo.CurrentCulture, Text("Preview_AttentionStaysFormat", "{0} items need attention and stay in the preview"), attention));
         else lines.Add(Text("Preview_Detail", "Organize the analysed media here first. Adding writes it to the library; discarding leaves the library unchanged."));
-        if (preview.HeldBackCount() is > 0 and var held)
-            lines.Add(string.Format(CultureInfo.CurrentCulture, Text("Preview_HeldBackFormat", "{0} items could not be analysed; they are in Sources"), held));
+        if (preview.UnreadableCount() is > 0 and var unreadable)
+            lines.Add(string.Format(CultureInfo.CurrentCulture, Text("Preview_HeldBackFormat", "{0} files could not be read; they are in Files"), unreadable));
         PreviewBannerDetail.Text = string.Join(Environment.NewLine, lines);
         // A narrow window keeps only the banner's title and its command, as in the design.
         PreviewBannerDetail.Visibility = IsCompactLayout ? Visibility.Collapsed : Visibility.Visible;
@@ -151,7 +152,8 @@ public sealed partial class MediaOrganizationPage
         PreviewUndoAddButton.Visibility = PreviewViewAddedButton.Visibility =
             _previewResult is { AddedItemIds.Count: > 0 } && !adding ? Visibility.Visible : Visibility.Collapsed;
         PreviewUndoAddButton.IsEnabled = PreviewViewAddedButton.IsEnabled = !busy && !analyzing;
-        PreviewHeldBackButton.Visibility = preview.HeldBackCount() > 0 && preview.ShowHeldBack is not null && !analyzing ? Visibility.Visible : Visibility.Collapsed;
+        PreviewHeldBackButton.Visibility = preview.UnreadableCount() > 0 && !analyzing && _management.Area != MediaManagementArea.Files
+            ? Visibility.Visible : Visibility.Collapsed;
 
         PreviewProgress.Visibility = activity is not null ? Visibility.Visible : Visibility.Collapsed;
         PreviewProgress.IsIndeterminate = activity is { Value: null };
@@ -267,7 +269,21 @@ public sealed partial class MediaOrganizationPage
         if (_previewResult is { AddedItemIds.Count: > 0 } result) Preview?.ShowInLibrary(result.AddedItemIds);
     }
 
-    private void PreviewHeldBack_Click(object sender, RoutedEventArgs e) => Preview?.ShowHeldBack?.Invoke();
+    /// <summary>Files that could not be read are in the 文件 view under 需处理, as in media management.</summary>
+    private async void PreviewHeldBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (ManagementWriteBusy || !await ConfirmLeaveAsync() || !await PersistManagementAsync()) return;
+        _management.Area = MediaManagementArea.Files;
+        _management.View = MediaManagementView.List;
+        _management.ActiveFileId = null;
+        _management.FileFilter = ManagementFileFilter.Attention;
+        _isUpdatingControls = true;
+        ManagementAreaSwitch.SelectedItem = AreaItem(_management.Area);
+        _isUpdatingControls = false;
+        UpdateManagementUi();
+        await LoadFilesAsync(true);
+        ScheduleManagementSave();
+    }
 
     private async void PreviewDiscard_Click(object sender, RoutedEventArgs e)
     {
@@ -328,6 +344,25 @@ public sealed partial class MediaOrganizationPage
         {
             Text = Text("Preview_SourcesDropHint", "You can also drop files or folders here; they are analysed straight away."), IsEnabled = false
         });
+        _ = AddSavedDraftsAsync(preview);
+    }
+
+    /// <summary>Unfinished adds for other entries, at the end of the 来源 menu; opening one closes this add first.</summary>
+    private async Task AddSavedDraftsAsync(MediaPreviewSession preview)
+    {
+        IReadOnlyList<MediaPreviewDraft> drafts;
+        try { drafts = await preview.SavedDraftsAsync(); }
+        catch (Exception error) { ShowStatus(Text("Preview_SavedDraftsFailed", "Saved adds could not be read"), error.Message, InfoBarSeverity.Warning); return; }
+        if (drafts.Count == 0 || _detached) return;
+        var sub = new MenuFlyoutSubItem { Text = Text("Preview_SavedDrafts", "Other unfinished adds"), Icon = new FontIcon { Glyph = "" } };
+        foreach (var draft in drafts)
+        {
+            var item = new MenuFlyoutItem { Text = draft.Title };
+            item.Click += (_, _) => draft.Open();
+            sub.Items.Add(item);
+        }
+        PreviewSourcesMenu.Items.Add(new MenuFlyoutSeparator());
+        PreviewSourcesMenu.Items.Add(sub);
     }
 
     /// <summary>The add window wrote more items to the preview; show them.</summary>

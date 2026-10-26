@@ -12,7 +12,7 @@ internal sealed record OrganizationInboxCursor(int Version, string Scope, Guid I
         JsonSerializer.SerializeToUtf8Bytes(new
         {
             Items = query.ItemIds?.Distinct().Order().ToArray(), Search = query.SearchText?.Trim(),
-            query.LibraryId, query.RootId, query.OnlyUnmanaged, query.Family,
+            query.PrimaryCategory, query.ContentForm, query.OnlyUnclassified, query.LibraryId, query.RootId, query.OnlyUnmanaged, query.Family,
             Kinds = query.Kinds?.Distinct().Order().ToArray(),
             Confidences = query.Confidences?.Distinct().Order().ToArray(),
             Issues = query.IssueKinds?.Distinct().Order().ToArray(), query.IncludeResolved, query.IncludeAllPlayable

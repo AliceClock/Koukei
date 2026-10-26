@@ -1,4 +1,4 @@
-using Koukei.Application.Models;
+﻿using Koukei.Application.Models;
 using Koukei.Application.Services;
 using Koukei.UI.Helpers;
 using Koukei.UI.Controls;
@@ -85,7 +85,7 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged, IShell
     {
         base.OnNavigatedTo(e);
         Route = e.Parameter as PlaylistsNavigationRoute ?? new PlaylistsNavigationRoute(MediaLibraryItemKind.Video);
-        if (ShellPageBar is null)
+        if (ShellPageBar is null && Route.Family != MediaLibraryItemKind.Unknown)
         {
             var family = Route.Family;
             var bar = new LibraryFamilyBar(family);
@@ -153,7 +153,7 @@ public sealed partial class PlaylistsPage : Page, INotifyPropertyChanged, IShell
                 var summaries = await playlistService.ListAsync(cancellationToken);
                 var family = Route?.Family ?? MediaLibraryItemKind.Video;
                 return summaries
-                    .Where(summary => summary.BelongsTo(family))
+                    .Where(summary => family == MediaLibraryItemKind.Unknown || summary.BelongsTo(family))
                     .Select(summary => new PlaylistViewModel(summary))
                     .ToList();
             },

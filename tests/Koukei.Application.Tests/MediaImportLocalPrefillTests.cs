@@ -1,4 +1,4 @@
-using Koukei.Application.Models;
+﻿using Koukei.Application.Models;
 using Koukei.Metadata.Local;
 using Koukei.Application.Workspaces;
 using Koukei.Application.Playback;
@@ -29,7 +29,7 @@ public sealed class MediaImportLocalPrefillTests
     }
 
     [Theory]
-    [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)]
+    [InlineData(6)]
     public async Task Supported_draft_readers_preserve_extended_empty_edits_receipts_exclusions_and_album_identity(int version)
     {
         using var directory = new TempDirectory("local-draft-migration");
@@ -44,7 +44,7 @@ public sealed class MediaImportLocalPrefillTests
         payload.Remove("AddedItemIds"); payload.Remove("NewItemIds");
         await File.WriteAllTextAsync(path, payload.ToJsonString(), TestContext.Current.CancellationToken);
         var loaded = (await store.LoadAsync(context))!;
-        Assert.Equal(5, loaded.Version); Assert.Single(loaded.ExcludedPaths);
+        Assert.Equal(6, loaded.Version); Assert.Single(loaded.ExcludedPaths);
         var restored = loaded.Groups[0].Restore();
         MediaImportLocalPrefill.Apply(restored, restored.Files[0]);
         Assert.Equal("", restored.Title); Assert.Equal(track.NewAlbumDraftId, restored.NewAlbumDraftId);

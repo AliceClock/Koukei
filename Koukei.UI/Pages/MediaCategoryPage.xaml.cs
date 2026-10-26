@@ -44,7 +44,17 @@ public sealed partial class MediaCategoryPage : Page, IShellPageBarProvider
         }
 
         Route = route;
-        if (addItemsRoute is null && route.Category is { } category)
+        if (route.PrimaryCategory is not null)
+        {
+            var bar = new MediaWorkspaceBar(route);
+            bar.RouteRequested += (_, target) => Frame.Navigate(typeof(MediaCategoryPage), target);
+            bar.AddRequested += (_, _) => LibraryView.RequestImport();
+            bar.ManageRequested += (_, _) => MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute() { PrimaryCategory = route.PrimaryCategory, ContentForm = TabContentForm(route) });
+            bar.AttentionRequested += (_, _) => MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute() { PrimaryCategory = route.PrimaryCategory, OnlyAttention = true });
+            ShellPageBar = bar;
+            LibraryView.UseShellBar();
+        }
+        else if (addItemsRoute is null && route.Category is { } category)
         {
             var bar = new LibraryFamilyBar(route.Family);
             bar.Select(category);
@@ -131,7 +141,7 @@ public sealed partial class MediaCategoryPage : Page, IShellPageBarProvider
         object? sender,
         PosterMediaDetailsRequestedEventArgs e)
     {
-        if (e.DetailKind == MediaDetailKind.MusicAlbum)
+        if (e.DetailKind == MediaDetailKind.MusicAlbum || e.IsCollection && e.DetailKind == MediaDetailKind.Unknown)
         {
             Frame.Navigate(typeof(MediaCollectionDetailPage), CreateCollectionNavigationRoute(e.Id));
             return;
@@ -162,6 +172,10 @@ public sealed partial class MediaCategoryPage : Page, IShellPageBarProvider
                 new MediaDetailNavigationRoute(e.Id, Route));
         }
     }
+
+    /// <summary>Media management filters by one content form; tabs that span none ("Other") open the whole category.</summary>
+    private static string? TabContentForm(MediaLibraryNavigationRoute route) =>
+        route.Tab is null ? null : MediaCategoryTabs.Resolve(route.PrimaryCategory!, route.Tab).ContentForms is [var form] ? form : null;
 
     private MediaCollectionNavigationRoute CreateCollectionNavigationRoute(
         Guid collectionId)

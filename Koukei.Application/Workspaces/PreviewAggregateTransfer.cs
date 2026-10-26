@@ -122,7 +122,7 @@ internal sealed class PreviewAggregateTransfer : IDisposable
         var targetVersions = await destination.MediaVersions.Where(v => v.ItemId == targetId).ToArrayAsync(token);
         foreach (var version in targetVersions)
             if (versions.FirstOrDefault(v => v.Id == version.Id) is { } original)
-            { version.Name = original.Name; version.Edition = original.Edition; version.IsDefault = original.IsDefault; }
+            { version.MediaClass = original.MediaClass; version.Name = original.Name; version.Edition = original.Edition; version.IsDefault = original.IsDefault; }
         await destination.SaveChangesAsync(token);
     }
     public void Dispose() => _leases.Dispose();

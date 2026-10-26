@@ -1,4 +1,4 @@
-using Koukei.Application.Models;
+﻿using Koukei.Application.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -26,6 +26,7 @@ public sealed partial class MediaVersionSelector : UserControl
     public ObservableCollection<MediaVersionOptionViewModel> Versions { get; } = [];
 
     public Guid? SelectedFileId { get; private set; }
+    public Guid? SelectedVersionId { get; private set; }
 
     public IReadOnlyList<MediaFileSummary> SelectedFiles { get; private set; } = Array.Empty<MediaFileSummary>();
 
@@ -36,12 +37,12 @@ public sealed partial class MediaVersionSelector : UserControl
     public void SetVersions(
         IReadOnlyList<MediaFileSummary> files,
         Guid? selectedFileId,
-        Guid? preferredFileId)
+        Guid? preferredFileId, Guid? selectedVersionId = null)
     {
         ArgumentNullException.ThrowIfNull(files);
-        var playable = files.Where(file => file.Role == MediaFileRole.Playable &&
-            file.Availability is MediaAvailability.Available or MediaAvailability.Unmanaged).ToArray();
+        var playable = files.Where(file => file.Role == MediaFileRole.Playable).ToArray();
         SelectedFileId = selectedFileId ?? preferredFileId ?? playable.FirstOrDefault()?.Id;
+        SelectedVersionId = selectedVersionId ?? (playable.Any(f => f.VersionId == SelectedVersionId && f.Id == SelectedFileId) ? SelectedVersionId : playable.FirstOrDefault(f => f.Id == SelectedFileId)?.VersionId);
         _preferredFileId = preferredFileId;
         Versions.Clear();
         var groups = MediaVersionGroups.FromFiles(playable);
@@ -55,7 +56,7 @@ public sealed partial class MediaVersionSelector : UserControl
                 Text));
         }
         VersionList.ItemsSource = Versions;
-        var selected = Versions.FirstOrDefault(option => option.Contains(SelectedFileId)) ?? Versions.FirstOrDefault();
+        var selected = Versions.FirstOrDefault(option => option.Contains(SelectedFileId) && option.File.VersionId == SelectedVersionId);
         SelectedFileId = selected?.File.Id;
         SelectedFiles = selected?.Files ?? Array.Empty<MediaFileSummary>();
         Visibility = Versions.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -74,12 +75,13 @@ public sealed partial class MediaVersionSelector : UserControl
         {
             FlyoutContent.Width = Math.Clamp(rootContent.ActualWidth - 32, 280, 430);
         }
-        VersionList.SelectedItem = Versions.FirstOrDefault(option => option.Contains(SelectedFileId));
+        VersionList.SelectedItem = Versions.FirstOrDefault(option => option.Contains(SelectedFileId) && option.File.VersionId == SelectedVersionId);
     }
 
     private void VersionList_ItemClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is not MediaVersionOptionViewModel option) return;
+        SelectedVersionId = option.File.VersionId;
         SelectedFileId = option.File.Id;
         SelectedFiles = option.Files;
         RebuildState();
@@ -106,14 +108,14 @@ public sealed partial class MediaVersionSelector : UserControl
     {
         foreach (var option in Versions)
         {
-            option.UpdateState(option.Contains(SelectedFileId), option.Contains(_preferredFileId));
+            option.UpdateState(option.Contains(SelectedFileId) && option.File.VersionId == SelectedVersionId, option.Contains(_preferredFileId));
         }
         RefreshButton();
     }
 
     private void RefreshButton()
     {
-        var current = Versions.FirstOrDefault(option => option.Contains(SelectedFileId));
+        var current = Versions.FirstOrDefault(option => option.Contains(SelectedFileId) && option.File.VersionId == SelectedVersionId);
         CurrentVersionText.Text = current?.Name ?? Text("MediaVersionSelector_Title", "Choose version");
         var accessible = string.Format(
             CultureInfo.CurrentCulture,
@@ -156,7 +158,7 @@ public sealed class MediaVersionOptionViewModel : INotifyPropertyChanged
         var count = files.Count > 1
             ? string.Format(CultureInfo.CurrentCulture, text("MediaVersionSelector_VideoCount", "{0} videos"), files.Count)
             : null;
-        TechnicalSummary = string.Join(" · ", new[] { count, BuildTechnicalSummary(File) }
+        TechnicalSummary = string.Join(" · ", new[] { File.MediaClass == MediaLibraryItemKind.Audio ? text("Workspace_audio", "Audio") : text("Workspace_video", "Video"), File.Availability is MediaAvailability.Available or MediaAvailability.Unmanaged ? null : text("Workspace_unavailable", "Unavailable"), count, BuildTechnicalSummary(File) }
             .Where(value => !string.IsNullOrWhiteSpace(value)));
         ProgressSummary = File.PlaybackPosition is { } progress
             ? string.Format(CultureInfo.CurrentCulture, text("MediaVersionSelector_Progress", "Progress {0}"), progress.ToString("hh\\:mm\\:ss", CultureInfo.CurrentCulture))

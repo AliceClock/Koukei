@@ -4,9 +4,9 @@ using Koukei.Mpv.Interop;
 
 namespace Koukei.Audio;
 
-public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutputService, IAsyncDisposable
+public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutputService, IAudioPlaybackLifecycle, IAsyncDisposable
 {
-    private static readonly string[] Properties = ["time-pos", "duration", "pause", "volume", "mute", "speed", "seekable",
+    private static readonly string[] Properties = ["path", "idle-active", "eof-reached", "time-pos", "duration", "pause", "volume", "mute", "speed", "seekable",
         "current-ao", "audio-params/samplerate", "audio-params/channel-count", "audio-params/format",
         "audio-out-params/samplerate", "audio-out-params/channel-count", "audio-out-params/format"];
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -20,6 +20,8 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     private AudioOutputPreferences _preferences = new();
     private AudioOutputSnapshot _output = new(Guid.Empty, new(), null, AudioOutputMode.Shared, AudioOutputStatus.Idle);
     private volatile bool _disposed;
+    private volatile bool _outputRecoverySuspended;
+    public void SetOutputRecoverySuspended(bool suspended) => _outputRecoverySuspended = suspended;
     private readonly object _backgroundGate = new();
     private readonly HashSet<Task> _background = [];
     private void TrackBackground(Func<Task> work) {
@@ -33,12 +35,15 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     private CancellationTokenSource? _loading;
     private AudioPlaybackState? _retryControls;
     private AudioOutputRetry? _activeRetry;
+    private int _deviceRefreshRequested;
+    private int _deviceRefreshRunning;
     private static readonly TimeSpan FormatSettleInterval = TimeSpan.FromMilliseconds(100);
     private void CancelLoading() { lock (_stateGate) _loading?.Cancel(); }
     public event EventHandler<AudioPlaybackStateChangedEventArgs>? StateChanged;
     public event EventHandler<AudioMediaChangedEventArgs>? MediaChanged;
     public event EventHandler<AudioPlaybackEndedEventArgs>? PlaybackEnded;
     public event EventHandler<AudioOutputChangedEventArgs>? OutputChanged;
+    public event EventHandler? OutputDevicesChanged;
     public AudioOutputSnapshot Output { get { lock (_stateGate) return _output; } }
     public AudioOutputPreferences OutputPreferences { get { lock (_stateGate) return _preferences; } }
 
@@ -63,7 +68,7 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (generation != Volatile.Read(ref _requestGeneration)) throw new OperationCanceledException("A newer playback request superseded this load.");
-            var controls = Snapshot() with { Position = 0, Status = AudioPlaybackStatus.Playing };
+            var controls = Snapshot() with { Position = 0, Status = request.StartPaused ? AudioPlaybackStatus.Paused : AudioPlaybackStatus.Playing };
             await LoadCoreAsync(request, controls, null, cancellationToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
@@ -92,7 +97,7 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
             PublishOutput(new(id, OutputPreferences, device, mode, AudioOutputStatus.Initializing));
             var options = new Dictionary<string, string>
             {
-                ["config"] = "no", ["load-scripts"] = "no", ["vid"] = "no", ["vo"] = "null",
+                ["config"] = "no", ["load-scripts"] = "no", ["media-controls"] = "no", ["vid"] = "no", ["vo"] = "null",
                 ["audio-display"] = "no", ["input-default-bindings"] = "no", ["input-vo-keyboard"] = "no",
                 ["osc"] = "no", ["idle"] = "yes", ["pause"] = "yes", ["gapless-audio"] = "no",
                 ["ao"] = "wasapi", ["audio-device"] = device.Id,
@@ -156,6 +161,20 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     private void OnCurrentNativeEvent(Session session, MpvPlaybackEvent value)
     {
         if (!IsCurrent(session) || Volatile.Read(ref session.Ended) != 0) return;
+        if (value.Id == MpvEventId.Shutdown)
+        {
+            var failure = new AudioOutputFailure(AudioOutputFailureCode.OpenFailed, "The native audio event loop stopped.");
+            session.Failure = failure; session.Ready.TrySetException(new OutputException(failure));
+            if (session.Started) TrackBackground(() => FailSessionAsync(session, failure));
+            return;
+        }
+        if (value.Id == MpvEventId.QueueOverflow)
+        {
+            if (session.Native.Read("eof-reached") == "yes")
+            { OnCurrentNativeEvent(session, value with { Id = MpvEventId.EndFile, EndReason = MpvEndFileReason.Eof }); return; }
+            if (session.Native.Read("path") == session.Request.FilePath) session.Loaded = true;
+            value = value with { Id = MpvEventId.AudioReconfig };
+        }
         if (value.Id == MpvEventId.FileLoaded) session.Loaded = true;
         if (value.Id == MpvEventId.EndFile)
         {
@@ -258,7 +277,8 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     private AudioPlaybackState CaptureControls()
     {
         var state = Snapshot();
-        return state.Status is AudioPlaybackStatus.Failed or AudioPlaybackStatus.Loading ? _retryControls ?? state : state;
+        var restored = state.Status is AudioPlaybackStatus.Failed or AudioPlaybackStatus.Loading ? _retryControls ?? state : state;
+        return restored with { Volume = state.Volume, IsMuted = state.IsMuted, Speed = state.Speed };
     }
     private async Task FailSessionAsync(Session session, AudioOutputFailure failure)
     {
@@ -301,10 +321,12 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_session is { } session) {
+            var preference = command.Length > 1 && command[1] is "volume" or "mute" or "speed";
+            if (_session is { Ended: 0 } session) {
                 await session.Native.CommandAsync(token, command).ConfigureAwait(false);
                 PublishState(update(Snapshot()));
-            } else if (command.Length > 1 && command[1] is "volume" or "mute" or "speed") PublishState(update(Snapshot()));
+            } else if (preference) PublishState(update(Snapshot()));
+            else throw new InvalidOperationException("There is no live audio session. Replay the current item to resume playback.");
         }
         finally { _gate.Release(); }
     }
@@ -352,7 +374,30 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         }
         finally { _gate.Release(); }
     }
-    private void DevicesChanged(object? sender, EventArgs e) => TrackBackground(HandleDevicesChangedAsync);
+    private void DevicesChanged(object? sender, EventArgs e)
+    {
+        Interlocked.Exchange(ref _deviceRefreshRequested, 1);
+        if (Interlocked.CompareExchange(ref _deviceRefreshRunning, 1, 0) == 0)
+            TrackBackground(RefreshDevicesAsync);
+    }
+    private async Task RefreshDevicesAsync()
+    {
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _deviceRefreshRequested, 0);
+                foreach (EventHandler handler in OutputDevicesChanged?.GetInvocationList() ?? [])
+                    try { handler(this, EventArgs.Empty); } catch (Exception ex) { System.Diagnostics.Trace.TraceError("Device notification: {0}", ex); }
+                await HandleDevicesChangedAsync().ConfigureAwait(false);
+            } while (Volatile.Read(ref _deviceRefreshRequested) != 0 && !_disposed);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _deviceRefreshRunning, 0);
+            if (Volatile.Read(ref _deviceRefreshRequested) != 0 && !_disposed) DevicesChanged(this, EventArgs.Empty);
+        }
+    }
     private async Task HandleDevicesChangedAsync()
     {
         try
@@ -368,7 +413,7 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
             try
             {
                 if (generation != Volatile.Read(ref _requestGeneration) || preferences != OutputPreferences) return;
-                if (_disposed || _request is null || Snapshot().Status is AudioPlaybackStatus.None or AudioPlaybackStatus.Stopped) return;
+                if (_disposed || _outputRecoverySuspended || _request is null || Snapshot().Status is AudioPlaybackStatus.None or AudioPlaybackStatus.Stopped) return;
                 AudioOutputDevice device;
                 try { device = await Task.Run(() => _devices.Resolve(OutputPreferences.DeviceId)).ConfigureAwait(false); }
                 catch (Exception ex)
@@ -421,7 +466,7 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         Raise(StateChanged, new(state));
     }
     private void PublishOutput(AudioOutputSnapshot output) {
-        lock (_stateGate) { if (output.SessionId != Guid.Empty && output.SessionId != _request?.SessionId) return; _output = output; }
+        lock (_stateGate) { if (output.SessionId != Guid.Empty && output.SessionId != _request?.SessionId || output == _output) return; _output = output; }
         Raise(OutputChanged, new(output));
     }
     private void PublishMedia(AudioMediaMetadata metadata, Guid sessionId) {

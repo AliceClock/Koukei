@@ -17,7 +17,7 @@ public sealed record PlaybackQueueSelection(
     string? Album,
     string? ThumbnailPath,
     TimeSpan? PlaybackPosition,
-    string? PreferredAttachmentPath);
+    string? PreferredAttachmentPath, Guid? VersionId = null, Guid? VersionPartId = null);
 
 public sealed record PlaybackQueueEntry(
     Guid? MediaId,
@@ -110,7 +110,7 @@ public sealed class PlaybackQueueBuilder
         foreach (var item in displayedItems)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (item.Kind != selectedItem.Kind ||
+            if (item.Kind is not (MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video) ||
                 string.IsNullOrWhiteSpace(item.FilePath) ||
                 !File.Exists(item.FilePath) ||
                 !queuedItems.Add(item.Id))
@@ -132,7 +132,7 @@ public sealed class PlaybackQueueBuilder
                 item.Album,
                 item.ThumbnailPath,
                 item.PlaybackPosition,
-                item.PreferredAttachmentPath));
+                item.PreferredAttachmentPath, VersionId: item.VersionId, VersionPartId: item.VersionPartId));
         }
 
         if (startIndex < 0)

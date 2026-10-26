@@ -1,4 +1,4 @@
-using Koukei.Application.Services;
+﻿using Koukei.Application.Services;
 using Koukei.UI.Helpers;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +48,9 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
     {
         InitializeComponent();
         _resourceLoader = new ResourceLoader();
+        NativeRuntimeFailure.IsOpen = App.NativeRuntimeException is not null;
+        if (App.NativeRuntimeException is { } nativeError)
+            NativeRuntimeFailure.Message = _resourceLoader.GetString("Playback_RuntimeMismatch") + Environment.NewLine + nativeError.Message;
 
         _dataLocationText = new TextBlock
         {
@@ -169,13 +172,17 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
         ToolTipService.SetToolTip(_dataLocationHyperlink, path);
         ChangeDataLocationButton.IsEnabled = !DataLocationHelper.HasEnvironmentOverride && App.DataInitializationException is null;
         RebuildDatabaseButton.IsEnabled = !DataLocationHelper.HasEnvironmentOverride;
+        if (App.DataInitializationException is not null) RebuildDatabaseButton.Content = MediaWorkspaceCatalog.Text("new_library");
         var pending = DataLocationHelper.PendingChange;
         DataLocationRestartBar.IsOpen = pending is not null;
         if (pending is not null)
-            DataLocationRestartBar.Message = string.Format(_resourceLoader.GetString(pending.Rebuild ? "SettingsPage_RebuildPending_Message" : "SettingsPage_DataLocationPending_Message"), pending.DestinationDirectory);
+            DataLocationRestartBar.Message = string.Format(_resourceLoader.GetString(pending.Rebuild || pending.Fresh ? "SettingsPage_RebuildPending_Message" : "SettingsPage_DataLocationPending_Message"), pending.DestinationDirectory);
         else if (App.DataLocationChangeError is { } error)
             ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Error,
                 _resourceLoader.GetString("SettingsPage_FailedToMigrateDialog_Title"), error.Message);
+        else if (App.DataInitializationException is not null)
+            ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Error,
+                MediaWorkspaceCatalog.Text("incompatible_title"), MediaWorkspaceCatalog.Text("incompatible_description"));
         else if (App.AppliedDataLocation is { } applied)
             ShowNotification(DataLocationNotificationBar, InfoBarSeverity.Success,
                 _resourceLoader.GetString("SettingsPage_DataMigratedDialog_Title"),
@@ -293,7 +300,7 @@ public sealed partial class SettingsPage : Page, INotifyPropertyChanged
                     return;
                 }
 
-                if (rebuild) DataLocationHelper.QueueRebuild(newPath);
+                if (rebuild) DataLocationHelper.QueueFresh(newPath);
                 else
                 {
                     using var scope = App.Services.CreateScope();

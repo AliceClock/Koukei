@@ -25,15 +25,24 @@ public interface IPlaybackService
     PlaybackSnapshot Snapshot { get; }
     bool CanPlayPrevious { get; }
     bool CanPlayNext { get; }
+    bool IsShuffleEnabled { get; set; }
+    AudioRepeatMode RepeatMode { get; set; }
+    Task SetPausedAsync(bool isPaused, Guid? expectedSessionId = null, CancellationToken cancellationToken = default);
+    Task SeekAbsoluteAsync(double seconds, Guid? expectedSessionId = null, CancellationToken cancellationToken = default);
+    Task SetSpeedAsync(double speed, Guid? expectedSessionId = null, CancellationToken cancellationToken = default);
+    Task SetVideoDelaysAsync(double? audioDelay, double? subtitleDelay, Guid queueEntryId, Guid expectedSessionId, CancellationToken cancellationToken = default);
+    Task ReplayCurrentAsync(CancellationToken cancellationToken = default);
     Task PlayItemAsync(PlaybackQueueEntry item, CancellationToken cancellationToken = default);
     Task PlayPlaylistAsync(IReadOnlyList<PlaybackQueueEntry> items, int startIndex, CancellationToken cancellationToken = default);
-    Task PlayPreviousAsync(CancellationToken cancellationToken = default);
-    Task PlayNextAsync(CancellationToken cancellationToken = default);
+    Task PlayPreviousAsync(CancellationToken cancellationToken = default, PlayerActivationIntent activationIntent = PlayerActivationIntent.UserInitiated);
+    Task PlayNextAsync(CancellationToken cancellationToken = default, PlayerActivationIntent activationIntent = PlayerActivationIntent.UserInitiated);
     Task StopAllAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AudioOutputDevice>> GetOutputDevicesAsync(CancellationToken cancellationToken = default);
     Task SetOutputPreferencesAsync(AudioOutputPreferences preferences, CancellationToken cancellationToken = default);
     Task RetryOutputAsync(AudioOutputRetry? retry = null, CancellationToken cancellationToken = default);
 }
+
+public enum QueuePlacement { Before, After }
 
 public sealed class PlaybackSnapshotChangedEventArgs(PlaybackSnapshot snapshot) : EventArgs
 { public PlaybackSnapshot Snapshot { get; } = snapshot; }

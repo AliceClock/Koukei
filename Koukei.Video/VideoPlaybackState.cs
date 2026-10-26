@@ -1,5 +1,8 @@
 namespace Koukei.Video;
 
+public enum VideoPlaybackStatus { Idle, Loading, Playing, Paused, Stopped, Failed }
+public enum HardwareDecodingMode { Auto, Software }
+
 public sealed record VideoPlaybackState(
     bool IsPaused,
     double Position,
@@ -12,6 +15,11 @@ public sealed record VideoPlaybackState(
     long PlaylistCount)
 {
     public Guid SessionId { get; init; }
+    public VideoPlaybackStatus Status { get; init; }
+    public HardwareDecodingMode HardwareDecoding { get; init; } = HardwareDecodingMode.Auto;
+    public string? ActiveHardwareDecoder { get; init; }
+    public double AudioDelay { get; init; }
+    public double SubtitleDelay { get; init; }
     public string? ErrorMessage { get; init; }
     public static VideoPlaybackState Empty { get; } = new(
         IsPaused: false,

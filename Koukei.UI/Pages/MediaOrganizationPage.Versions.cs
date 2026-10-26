@@ -23,8 +23,8 @@ public sealed partial class MediaOrganizationPage
         var targetId = _metadataEditor.ItemId;
         var current = _itemCache.GetValueOrDefault(targetId)?.Source;
         var picked = (await PickMediaAsync(Text("Management_MergeVersionsTitle", "Merge as versions of this media"),
-                current?.Family ?? MediaLibraryItemKind.Unknown, multiple: true, Text("Management_MergeVersionsConfirm", "Merge")))
-            .Where(item => item.ItemId != targetId && (current is null || item.Category == current.Category))
+                MediaLibraryItemKind.Unknown, multiple: true, Text("Management_MergeVersionsConfirm", "Merge")))
+            .Where(item => item.ItemId != targetId)
             .ToArray();
         if (picked.Length == 0) return;
 

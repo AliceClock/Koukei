@@ -1,4 +1,4 @@
-﻿using Koukei.Data.Entities;
+using Koukei.Data.Entities;
 using Koukei.Data.Entities.Audio;
 using Koukei.Data.Entities.Audio.AudioBook;
 using Koukei.Data.Entities.Audio.Music;
@@ -16,6 +16,7 @@ internal static class MediaItemFactory
 {
     public static MediaItem CreatePlayable(MediaItemKind kind) => kind switch
     {
+        MediaItemKind.Generic => new GenericMediaEntry(),
         MediaItemKind.Audio => new Audio(),
         MediaItemKind.AudioRecording => new AudioRecording(),
         MediaItemKind.Music => new Music(),
@@ -45,6 +46,7 @@ internal static class MediaItemFactory
         var kind = metadata?.Kind ?? existing?.Kind ?? MediaItemKind.Unknown;
         var item = CreatePlayable(kind);
         if (existing is null && request.MediaItemId is { } itemId) item.Id = itemId;
+        if (existing is not null) { item.PrimaryCategory = existing.PrimaryCategory; item.PrimaryCategoryOrigin = existing.PrimaryCategoryOrigin; item.ContentForm = existing.ContentForm; }
         item.Name = NormalizeText(metadata?.Name) ?? existing?.Name ??
             Path.GetFileNameWithoutExtension(request.File.Path);
         item.SortName = item.Name;
@@ -76,6 +78,7 @@ internal static class MediaItemFactory
         MediaProbeSnapshot.Capture(file, metadata);
         item.SetDefaultFileId(file.Id);
         item.Versions.Single().Parts.Single().File = file;
+        item.Versions.Single().MediaClass = probe.Streams.Any(s => s.Type == MediaStreamType.Video) || probe.Width > 0 ? MediaType.Video : probe.Streams.Any(s => s.Type == MediaStreamType.Audio) ? MediaType.Audio : item.MediaType;
 
         var artworkPositions = new HashSet<(LinkedImageType Type, int Index)>();
         foreach (var artwork in request.ArtworkFiles)

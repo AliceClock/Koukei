@@ -3,6 +3,7 @@
 public interface IVideoPlaybackService
 {
     Guid SessionId { get; }
+    long OutputGeneration { get; }
     event EventHandler<VideoWindowStateChangedEventArgs>? WindowStateChanged;
 
     event EventHandler<VideoSwapChainChangedEventArgs>? SwapChainChanged;
@@ -97,7 +98,12 @@ public interface IVideoPlaybackService
 
     Task CycleSubtitleTrackAsync(CancellationToken cancellationToken = default);
 
-    Task ScreenshotAsync(CancellationToken cancellationToken = default);
+    Task<string> ScreenshotAsync(CancellationToken cancellationToken = default);
+
+    Task SetHardwareDecodingAsync(HardwareDecodingMode mode, CancellationToken cancellationToken = default);
+    Task PrepareLoadAsync(bool startPaused, CancellationToken cancellationToken = default);
+    Task SetAudioDelayAsync(double seconds, CancellationToken cancellationToken = default);
+    Task SetSubtitleDelayAsync(double seconds, CancellationToken cancellationToken = default);
 
     Task ToggleStatisticsAsync(CancellationToken cancellationToken = default);
 

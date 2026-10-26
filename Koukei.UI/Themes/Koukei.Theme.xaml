@@ -52,11 +52,9 @@
     <x:Double x:Key="KoukeiPlaylistRowHeight">60</x:Double>
     <x:Double x:Key="KoukeiPlaylistRowArtworkHeight">50</x:Double>
     <x:Double x:Key="KoukeiWorkspaceToolbarStackWidth">400</x:Double>
-    <x:Double x:Key="KoukeiImportSourceHeaderAllowance">64</x:Double>
-    <!-- 添加媒体：分析前的拖放区与来源列（居中、限宽）。 -->
+    <!-- 添加媒体还没有来源时：拖放区与来源列（居中、限宽）。 -->
     <x:Double x:Key="KoukeiImportStagingMaxWidth">840</x:Double>
     <x:Double x:Key="KoukeiImportDropArtworkSize">96</x:Double>
-    <x:Double x:Key="KoukeiImportDropCompactArtworkSize">48</x:Double>
     <x:Double x:Key="KoukeiImportDropRadius">12</x:Double>
     <Thickness x:Key="KoukeiImportDropPadding">32,28,32,28</Thickness>
     <!-- Below this body height the empty drop zone drops its illustration so the type and pickers stay in view. -->

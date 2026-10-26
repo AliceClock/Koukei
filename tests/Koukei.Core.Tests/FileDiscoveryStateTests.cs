@@ -67,39 +67,9 @@ public sealed class FileDiscoveryStateTests
     }
 
     [Fact]
-    public async Task Upgrade_preserves_discovery_file_identity_version_and_search_without_creating_inclusion()
+    public async Task Old_discovery_schema_is_rejected_without_creating_library_inclusion()
     {
-        using var temp = new TempDirectory();
-        var path = temp.GetPath("upgrade.db");
-        await using var db = SqliteTestDatabase.CreateContext(path);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20260929155449_RemovePhysicalFileRole");
-        var library = new MediaLibrary { Name = "Library", ItemKind = MediaItemKind.Movie };
-        var root = new MediaLibraryRoot { MediaLibrary = library, Path = temp.GetPath("media") };
-        var storage = new StorageRoot { Path = root.Path };
-        var scan = new MediaLibraryScan { LibraryRoot = root, ScanRun = new() { MediaLibrary = library } };
-        var movie = new Movie { Name = "Independent" };
-        db.AddRange(scan, storage, movie); await db.SaveChangesAsync();
-        var fileId = Guid.NewGuid(); var versionId = Guid.NewGuid(); var partId = Guid.NewGuid();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO MediaFiles(Id,StorageRootId,RelativePath,NormalizedRelativePath,ContentRevision,FileName,DateDiscovered,ProbeStatus,SourceType,Availability,MediaLibraryId,LibraryRootId,LastSeenScanId)
-            VALUES({fileId},{storage.Id},{"existing.mkv"},koukei_relative_key({"existing.mkv"}),7,{"existing.mkv"},0,0,0,0,{library.Id},{root.Id},{scan.Id});
-            INSERT INTO MediaVersions(Id,ItemId,IsDefault) VALUES({versionId},{movie.Id},1);
-            INSERT INTO VersionParts(Id,VersionId,FileId,SortOrder,AssociationSource,AssociationConfidence) VALUES({partId},{versionId},{fileId},0,0,0);
-            """);
-        await migrator.MigrateAsync();
-        db.ChangeTracker.Clear();
-        var file = await db.MediaFiles.SingleAsync();
-        Assert.Equal(fileId, file.Id); Assert.Equal(7, file.ContentRevision);
-        Assert.Equal(library.Id, file.Discovery!.LibraryId);
-        Assert.Equal(root.Id, file.Discovery.RootId); Assert.Equal(scan.Id, file.Discovery.ScanId);
-        Assert.Equal(partId, (await db.VersionParts.SingleAsync()).Id);
-        Assert.Empty(await db.LibraryMemberships.ToListAsync());
-        file.Path = Path.Combine(storage.Path, "renamed.mkv"); await db.SaveChangesAsync();
-        Assert.Equal([fileId], await SqliteSearchIndex.Match(db, "MediaFiles", "renamed").ToArrayAsync());
-        Assert.Empty(await SqliteSearchIndex.Match(db, "MediaFiles", "existing").ToArrayAsync());
-        Assert.True((await SqliteTestDatabase.VerifySchemaAsync(path)).IsValid);
-        Assert.False(db.Database.HasPendingModelChanges());
+        await LegacyLibraryCompatibility.AssertRejectedAsync("20260929155449_RemovePhysicalFileRole", "discovery");
     }
 
     [Fact]

@@ -29,13 +29,14 @@ public sealed partial class AudioOutputControl : UserControl
         var lifetime = _lifetime;
         _output.OutputChanged -= Output_Changed;
         _output.OutputChanged += Output_Changed;
+        _output.OutputDevicesChanged -= Devices_Changed;
+        _output.OutputDevicesChanged += Devices_Changed;
         _updating = true;
         try
         {
             var devices = await _output.GetOutputDevicesAsync(lifetime.Token);
             if (!ReferenceEquals(lifetime, _lifetime) || lifetime.IsCancellationRequested) return;
-            DeviceSelector.ItemsSource = new[] { new AudioOutputDevice("auto", _text.GetString("AudioOutput_DefaultDevice"), true) }.Concat(devices).ToArray();
-            DeviceSelector.SelectedItem = ((AudioOutputDevice[])DeviceSelector.ItemsSource).FirstOrDefault(d => d.Id == _output.OutputPreferences.DeviceId);
+            ApplyDevices(devices);
             ModeSelector.SelectedIndex = (int)_output.OutputPreferences.Mode;
             Render(_output.Output);
         }
@@ -46,12 +47,47 @@ public sealed partial class AudioOutputControl : UserControl
     private void Control_Unloaded(object sender, RoutedEventArgs args)
     {
         _output.OutputChanged -= Output_Changed;
+        _output.OutputDevicesChanged -= Devices_Changed;
         _lifetime?.Cancel();
         _lifetime?.Dispose();
         _lifetime = null;
     }
     private void Output_Changed(object? sender, AudioOutputChangedEventArgs args) => DispatcherQueue.TryEnqueue(() =>
     { if (_lifetime is not null) Render(_output.Output); });
+    private bool _refreshingDevices;
+    private bool _devicesDirty;
+    private void Devices_Changed(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(RefreshDevices);
+    private async void RefreshDevices()
+    {
+        _devicesDirty = true;
+        if (_refreshingDevices || _lifetime is null) return;
+        _refreshingDevices = true;
+        try
+        {
+            while (_devicesDirty && _lifetime is { } lifetime)
+            {
+                _devicesDirty = false;
+                var devices = await _output.GetOutputDevicesAsync(lifetime.Token);
+                if (!ReferenceEquals(lifetime, _lifetime) || lifetime.IsCancellationRequested) return;
+                var updating = _updating;
+                _updating = true;
+                try { ApplyDevices(devices); }
+                finally { _updating = updating; }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (_lifetime is not null) ShowError(ex); }
+        finally { _refreshingDevices = false; }
+    }
+    private void ApplyDevices(System.Collections.Generic.IReadOnlyList<AudioOutputDevice> devices)
+    {
+        var selectedId = _output.OutputPreferences.DeviceId;
+        var all = new[] { new AudioOutputDevice("auto", _text.GetString("AudioOutput_DefaultDevice"), true) }.Concat(devices.Select(device => device.IsAvailable ? device : device with { Name = string.Format(_text.GetString("AudioOutput_UnavailableDevice"), device.Name) })).ToList();
+        if (!all.Any(device => device.Id == selectedId))
+            all.Add(new(selectedId, string.Format(_text.GetString("AudioOutput_UnavailableDevice"), _output.Output.Device?.Name ?? selectedId), false, false));
+        DeviceSelector.ItemsSource = all;
+        DeviceSelector.SelectedItem = all.First(device => device.Id == selectedId);
+    }
     private void Render(AudioOutputSnapshot snapshot)
     {
         OutputDetails.Text = string.Format(_text.GetString("AudioOutput_Details"), snapshot.Device?.Name ?? "—",

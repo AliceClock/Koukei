@@ -1,4 +1,4 @@
-using Koukei.Application.Models;
+﻿using Koukei.Application.Models;
 using Koukei.Application.Services;
 using Koukei.UI.Helpers;
 using Koukei.UI.Navigation;
@@ -202,8 +202,7 @@ public sealed partial class MediaDetailPage : Page
         _resolvedVideoThumbnailPaths.Clear();
         _selectedAudioTrack = null;
         _selectedSubtitleTrack = null;
-        _selectedFileId = detail.Files.FirstOrDefault(file => detail.PlaybackPartId is not null && file.VersionPartId == detail.PlaybackPartId)?.Id ?? detail.PreferredFileId ?? detail.Files
-            .FirstOrDefault(file => file.Role == MediaFileRole.Playable)?.Id;
+        _selectedFileId = Koukei.UI.Helpers.MediaVersionChoice.Select(detail, Route?.LibraryRoute.Medium)?.Id;
         MembersSection.Visibility = Visibility.Collapsed;
         MembersHeader.Visibility = Visibility.Visible;
         MemberList.Visibility = Visibility.Collapsed;
@@ -256,7 +255,7 @@ public sealed partial class MediaDetailPage : Page
     private void UpdateResumeState(MediaItemDetail detail)
     {
         _playText ??= PlayButtonText.Text;
-        var position = IsCollection(detail.DetailKind) ? null : GetSelectedFile(detail)?.PlaybackPosition ?? detail.PlaybackPosition;
+        var position = IsCollection(detail.DetailKind) ? null : GetSelectedFile(detail)?.PlaybackPosition;
         var resumable = position is { TotalSeconds: >= 30 } value && (detail.Duration is not { } duration || value < duration * 0.95);
         PlayButtonText.Text = resumable ? GetResourceString("MediaDetail_Resume", "Resume") : _playText;
         PlayResumeText.Text = resumable
@@ -273,7 +272,8 @@ public sealed partial class MediaDetailPage : Page
     private void HeroCategoryLink_Click(object sender, RoutedEventArgs e)
     {
         if (_detail is null) return;
-        Frame.Navigate(typeof(MediaCategoryPage), new MediaLibraryNavigationRoute(_detail.Kind, _detail.Category));
+        Frame.Navigate(typeof(MediaCategoryPage), _detail.PrimaryCategory is { } primary
+            ? new MediaLibraryNavigationRoute(primary) : new MediaLibraryNavigationRoute(_detail.Kind, _detail.Category));
     }
 
     private async void RestartButton_Click(object sender, RoutedEventArgs e)
@@ -353,7 +353,7 @@ public sealed partial class MediaDetailPage : Page
 
     private void ApplyFileControls(MediaItemDetail detail)
     {
-        VersionSelector.SetVersions(detail.Files, _selectedFileId, detail.PreferredFileId);
+        VersionSelector.SetVersions(detail.Files, _selectedFileId, detail.PreferredFileId, Koukei.UI.Helpers.MediaVersionChoice.Select(detail, Route?.LibraryRoute.Medium)?.VersionId);
         if (detail.DetailKind == MediaDetailKind.Movie)
         {
             ClearTrackChoices();
@@ -1497,6 +1497,7 @@ public sealed partial class MediaDetailPage : Page
         {
             ApplyTrackChoices(_detail);
         }
+        UpdateResumeState(_detail);
         UpdateDetailTemplateSlots();
     }
 
@@ -1876,17 +1877,17 @@ public sealed partial class MediaDetailPage : Page
     private PlaybackQueueEntry CreateQueueEntry(MediaItemDetail detail) => new(
         detail.Id,
         detail.Name,
-        GetSelectedFile(detail)?.Path ?? detail.Path,
-        detail.Kind,
+        GetSelectedFile(detail)?.Path ?? throw new InvalidOperationException(GetResourceString("Workspace_unavailable", "The selected version is unavailable.")),
+        GetSelectedFile(detail)?.MediaClass ?? detail.Kind,
         ThumbnailPath: _heroThumbnailPath,
-        PlaybackPosition: GetSelectedFile(detail)?.PlaybackPosition ?? detail.PlaybackPosition,
+        PlaybackPosition: GetSelectedFile(detail)?.PlaybackPosition,
         PreferredAttachmentPath: _selectedSubtitleTrack?.ExternalPath ?? FindPreferredAttachmentPath(detail, _selectedFileId),
         PreferredAudioFfIndex: _selectedAudioTrack?.Kind == DetailTrackChoiceKind.Audio
             ? _selectedAudioTrack.StreamIndex : null,
         PreferredSubtitleFfIndex: _selectedSubtitleTrack?.Kind == DetailTrackChoiceKind.Subtitle
             ? _selectedSubtitleTrack.StreamIndex : null,
         DisableSubtitles: _selectedSubtitleTrack?.Kind == DetailTrackChoiceKind.SubtitlesOff,
-        MediaFileId: GetSelectedFile(detail)?.Id, VersionPartId: GetSelectedFile(detail)?.VersionPartId);
+        MediaFileId: GetSelectedFile(detail)?.Id, VersionPartId: GetSelectedFile(detail)?.VersionPartId, VersionId: GetSelectedFile(detail)?.VersionId);
 
     private static PlaybackQueueEntry CreateQueueEntry(MediaLibraryItem item) => new(
         item.Id,
@@ -1899,10 +1900,13 @@ public sealed partial class MediaDetailPage : Page
         item.PlaybackPosition,
         MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind));
 
-    private MediaFileSummary? GetSelectedFile(MediaItemDetail detail) => detail.Files
-        .FirstOrDefault(file => file.Id == _selectedFileId) ??
-        detail.Files.FirstOrDefault(file => file.Id == detail.PreferredFileId) ??
-        detail.Files.FirstOrDefault(file => file.Role == MediaFileRole.Playable);
+    private MediaFileSummary? GetSelectedFile(MediaItemDetail detail)
+    {
+        var selected = detail.Files.FirstOrDefault(file => file.Id == _selectedFileId &&
+            (VersionSelector.SelectedVersionId == null || file.VersionId == VersionSelector.SelectedVersionId));
+        if (selected is not null || VersionSelector.SelectedVersionId is not null) return selected;
+        return detail.Files.FirstOrDefault(file => file.Id == detail.PreferredFileId) ?? detail.Files.FirstOrDefault(file => file.Role == MediaFileRole.Playable);
+    }
 
     private static string? FindPreferredAttachmentPath(MediaItemDetail detail, Guid? selectedFileId = null)
     {
@@ -2022,7 +2026,7 @@ public sealed partial class MediaDetailPage : Page
 
     private static bool IsCollection(MediaDetailKind kind) => kind is MediaDetailKind.MovieSeries or MediaDetailKind.TvSeries or MediaDetailKind.TvSeason;
 
-    private static bool IsPlayable(MediaItemDetail detail) => detail.Kind == MediaLibraryItemKind.Video && !string.IsNullOrWhiteSpace(detail.Path);
+    private static bool IsPlayable(MediaItemDetail detail) => detail.Kind is MediaLibraryItemKind.Video or MediaLibraryItemKind.Audio && detail.Files.Any(file => file.Role == MediaFileRole.Playable);
 
     private string FormatLongDuration(TimeSpan duration) => duration.TotalHours >= 1
         ? string.Format(CultureInfo.CurrentCulture, GetResourceString("MediaDetail_DurationHoursFormat", "{0} h {1} min"), (int)duration.TotalHours, duration.Minutes)
@@ -2030,6 +2034,7 @@ public sealed partial class MediaDetailPage : Page
 
     private static MediaItemDetail CopyUserState(MediaItemDetail source, bool isFavorite, int userRating) => new()
     {
+        PrimaryCategory = source.PrimaryCategory, ContentForm = source.ContentForm, IsPrimaryCategoryUserSelected = source.IsPrimaryCategoryUserSelected,
         Id = source.Id, Revision = source.Revision, PlaybackPartId = source.PlaybackPartId, DetailKind = source.DetailKind, Kind = source.Kind, Category = source.Category, Name = source.Name,
         OriginalTitle = source.OriginalTitle, SeriesName = source.SeriesName, Overview = source.Overview, Tagline = source.Tagline, OfficialRating = source.OfficialRating,
         ProductionYear = source.ProductionYear, PremiereDate = source.PremiereDate, IndexNumber = source.IndexNumber, ParentIndexNumber = source.ParentIndexNumber,
@@ -2150,7 +2155,7 @@ public sealed class MediaDetailMemberViewModel : INotifyPropertyChanged
         Subtitle = string.Join(" · ", new[] { numberText, MediaInfoFormatter.FormatDuration(item.Duration) }.Where(value => !string.IsNullOrWhiteSpace(value) && value != "--"));
         Badge = item.PlayCount > 0 ? "✓" : string.Empty;
         Progress = item.Duration is { TotalSeconds: > 0 } duration && item.PlaybackPosition is { TotalSeconds: > 0 } position ? Math.Clamp(position.TotalSeconds / duration.TotalSeconds, 0, 1) : 0;
-        _queueEntry = new PlaybackQueueEntry(item.Id, item.Name, item.Path, item.Kind, item.Artist, item.Album, item.ThumbnailPath, item.PlaybackPosition, MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind));
+        _queueEntry = new PlaybackQueueEntry(item.Id, item.Name, item.Path, item.Kind, item.Artist, item.Album, item.ThumbnailPath, item.PlaybackPosition, MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind), VersionId: item.VersionId, VersionPartId: item.VersionPartId);
     }
     public MediaDetailMemberViewModel(
         MediaLibraryItem item,
@@ -2200,13 +2205,13 @@ public sealed class MediaDetailMemberViewModel : INotifyPropertyChanged
             item.Id,
             item.Name,
             file.Path,
-            item.Kind,
+            file.MediaClass,
             item.Artist,
             item.Album,
             item.ThumbnailPath,
-            file.PlaybackPosition ?? item.PlaybackPosition,
+            file.PlaybackPosition,
             attachmentPath,
-            MediaFileId: file.Id, VersionPartId: file.VersionPartId);
+            MediaFileId: file.Id, VersionPartId: file.VersionPartId, VersionId: file.VersionId);
     }
     public MediaDetailMemberViewModel(MediaRelatedVideoSummary item, ImageSource? imageSource)
     {
@@ -2237,7 +2242,7 @@ public sealed class MediaDetailMemberViewModel : INotifyPropertyChanged
                 file.Path,
                 MediaLibraryItemKind.Video,
                 PlaybackPosition: file.PlaybackPosition,
-                MediaFileId: file.Id, VersionPartId: file.VersionPartId);
+                MediaFileId: file.Id, VersionPartId: file.VersionPartId, VersionId: file.VersionId);
         }
     }
     public MediaDetailMemberViewModel(MediaCollectionSummary collection, ImageSource? imageSource)
@@ -2314,11 +2319,11 @@ public sealed class MediaDetailMemberViewModel : INotifyPropertyChanged
             detail.Id,
             detail.Name,
             file.Path,
-            detail.Kind,
+            file.MediaClass,
             ThumbnailPath: thumbnailPath,
-            PlaybackPosition: file.PlaybackPosition ?? (isPreferred ? detail.PlaybackPosition : null),
+            PlaybackPosition: file.PlaybackPosition,
             PreferredAttachmentPath: attachmentPath,
-            MediaFileId: file.Id, VersionPartId: file.VersionPartId);
+            MediaFileId: file.Id, VersionPartId: file.VersionPartId, VersionId: file.VersionId);
     }
     public Guid Id { get; }
     public Guid ArtworkOwnerId { get; }

@@ -41,19 +41,8 @@ public sealed class QualifiedMediaSourceIdentityTests
     }
 
     [Fact]
-    public async Task Incremental_migration_keeps_unqualified_ids_and_local_media_identity()
+    public async Task Old_source_identity_schema_is_rejected_without_rewriting_identifiers()
     {
-        using var temp = new TempDirectory(); var path = temp.GetPath("source-upgrade.db");
-        await using var db = SqliteTestDatabase.CreateContext(path); var migrations = db.GetService<IMigrator>();
-        await migrations.MigrateAsync("20260930190000_AggregateStorageInvariants");
-        var movie = new Movie { Name = "Original" }; db.Add(movie); await db.SaveChangesAsync();
-        var externalId = Guid.NewGuid();
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MediaMetadataExternalIds (Id, ItemId, ProviderKey, ExternalId, IsPrimary, DateVerified) VALUES ({externalId}, {movie.Id}, 'tmdb', '7', 1, 0)");
-        var revision = movie.Revision;
-        await migrations.MigrateAsync(); db.ChangeTracker.Clear();
-        var saved = await db.MediaMetadataExternalIds.SingleAsync();
-        Assert.Equal(externalId, saved.Id); Assert.Equal(movie.Id, saved.ItemId); Assert.Equal("7", saved.ExternalId); Assert.Null(saved.ResourceType);
-        Assert.Equal(revision, await db.MediaItems.IgnoreAutoIncludes().Select(m => m.Revision).SingleAsync());
-        Assert.True((await SqliteTestDatabase.VerifySchemaAsync(path)).IsValid); Assert.False(db.Database.HasPendingModelChanges());
+        await LegacyLibraryCompatibility.AssertRejectedAsync("20260930190000_AggregateStorageInvariants", "external-identity");
     }
 }

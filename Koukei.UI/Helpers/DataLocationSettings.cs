@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Koukei.UI.Helpers;
 
-internal sealed record DataLocationRequest(Guid Id, string SourceDirectory, string DestinationDirectory, string ArchiveDirectory, Guid ExpectedOrigin, bool Rebuild = false);
+internal sealed record DataLocationRequest(Guid Id, string SourceDirectory, string DestinationDirectory, string ArchiveDirectory, Guid ExpectedOrigin, bool Rebuild = false, bool Fresh = false);
 
 /// <summary>Persists the next-start request separately from the active directory.</summary>
 internal sealed class DataLocationSettings(IDictionary<string, object> values, string defaultDirectory)
@@ -30,6 +30,13 @@ internal sealed class DataLocationSettings(IDictionary<string, object> values, s
         var id = Guid.NewGuid();
         var request = new DataLocationRequest(id, Current, Path.Combine(Path.GetFullPath(parent), "Koukei-" + id.ToString("N")),
             Path.Combine(Current, "Archives", "rebuild-" + id.ToString("N")), Guid.Empty, true);
+        values[PendingKey] = JsonSerializer.Serialize(request);
+        return request;
+    }
+    internal DataLocationRequest QueueFresh(string parent)
+    {
+        var id = Guid.NewGuid();
+        var request = new DataLocationRequest(id, Current, Path.Combine(Path.GetFullPath(parent), "Koukei-" + id.ToString("N")), string.Empty, Guid.Empty, Fresh: true);
         values[PendingKey] = JsonSerializer.Serialize(request);
         return request;
     }

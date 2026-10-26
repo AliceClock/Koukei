@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 using Koukei.UI.Tests.Infrastructure;
 
 namespace Koukei.UI.Tests;
@@ -41,13 +41,14 @@ public sealed class MediaVersionAndVideoDetailUiContractTests
         Assert.Contains("VideoDetailAudioTracks", xaml, StringComparison.Ordinal);
         Assert.Contains("VideoDetailSubtitleTracks", xaml, StringComparison.Ordinal);
         Assert.Contains("MediaFileId: file.Id", source, StringComparison.Ordinal);
-        Assert.Contains("_selectedFile.PlaybackPosition", source, StringComparison.Ordinal);
+        Assert.Contains("var position = _selectedFile?.PlaybackPosition;", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("_selectedFile.PlaybackPosition ?? _detail?.PlaybackPosition", source, StringComparison.Ordinal);
         Assert.Contains("PreferredAudioFfIndex", source, StringComparison.Ordinal);
         Assert.Contains("DisableSubtitles", source, StringComparison.Ordinal);
         Assert.Contains("SetDefaultVersionAsync", source, StringComparison.Ordinal);
-        Assert.Contains("VersionSelector.SetVersions(detail.Files, _selectedFile?.Id, _preferredFileId)", source, StringComparison.Ordinal);
+        Assert.Contains("VersionSelector.SetVersions(detail.Files, _selectedFile?.Id, _preferredFileId, _selectedFile?.VersionId)", source, StringComparison.Ordinal);
         Assert.Contains("detail.DetailKind == MediaDetailKind.TvEpisode", source, StringComparison.Ordinal);
-        Assert.Contains("VersionSelector.Visibility = Visibility.Collapsed", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("VersionSelector.Visibility = Visibility.Collapsed", source, StringComparison.Ordinal);
         Assert.Contains("_selectedFile = e.File", source, StringComparison.Ordinal);
         Assert.Contains("_selectedVersionFiles = e.Files", source, StringComparison.Ordinal);
         Assert.Contains("PlayPlaylistAsync(queue, Math.Max(0, startIndex))", source, StringComparison.Ordinal);

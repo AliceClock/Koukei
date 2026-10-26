@@ -1,8 +1,9 @@
-﻿using Koukei.Data.Dtos;
+using Koukei.Data.Dtos;
 using Koukei.Data.Entities;
 using Koukei.Data.Entities.Audio;
 using Koukei.Data.Entities.Audio.Music;
 using Koukei.Data.Entities.Audio.Radio;
+using Koukei.Data.Entities.Video.TV;
 using Koukei.Data.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,10 +11,10 @@ namespace Koukei.Data.Services;
 
 internal sealed class MediaLibraryCardQuery(KoukeiDbContext context)
 {
-    public Task<IReadOnlyList<MediaLibraryCard>> ReadAsync(IReadOnlyList<Guid> identities, CancellationToken token) =>
-        DataReadSnapshot.RunAsync(context, () => ReadCoreAsync(identities, token), token);
+    public Task<IReadOnlyList<MediaLibraryCard>> ReadAsync(IReadOnlyList<Guid> identities, CancellationToken token, MediaType? mediaClass = null) =>
+        DataReadSnapshot.RunAsync(context, () => ReadCoreAsync(identities, token, mediaClass), token);
 
-    private async Task<IReadOnlyList<MediaLibraryCard>> ReadCoreAsync(IReadOnlyList<Guid> identities, CancellationToken token)
+    private async Task<IReadOnlyList<MediaLibraryCard>> ReadCoreAsync(IReadOnlyList<Guid> identities, CancellationToken token, MediaType? mediaClass)
     {
         if (identities.Count == 0) return [];
         var result = new Dictionary<Guid, MediaLibraryCard>();
@@ -23,17 +24,25 @@ internal sealed class MediaLibraryCardQuery(KoukeiDbContext context)
                 .Select(item => new MediaLibraryCard
                 {
                     Id = item.Id, Revision = item.Revision, Name = item.Name,
+                    PrimaryCategory = item.PrimaryCategory, ContentForm = item.ContentForm,
                     Kind = EF.Property<MediaItemKind>(item, "ItemKind"), Overview = item.Overview,
                     ProductionYear = item.ProductionYear, DateCreated = item.DateCreated, DateLastRefreshed = item.DateLastRefreshed,
                     IdentificationStatus = item.IdentificationStatus, MetadataStatus = item.MetadataStatus,
                     OrganizationStatus = item.OrganizationStatus,
                     ParentId = item.Membership == null ? null : (Guid?)item.Membership.ParentId,
                     DiscNumber = item.ParentIndexNumber,
+                    IndexNumber = item.IndexNumber, ParentIndexNumber = item.ParentIndexNumber,
+                    EpisodeNumberText = item is TvEpisode ? ((TvEpisode)item).EpisodeNumberText : null,
+                    EpisodeType = item is TvEpisode ? ((TvEpisode)item).EpisodeType : null,
+                    AirsBeforeSeasonNumber = item is TvEpisode ? ((TvEpisode)item).AirsBeforeSeasonNumber : null,
+                    AirsBeforeEpisodeNumber = item is TvEpisode ? ((TvEpisode)item).AirsBeforeEpisodeNumber : null,
+                    AirsAfterSeasonNumber = item is TvEpisode ? ((TvEpisode)item).AirsAfterSeasonNumber : null,
+                    AirsAfterEpisodeNumber = item is TvEpisode ? ((TvEpisode)item).AirsAfterEpisodeNumber : null,
                     TrackNumber = item is Music ? ((Music)item).TrackNumber : null,
                     Album = item is Audio ? ((Audio)item).AlbumTitle : null,
                     AirDate = item is RadioEpisode ? ((RadioEpisode)item).AirDate : null
                 }).ToDictionaryAsync(item => item.Id, token);
-            await LoadFilesAsync(cards, ids, token);
+            await LoadFilesAsync(cards, ids, token, mediaClass);
             await LoadIdentityAsync(cards, ids, token);
             await LoadImagesAsync(cards, ids, token);
             foreach (var pair in cards) result.Add(pair.Key, pair.Value);
@@ -41,13 +50,13 @@ internal sealed class MediaLibraryCardQuery(KoukeiDbContext context)
         return identities.Where(result.ContainsKey).Select(id => result[id]).ToArray();
     }
 
-    private async Task LoadFilesAsync(Dictionary<Guid, MediaLibraryCard> cards, Guid[] ids, CancellationToken token)
+    private async Task LoadFilesAsync(Dictionary<Guid, MediaLibraryCard> cards, Guid[] ids, CancellationToken token, MediaType? mediaClass)
     {
         var parts = await context.Set<VersionPart>().IgnoreAutoIncludes().AsNoTracking()
-            .Where(part => ids.Contains(part.Version.ItemId))
+            .Where(part => ids.Contains(part.Version.ItemId) && (mediaClass == null || part.Version.MediaClass == mediaClass))
             .Select(part => new
             {
-                ItemId = part.Version.ItemId, part.VersionId, part.Version.IsDefault, PartId = part.Id, part.FileId, part.SortOrder,
+                ItemId = part.Version.ItemId, part.Version.MediaClass, part.VersionId, part.Version.IsDefault, PartId = part.Id, part.FileId, part.SortOrder,
                 ResumePartId = part.Version.UserState == null ? null : (Guid?)part.Version.UserState.PartId,
                 Position = part.Version.UserState == null ? null : part.Version.UserState.PlaybackPositionTicks
             }).ToListAsync(token);
@@ -114,8 +123,9 @@ internal sealed class MediaLibraryCardQuery(KoukeiDbContext context)
         foreach (var card in cards.Values)
             if (selected.TryGetValue(card.Id, out var part))
             {
+                card.VersionId = part.VersionId; card.VersionPartId = part.PartId; card.MediaClass = part.MediaClass;
                 card.PrimaryFile = files.GetValueOrDefault(part.FileId);
-                card.PlaybackPositionTicks = part.IsDefault && part.ResumePartId == part.PartId ? part.Position : null;
+                card.PlaybackPositionTicks = part.ResumePartId == part.PartId ? part.Position : null;
             }
         var imageIds = cards.Values.Where(card => card.Kind is >= MediaItemKind.Image and < MediaItemKind.Document)
             .Select(card => card.PrimaryFile?.Id).OfType<Guid>().Distinct().ToArray();

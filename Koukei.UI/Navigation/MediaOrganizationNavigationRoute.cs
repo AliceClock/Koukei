@@ -84,8 +84,10 @@ public sealed record MediaOrganizationNavigationRoute
 
     /// <summary>Opens on the 需处理 view: the items that still need attention.</summary>
     public bool OnlyAttention { get; init; }
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
 
-    public bool IsGlobalInbox => Family is null &&
+    public bool IsGlobalInbox => PrimaryCategory is null && ContentForm is null && Family is null &&
         Category is null &&
         ItemIds.Count == 0 &&
         PreferredCollectionId is null &&

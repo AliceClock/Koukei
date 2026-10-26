@@ -36,14 +36,14 @@ internal static class MediaBusMapper
             Duration = item.DurationSeconds is > 0 and var duration
                 ? TimeSpan.FromSeconds(duration)
                 : null,
-            Kind = GetMediaKind(item.Kind),
+            Kind = item.MediaClass != MediaType.Unknown ? (MediaLibraryItemKind)(int)item.MediaClass : GetMediaKind(item.Kind),
             LibraryId = item.LibraryId,
             RootId = item.RootId,
             Availability = ToAvailability(item.Availability),
             Artist = item.Artist,
             Album = item.Album,
             ThumbnailPath = item.ThumbnailPath,
-            PlaybackPosition = (versionState?.PartId == item.VersionPartId ? versionState?.PlaybackPositionTicks : null) is >= 0 and var ticks
+            PlaybackPosition = (versionState?.VersionId == item.VersionId && versionState?.PartId == item.VersionPartId ? versionState?.PlaybackPositionTicks : null) is >= 0 and var ticks
                 ? TimeSpan.FromTicks(ticks)
                 : null
         };
@@ -52,7 +52,7 @@ internal static class MediaBusMapper
     internal static Koukei.Data.Dtos.MediaProbeRequest ToDataProbe(
         MediaImportRequest request,
         Guid? mediaItemId = null,
-        bool requireCategory = true)
+        bool requireCategory = true, bool genericEntry = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Media);
@@ -70,15 +70,10 @@ internal static class MediaBusMapper
             }
             else
             {
-                var categoryFamily = GetFamily(media.Category);
-                if (categoryFamily != media.Kind)
-                {
-                    throw new ArgumentException(
-                        $"Category '{media.Category}' does not belong to the '{media.Kind}' media family.",
-                        nameof(request));
-                }
-
-                kind = ToDataKind(media.Category);
+                if (!genericEntry && GetFamily(media.Category) != media.Kind)
+                    throw new ArgumentException("The semantic import type does not match this legacy import entry.", nameof(request));
+                kind = genericEntry && media.Category is MediaLibraryCategory.OtherAudio or MediaLibraryCategory.OtherVideo or MediaLibraryCategory.Unknown
+                    ? DataMediaItemKind.Generic : ToDataKind(media.Category);
             }
         }
         else if (media.Kind == MediaLibraryItemKind.Image &&
@@ -202,7 +197,15 @@ internal static class MediaBusMapper
         var poster = Image(LinkedImageType.Primary);
         return new MediaLibraryItem
         {
-            Id = item.Id, Revision = item.Revision, Name = item.Name, MediaFileId = file?.Id, Path = path,
+            IndexNumber = item.IndexNumber, ParentIndexNumber = item.ParentIndexNumber,
+            EpisodeNumberText = item.EpisodeNumberText,
+            EpisodeType = item.EpisodeType,
+            AirsBeforeSeasonNumber = item.AirsBeforeSeasonNumber,
+            AirsBeforeEpisodeNumber = item.AirsBeforeEpisodeNumber,
+            AirsAfterSeasonNumber = item.AirsAfterSeasonNumber,
+            AirsAfterEpisodeNumber = item.AirsAfterEpisodeNumber,
+            Id = item.Id, Revision = item.Revision,
+            PrimaryCategory = item.PrimaryCategory, ContentForm = item.ContentForm, VersionId = item.VersionId, VersionPartId = item.VersionPartId, Name = item.Name, MediaFileId = file?.Id, Path = path,
             Attachments = file?.Attachments.Select(ToBusAttachment).ToList() ?? [],
             Extension = string.IsNullOrWhiteSpace(file?.Container) ? Path.GetExtension(path) :
                 Path.GetExtension(path) is { Length: > 0 } extension ? extension : $".{file.Container.TrimStart('.')}",
@@ -210,7 +213,9 @@ internal static class MediaBusMapper
             MetadataRefreshedAt = item.DateLastRefreshed, FileProbedAt = file?.LastProbeAt, LastModified = file?.FileModifiedAt,
             Duration = duration > 0 ? TimeSpan.FromSeconds(duration.Value) : null,
             Width = video?.Width ?? file?.ImageWidth, Height = video?.Height ?? file?.ImageHeight,
-            Kind = GetMediaKind(item.Kind), Category = ToCategory(item.Kind), DetailKind = ToDetailKind(item.Kind),
+            Kind = item.MediaClass != MediaType.Unknown ? (MediaLibraryItemKind)(int)item.MediaClass : GetMediaKind(item.Kind), Category = item.Kind == DataMediaItemKind.Generic ? (item.MediaClass == MediaType.Video ? MediaLibraryCategory.OtherVideo : MediaLibraryCategory.OtherAudio) : ToCategory(item.Kind), DetailKind = ToDetailKind(item.Kind),
+            CollectionKind = item.Kind is DataMediaItemKind.MusicAlbum or DataMediaItemKind.AudioBookSeries or DataMediaItemKind.Radio or
+                DataMediaItemKind.MovieSeries or DataMediaItemKind.TvSeason or DataMediaItemKind.TvSeries ? (MediaCollectionKind)(int)item.Kind : null,
             CollectionId = item.Kind switch
             {
                 DataMediaItemKind.Music or DataMediaItemKind.AudioBook or DataMediaItemKind.RadioEpisode or
@@ -278,8 +283,17 @@ internal static class MediaBusMapper
 
         return new MediaLibraryItem
         {
+            PrimaryCategory = item.PrimaryCategory, ContentForm = item.ContentForm,
+            VersionId = item.GetPlaybackPart()?.VersionId, VersionPartId = item.GetPlaybackPart()?.Id,
             MediaFileId = mediaFile?.Id,
             Revision = item.Revision,
+            IndexNumber = item.IndexNumber, ParentIndexNumber = item.ParentIndexNumber,
+            EpisodeNumberText = (item as Koukei.Data.Entities.Video.TV.TvEpisode)?.EpisodeNumberText,
+            EpisodeType = (item as Koukei.Data.Entities.Video.TV.TvEpisode)?.EpisodeType,
+            AirsBeforeSeasonNumber = (item as Koukei.Data.Entities.Video.TV.TvEpisode)?.AirsBeforeSeasonNumber,
+            AirsBeforeEpisodeNumber = (item as Koukei.Data.Entities.Video.TV.TvEpisode)?.AirsBeforeEpisodeNumber,
+            AirsAfterSeasonNumber = (item as Koukei.Data.Entities.Video.TV.TvEpisode)?.AirsAfterSeasonNumber,
+            AirsAfterEpisodeNumber = (item as Koukei.Data.Entities.Video.TV.TvEpisode)?.AirsAfterEpisodeNumber,
             Id = item.Id,
             Name = item.Name,
             Path = path,
@@ -301,8 +315,8 @@ internal static class MediaBusMapper
             Duration = streamDuration is > 0 ? TimeSpan.FromSeconds(streamDuration.Value) : null,
             Width = videoStream?.Width ?? imageInfo?.Width,
             Height = videoStream?.Height ?? imageInfo?.Height,
-            Kind = GetMediaKind(item.Kind),
-            Category = ToCategory(item.Kind),
+            Kind = MediaVersionSelection.Select(item) is { } version ? (MediaLibraryItemKind)(int)version.MediaClass : GetMediaKind(item.Kind),
+            Category = item.Kind == DataMediaItemKind.Generic ? (MediaVersionSelection.Select(item)?.MediaClass == MediaType.Video ? MediaLibraryCategory.OtherVideo : MediaLibraryCategory.OtherAudio) : ToCategory(item.Kind),
             DetailKind = ToDetailKind(item.Kind),
             CollectionId = item switch
             {
@@ -403,6 +417,7 @@ internal static class MediaBusMapper
             ProbeError = file.ProbeError,
             ProbeErrorCode = file.ProbeErrorCode,
             ProbeEvidenceJson = file.ProbeEvidenceJson,
+            MediaClass = part is null ? MediaLibraryItemKind.Unknown : (MediaLibraryItemKind)(int)part.Version.MediaClass,
             VersionId = part?.VersionId,
             VersionPartId = part?.Id,
             VersionLabel = part?.Version.Name,

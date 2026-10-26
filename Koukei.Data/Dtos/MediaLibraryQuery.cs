@@ -11,6 +11,20 @@ public enum MediaRelatedVideoScope
 
 public sealed class MediaLibraryQuery
 {
+    public string? PrimaryCategory { get; set; }
+    public string? ContentForm { get; set; }
+    /// <summary>Only items whose content form is one of these.</summary>
+    public IReadOnlyCollection<string>? ContentForms { get; set; }
+    /// <summary>Only items with no content form or one outside these (a category's "other" tab).</summary>
+    public IReadOnlyCollection<string>? ExcludedContentForms { get; set; }
+    /// <summary>
+    /// Top-level works only: a collection is one card, its members are hidden, and empty
+    /// collections are skipped; playable items without a parent stay.
+    /// </summary>
+    public bool WorksOnly { get; set; }
+    public bool OnlyUnclassified { get; set; }
+    public bool PlayableOnly { get; set; }
+    public MediaType? MediaClass { get; set; }
     public string? Cursor { get; set; }
     public string? SearchText { get; set; }
 

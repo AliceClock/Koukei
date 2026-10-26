@@ -14,6 +14,8 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
     private readonly object _nativeGate = new();
     private readonly ConcurrentDictionary<ulong, TaskCompletionSource<MpvError>> _commands = new();
     private readonly ConcurrentDictionary<string, string> _properties = new();
+    private readonly string[] _observedProperties;
+    private readonly MpvDiagnostics _diagnostics = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly MpvHandle _handle;
     private readonly Task _eventLoop;
@@ -28,15 +30,18 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
     {
         if (sessionId == Guid.Empty) throw new ArgumentException("A session identity is required.", nameof(sessionId));
         SessionId = sessionId;
+        _observedProperties = observedProperties.ToArray();
         MpvNativeLibraryResolver.EnsureRegistered();
+        MpvNativeLibraryResolver.ValidateKoukeiRuntime();
         _handle = MpvNative.MpvCreate();
         if (_handle.Handle == IntPtr.Zero) throw new InvalidOperationException("mpv_create failed.");
         try
         {
             foreach (var option in options) Check(MpvNative.MpvSetOptionString(_handle, option.Key, option.Value));
             Check(MpvNative.MpvInitialize(_handle));
+            Check(MpvNative.MpvRequestLogMessages(_handle, "warn"));
             ulong observation = 0;
-            foreach (var property in observedProperties)
+            foreach (var property in _observedProperties)
                 Check(MpvNative.MpvObserveProperty(_handle, ++observation, property, MpvFormat.String));
             _eventLoop = Task.Factory.StartNew(RunEvents, CancellationToken.None,
                 TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -78,6 +83,23 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
                 if (pointer == IntPtr.Zero) continue;
                 var native = Marshal.PtrToStructure<MpvEvent>(pointer);
                 if (native.EventId == MpvEventId.None) continue;
+                if (native.EventId == MpvEventId.LogMessage) { _diagnostics.Record(native.Data); continue; }
+                if (native.EventId == MpvEventId.QueueOverflow)
+                {
+                    lock (_nativeGate)
+                    {
+                        if (_closing) break;
+                        foreach (var name in _observedProperties)
+                        {
+                            var pointerValue = MpvNative.MpvGetPropertyStringPointer(_handle, name);
+                            if (pointerValue == IntPtr.Zero) _properties.TryRemove(name, out _);
+                            else try { _properties[name] = Marshal.PtrToStringUTF8(pointerValue) ?? ""; }
+                                finally { MpvNative.MpvFree(pointerValue); }
+                        }
+                    }
+                    foreach (var completion in _commands.Values) completion.TrySetException(new MpvException("The native event queue overflowed; command outcome is unknown."));
+                    _commands.Clear();
+                }
                 if (native.EventId == MpvEventId.CommandReply &&
                     _commands.TryRemove(native.ReplyUserdata, out var reply)) reply.TrySetResult(native.Error);
                 MpvPlaybackEvent value;
@@ -102,6 +124,14 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
                 if (native.EventId == MpvEventId.Shutdown) break;
             }
         }
+        catch (Exception ex) when (!_lifetime.IsCancellationRequested)
+        {
+            System.Diagnostics.Trace.TraceError("libmpv event loop failed: {0}", ex);
+            if (EventReceived is { } listeners)
+                foreach (EventHandler<MpvPlaybackEvent> listener in listeners.GetInvocationList())
+                    try { listener(this, new(SessionId, MpvEventId.EndFile, EndReason: MpvEndFileReason.Error, Error: MpvError.Generic)); }
+                    catch (Exception error) { System.Diagnostics.Trace.TraceError("Native failure notification failed: {0}", error); }
+        }
         finally
         {
             foreach (var reply in _commands.Values) reply.TrySetException(new ObjectDisposedException(nameof(MpvPlaybackSession)));
@@ -118,9 +148,8 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
         _closing = true;
         _lifetime.Cancel();
         MpvNative.MpvWakeup(_handle);
-        await _eventLoop.ConfigureAwait(false);
-        await Task.Run(() => MpvNative.MpvTerminateDestroy(_handle)).ConfigureAwait(false);
-        _lifetime.Dispose();
+        try { await _eventLoop.ConfigureAwait(false); }
+        finally { await Task.Run(() => MpvNative.MpvTerminateDestroy(_handle)).ConfigureAwait(false); _lifetime.Dispose(); }
     }
     private static void Check(MpvError error)
     {

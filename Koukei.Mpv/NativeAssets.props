@@ -1,12 +1,12 @@
 ﻿<Project>
   <PropertyGroup>
-    <KoukeiMpvVersion>v0.41.0-827-g3f1b23abd</KoukeiMpvVersion>
-    <KoukeiMpvSha256>AB8399C816E1436FC0054423746EBE6CD59CCD323533F83A8E52830A96934925</KoukeiMpvSha256>
+    <KoukeiMpvVersion>v0.41.0-827-g3f1b23abd-koukei-abi1</KoukeiMpvVersion>
     <KoukeiFfmpegVersion>20251118.1.0</KoukeiFfmpegVersion>
     <KoukeiFfmpegHome>$(NuGetPackageRoot)ffmpeg.lgpl\$(KoukeiFfmpegVersion)\runtimes\win-x64\native</KoukeiFfmpegHome>
   </PropertyGroup>
   <ItemGroup Condition="Exists('$(KoukeiMpvHome)\libmpv-2.dll')">
-    <KoukeiMpvAsset Include="$(KoukeiMpvHome)\libmpv-2.dll" />
+    <KoukeiMpvAsset Include="$(KoukeiMpvHome)\*.dll" />
+    <KoukeiMpvAsset Include="$(KoukeiMpvHome)\build-manifest.json" Condition="Exists('$(KoukeiMpvHome)\build-manifest.json')" />
   </ItemGroup>
   <ItemGroup>
     <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\avcodec-62.dll" ExpectedSha256="6F4810FA4BA1959C12A8403B3E5314DDDA7132DFDA20080A8980B5C25210EEFE" />
@@ -18,9 +18,7 @@
     <KoukeiFfmpegAsset Include="$(KoukeiFfmpegHome)\swscale-9.dll" ExpectedSha256="293F8F449DFD7FC11DA831C0E301E53C92030EF63F15F3DB0B6FCA94F3FB30E3" />
   </ItemGroup>
   <Target Name="ValidateMpvAsset" BeforeTargets="PrepareForPublish" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Error Condition="!Exists('$(KoukeiMpvHome)\libmpv-2.dll')" Text="The pinned win-x64 libmpv runtime is missing." />
-    <GetFileHash Files="$(KoukeiMpvHome)\libmpv-2.dll" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="MpvHash" /></GetFileHash>
-    <Error Condition="'%(MpvHash.FileHash)' != '$(KoukeiMpvSha256)'" Text="libmpv SHA256 does not match the pinned native runtime." />
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)..\scripts\validate-mpv-runtime.ps1&quot; -RuntimePath &quot;$(KoukeiMpvHome)&quot;" />
   </Target>
   <Target Name="ValidateFfmpegAssets" BeforeTargets="PrepareForPublish" Condition="'$(KoukeiValidateFfmpegAssets)' == 'true' and '$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('%(KoukeiFfmpegAsset.Identity)')" Text="Pinned FFmpeg asset is missing: %(KoukeiFfmpegAsset.Filename)" />

@@ -10,7 +10,7 @@ namespace Koukei.Application.Workspaces;
 
 internal static class MediaImportLocalPrefill
 {
-    public static readonly string[] Fields = ["Title", "Artist", "Album", "AlbumArtist", "AlbumYear", "ProductionYear", "CollectionName", "SeasonName", "IndexNumber", "ParentIndexNumber", "AlbumTarget"];
+    public static readonly string[] Fields = ["Title", "Artist", "Album", "AlbumArtist", "AlbumYear", "ProductionYear", "CollectionName", "SeasonName", "IndexNumber", "ParentIndexNumber", "EpisodeNumberText", "EpisodeType", "AirsBeforeSeasonNumber", "AirsBeforeEpisodeNumber", "AirsAfterSeasonNumber", "AirsAfterEpisodeNumber", "AlbumTarget"];
 
     private static readonly string[] CollectionFields = ["ExistingCollectionId", "NewCollectionDraftId"];
     private static readonly string[] TargetFields = ["ExistingAlbumId", "NewAlbumDraftId", "NewAlbumName", "AlbumYear"];
@@ -78,12 +78,25 @@ internal static class MediaImportLocalPrefill
         else if (group.Category is MediaLibraryCategory.TvEpisode or MediaLibraryCategory.AudioBook or MediaLibraryCategory.RadioEpisode or MediaLibraryCategory.Movie)
         {
             string? series = null; int? season = null; int? episode = null;
-            if (group.Category == MediaLibraryCategory.TvEpisode && MediaImportGroupingAdvisor.TryParseEpisode(file.FileName, out var show, out var s, out var e))
-            { series = show; season = s; episode = e; }
+            var parsed = group.Category == MediaLibraryCategory.TvEpisode ? EpisodeNumberParser.ParseFileName(file.Path) : null;
+            if (parsed is not null) { series = parsed.SeriesName; season = parsed.Season; episode = parsed.Episode; }
+
             Set("CollectionName", v => group.CollectionName = v, fallback: series);
             Set("SeasonName", v => group.SeasonName = v);
-            Set("IndexNumber", v => group.IndexNumber = Number(v), group.Category == MediaLibraryCategory.AudioBook ? "Volume" : "Episode", episode?.ToString());
+            Set("IndexNumber", v => group.IndexNumber = Number(v), group.Category == MediaLibraryCategory.AudioBook ? "Volume" : "Episode",
+                values.ContainsKey("EpisodeNumberText") && !values.ContainsKey("Episode") ? null : episode?.ToString());
             Set("ParentIndexNumber", v => group.ParentIndexNumber = Number(v), "Season", season?.ToString());
+            if (group.Category == MediaLibraryCategory.TvEpisode)
+            {
+                var explicitOrdering = new[] { "AirsBeforeSeasonNumber", "AirsBeforeEpisodeNumber", "AirsAfterSeasonNumber", "AirsAfterEpisodeNumber" }
+                    .Any(key => values.ContainsKey(key) || group.EditedFields.Contains(key));
+                Set("EpisodeNumberText", v => group.EpisodeNumberText = v, fallback: parsed?.NumberText);
+                Set("EpisodeType", v => group.EpisodeType = v?.ToLowerInvariant(), fallback: parsed?.EpisodeType);
+                Set("AirsBeforeSeasonNumber", v => group.AirsBeforeSeasonNumber = Number(v));
+                Set("AirsBeforeEpisodeNumber", v => group.AirsBeforeEpisodeNumber = Number(v));
+                Set("AirsAfterSeasonNumber", v => group.AirsAfterSeasonNumber = Number(v), fallback: !explicitOrdering && parsed?.AfterEpisode is not null ? group.ParentIndexNumber?.ToString() : null);
+                Set("AirsAfterEpisodeNumber", v => group.AirsAfterEpisodeNumber = Number(v), fallback: explicitOrdering ? null : parsed?.AfterEpisode?.ToString());
+            }
         }
     }
 

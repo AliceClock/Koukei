@@ -20,10 +20,13 @@ public sealed class OwnedWindowContractTests
         Assert.Contains("SetWindowLongPtr(hwnd, GwlHwndParent, ownerHwnd)", nativeEffects, StringComparison.Ordinal);
         Assert.DoesNotContain("SetParent(", nativeEffects, StringComparison.Ordinal);
 
+        // 添加媒体 and 媒体管理 take ownership through their shared window frame; the player attaches itself.
+        var workspaceFrame = File.ReadAllText(Path.Combine(ui, "Helpers", "MediaWorkspaceWindowFrame.cs"));
+        Assert.Contains("WindowOwnership.AttachToMainWindow(window);", workspaceFrame, StringComparison.Ordinal);
         foreach (var file in new[] { "MediaImportWindow.xaml.cs", "MediaOrganizationWindow.xaml.cs", "PlayerWindow.xaml.cs" })
         {
             var source = File.ReadAllText(Path.Combine(ui, file));
-            Assert.Contains("WindowOwnership.AttachToMainWindow(this);", source, StringComparison.Ordinal);
+            Assert.Contains(file == "PlayerWindow.xaml.cs" ? "WindowOwnership.AttachToMainWindow(this);" : "MediaWorkspaceWindowFrame.Apply(this,", source, StringComparison.Ordinal);
             Assert.Contains(": Window", source, StringComparison.Ordinal);
         }
 
@@ -50,10 +53,13 @@ public sealed class OwnedWindowContractTests
         Assert.Contains("DisplayArea.GetFromWindowId(anchor.Id, DisplayAreaFallback.Nearest)", ownership, StringComparison.Ordinal);
         Assert.Contains("window.AppWindow.MoveAndResize", ownership, StringComparison.Ordinal);
 
-        foreach (var file in new[] { "MediaImportWindow.xaml.cs", "MediaOrganizationWindow.xaml.cs", "PlayerWindow.xaml.cs" })
+        var workspaceFrame = File.ReadAllText(Path.Combine(ui, "Helpers", "MediaWorkspaceWindowFrame.cs"));
+        Assert.Contains("WindowOwnership.MoveAndResizeOnMainWindowDisplay(window", workspaceFrame, StringComparison.Ordinal);
+        foreach (var file in new[] { "MediaImportWindow.xaml.cs", "MediaOrganizationWindow.xaml.cs" })
         {
             var source = File.ReadAllText(Path.Combine(ui, file));
-            Assert.Contains("WindowOwnership.MoveAndResizeOnMainWindowDisplay(this", source, StringComparison.Ordinal);
+            Assert.Contains("MediaWorkspaceWindowFrame.Apply(this,", source, StringComparison.Ordinal);
         }
+        Assert.Contains("WindowOwnership.MoveAndResizeOnMainWindowDisplay(this", File.ReadAllText(Path.Combine(ui, "PlayerWindow.xaml.cs")), StringComparison.Ordinal);
     }
 }

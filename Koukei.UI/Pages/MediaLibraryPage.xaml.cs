@@ -1,4 +1,4 @@
-using Koukei.Audio;
+﻿using Koukei.Audio;
 using Koukei.Application.Models;
 using Koukei.Application.Services;
 using Koukei.UI.Controls;
@@ -201,6 +201,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
     private bool _suppressFacetSelectionChanged;
     private MediaLibraryItemKind _libraryKind = MediaLibraryItemKind.Video;
     private MediaLibraryCategory? _activeCategory;
+    private MediaLibraryNavigationRoute? _workspaceRoute;
     private MediaLibraryFilterTab _activeFilterTab = MediaLibraryFilterTab.All;
     private string? _genreName;
     private Guid? _preferredCollectionId;
@@ -357,6 +358,28 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         bool allowPosterView = true)
     {
         ArgumentNullException.ThrowIfNull(route);
+        if (route.PrimaryCategory is not null)
+        {
+            _workspaceRoute = route;
+            if (!route.OnlyUnclassified && allowPosterView)
+            {
+                // A category tab lists whole works: one card per film series, show or album.
+                ConfigurePosterNavigationRoute(route);
+                SetActiveViewKind(MediaLibraryViewKind.Poster);
+                LibraryTitleText.Text = MediaWorkspaceCatalog.Text(route.PrimaryCategory);
+                PosterLibraryView.Configure(route);
+                return;
+            }
+            _libraryKind = MediaLibraryItemKind.Unknown;
+            _activeCategory = null;
+            _isNavigationRouteFixed = true;
+            _isCategoryOverview = false;
+            SetActiveViewKind(MediaLibraryViewKind.Tile);
+            LibraryTitleText.Text = MediaWorkspaceCatalog.Text(route.OnlyUnclassified ? "pending" : route.PrimaryCategory);
+            OnPropertyChanged(nameof(CategoryOverviewVisibility)); OnPropertyChanged(nameof(CategoryBrowserVisibility));
+            OnPropertyChanged(nameof(CategoryBackNavigationVisibility));
+            return;
+        }
         var viewKind = MediaLibraryViewCatalog.Resolve(
             route.Family,
             route.Category,
@@ -432,7 +455,11 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         SortYearItem.Visibility = isPosterView
             ? Visibility.Visible
             : Visibility.Collapsed;
-        SortDurationItem.Visibility = isPosterView
+        SortRatingItem.Visibility = isPosterView && _workspaceRoute is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        // Category tabs sort works by running time too; the older movie and album browsers don't.
+        SortDurationItem.Visibility = isPosterView && _workspaceRoute is null
             ? Visibility.Collapsed
             : Visibility.Visible;
         SortFileSizeItem.Visibility = isPosterView
@@ -460,10 +487,11 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private void ConfigurePosterNavigationRoute(MediaLibraryNavigationRoute route)
     {
-        if (route.Category is not (MediaLibraryCategory.Movie or MediaLibraryCategory.TvEpisode or MediaLibraryCategory.Music))
+        if (route.PrimaryCategory is null &&
+            route.Category is not (MediaLibraryCategory.Movie or MediaLibraryCategory.TvEpisode or MediaLibraryCategory.Music))
         {
             throw new ArgumentException(
-                "The poster presentation is available only for movie and TV routes.",
+                "The poster presentation is available only for category tabs and movie, TV and album routes.",
                 nameof(route));
         }
 
@@ -473,6 +501,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         _isNavigationRouteFixed = true;
         _preferredCollectionId = null;
         _preferredSeasonId = null;
+        _workspaceRoute = route.PrimaryCategory is null ? null : route;
         _libraryKind = route.Family;
         _activeCategory = route.Category;
         _isCategoryOverview = false;
@@ -923,6 +952,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         {
             "Title" => GetResourceString("LibraryPage_SortCurrent_Title", "Title"),
             "Year" => GetResourceString("Cinematic_SortYear.Text", "Year"),
+            "Rating" => GetResourceString("LibraryPage_SortCurrent_Rating", "Rating"),
             "Duration" => GetResourceString("LibraryPage_SortCurrent_Duration", "Duration"),
             "FileSize" => GetResourceString("LibraryPage_SortCurrent_FileSize", "File size"),
             _ => GetResourceString("LibraryPage_SortCurrent_AddedTime", "Added")
@@ -931,6 +961,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         SortTitleItem.IsChecked = _sortField == "Title";
         SortAddedTimeItem.IsChecked = _sortField == "AddedTime";
         SortYearItem.IsChecked = _sortField == "Year";
+        SortRatingItem.IsChecked = _sortField == "Rating";
         SortDurationItem.IsChecked = _sortField == "Duration";
         SortFileSizeItem.IsChecked = _sortField == "FileSize";
         SortAscendingItem.IsChecked = !_isSortDescending;
@@ -1199,9 +1230,13 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
         var mediaQuery = new MediaLibraryQuery
         {
-            Kind = _libraryKind,
+            PrimaryCategory = _workspaceRoute?.OnlyUnclassified == true ? null : _workspaceRoute?.PrimaryCategory,
+            Tab = _workspaceRoute?.Tab, OnlyUnclassified = _workspaceRoute?.OnlyUnclassified == true,
+            PlayableOnly = _workspaceRoute is not null && ActiveViewKind is not MediaLibraryViewKind.Poster,
+            WorksOnly = _workspaceRoute is not null && ActiveViewKind is MediaLibraryViewKind.Poster,
+            Kind = _workspaceRoute?.Medium ?? (_libraryKind == MediaLibraryItemKind.Unknown ? null : _libraryKind),
             Category = _activeCategory,
-            TopLevelOnly = (ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album),
+            TopLevelOnly = _workspaceRoute is null && (ActiveViewKind is MediaLibraryViewKind.Poster or MediaLibraryViewKind.Album),
             RelatedVideoScope = _libraryKind == MediaLibraryItemKind.Video
                 ? MediaRelatedVideoScope.UnrelatedOnly
                 : MediaRelatedVideoScope.All,
@@ -1335,7 +1370,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
     private void ManageMediaButton_Click(object sender, RoutedEventArgs e) =>
         MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute(
-            family: _libraryKind,
+            family: _libraryKind == MediaLibraryItemKind.Unknown ? null : _libraryKind,
             category: _activeCategory,
             preferredCollectionId: _preferredCollectionId,
             preferredSeasonId: _preferredSeasonId));
@@ -2159,10 +2194,10 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         var keyword = SearchBox?.Text?.Trim();
         return new MediaLibraryQuery
         {
+            PrimaryCategory = _workspaceRoute?.OnlyUnclassified == true ? null : _workspaceRoute?.PrimaryCategory,
+            Tab = _workspaceRoute?.Tab, OnlyUnclassified = _workspaceRoute?.OnlyUnclassified == true, PlayableOnly = _workspaceRoute is not null,
             SearchText = !string.IsNullOrWhiteSpace(keyword) ? keyword : null,
-            Kind = _libraryKind is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video
-                ? _libraryKind
-                : null,
+            Kind = _workspaceRoute?.Medium ?? (_libraryKind is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video ? _libraryKind : null),
             Category = _activeCategory,
             OnlyFavorite = _activeFilterTab == MediaLibraryFilterTab.Favorites,
             GenreName = _genreName,
@@ -2352,7 +2387,9 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         {
             // 添加视频 / 添加音频 belong to the family, not to the open tab: items can go to any category of the family.
             var importer = App.Services.GetRequiredService<MediaImportDialogService>();
-            var result = await (startMode switch
+            var result = _workspaceRoute is { } workspace
+                ? await MediaImportWindow.ShowAsync(startMode, primaryCategory: workspace.PrimaryCategory)
+                : await (startMode switch
             {
                 MediaImportWindowStartMode.Files => importer.ImportFilesAsync(XamlRoot, _libraryKind),
                 MediaImportWindowStartMode.Folder => importer.ImportFolderAsync(XamlRoot, _libraryKind),
@@ -3529,7 +3566,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         try
         {
             var playlist = selectedItems
-                .Where(item => item.Kind == _libraryKind && File.Exists(item.FilePath))
+                .Where(item => item.Kind is MediaLibraryItemKind.Audio or MediaLibraryItemKind.Video && File.Exists(item.FilePath))
                 .Select(CreatePlaybackQueueEntry)
                 .ToList();
             if (playlist.Count == 0)
@@ -4413,7 +4450,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
                     displayedItem.Album,
                     displayedItem.ThumbnailPath,
                     displayedItem.PlaybackPosition,
-                    displayedItem.PreferredAttachmentPath))
+                    displayedItem.PreferredAttachmentPath, displayedItem.VersionId, displayedItem.VersionPartId))
                 .ToArray();
             var context = await queueBuilder.BuildDisplayedQueueAsync(
                 displayedItems,
@@ -4683,7 +4720,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         }
 
         var route = new MediaOrganizationNavigationRoute(
-            family: _libraryKind,
+            family: _libraryKind == MediaLibraryItemKind.Unknown ? null : _libraryKind,
             category: _activeCategory,
             itemIds: items.Select(static item => item.Id).ToArray(),
             preferredCollectionId: _preferredCollectionId,
@@ -4901,6 +4938,29 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             return;
         }
 
+        if (_workspaceRoute is not null)
+        {
+            try
+            {
+            using var scope = App.Services.CreateScope();
+            var bus = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+            var revisions = await bus.ReadReclassificationRevisionsAsync(items.Select(i => i.Id).ToArray());
+            var picker = new ComboBox { ItemsSource = MediaWorkspaceCatalog.Categories(true), DisplayMemberPath = "Name", SelectedIndex = -1 };
+            var categories = items.Select(i => i.PrimaryCategory).Distinct().ToArray();
+            if (categories.Length == 1) picker.SelectedItem = ((System.Collections.Generic.IReadOnlyList<WorkspaceOption>)picker.ItemsSource).First(o => o.Key == categories[0]);
+            AutomationProperties.SetName(picker, MediaWorkspaceCatalog.Text("classify"));
+            var primaryDialog = new ContentDialog { XamlRoot = XamlRoot, Title = MediaWorkspaceCatalog.Text("classify"), Content = picker, IsPrimaryButtonEnabled = picker.SelectedItem is not null,
+                PrimaryButtonText = MediaWorkspaceCatalog.Text("save"), CloseButtonText = MediaWorkspaceCatalog.Text("cancel") };
+            picker.SelectionChanged += (_, _) => primaryDialog.IsPrimaryButtonEnabled = picker.SelectedItem is not null;
+            if (await primaryDialog.ShowAsync() == ContentDialogResult.Primary && picker.SelectedItem is WorkspaceOption chosen)
+            {
+                await bus.AssignPrimaryCategoriesAsync(items.Select(i => new PrimaryCategoryAssignment(i.Id, chosen.Key, IncludeDescendants: true)).ToArray(), revisions);
+                ClearSelection(); MarkCachedLibraryViewsStale(); await RefreshAfterLibraryMutationAsync();
+            }
+            }
+            catch (Exception error) { await ShowErrorDialog(MediaWorkspaceCatalog.Text("classify"), error.Message); }
+            return;
+        }
         var options = MediaLibraryCategoryOption.CreateForFamily(_libraryKind);
         if (options.Count == 0)
         {
@@ -6444,7 +6504,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             item.Album,
             item.ThumbnailPath,
             item.PlaybackPosition,
-            item.PreferredAttachmentPath);
+            item.PreferredAttachmentPath, VersionId: item.VersionId, VersionPartId: item.VersionPartId);
     }
 
     private static PlaybackQueueEntry CreatePlaybackQueueEntry(MediaLibraryItem item)
@@ -6458,7 +6518,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
             item.Album,
             item.ThumbnailPath,
             item.PlaybackPosition,
-            MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind));
+            MediaAttachmentSelector.FindPreferredPath(item.Attachments, item.Kind), VersionId: item.VersionId, VersionPartId: item.VersionPartId);
     }
 
     private MediaItemViewModel CreateMediaItemViewModel(
@@ -6475,6 +6535,7 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
         return new MediaItemViewModel
         {
             Id = item.Id,
+            VersionId = item.VersionId, VersionPartId = item.VersionPartId, PrimaryCategory = item.PrimaryCategory,
             Title = title,
             MediaFileId = item.MediaFileId,
             FilePath = item.Path,
@@ -7225,6 +7286,9 @@ public sealed partial class MediaLibraryPage : UserControl, INotifyPropertyChang
 
 public sealed class MediaItemViewModel : INotifyPropertyChanged
 {
+    public Guid? VersionId { get; set; }
+    public Guid? VersionPartId { get; set; }
+    public string? PrimaryCategory { get; set; }
     private const int ThumbnailDecodePixelWidth = 320;
     private static readonly ResourceLoader ResourceLoader = new();
     private bool _isLike;
@@ -7423,7 +7487,7 @@ public sealed class MediaItemViewModel : INotifyPropertyChanged
         ? Visibility.Visible
         : Visibility.Collapsed;
 
-    public Visibility DetailsVisibility => Kind == MediaLibraryItemKind.Video
+    public Visibility DetailsVisibility => Kind is MediaLibraryItemKind.Video or MediaLibraryItemKind.Audio
         ? Visibility.Visible
         : Visibility.Collapsed;
 

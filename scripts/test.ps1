@@ -27,6 +27,7 @@ function Invoke-TestCommand {
 
 Push-Location $repositoryRoot
 try {
+    & (Join-Path $PSScriptRoot 'validate-mpv-runtime.ps1')
     Write-Host "Running metadata tests..."
     Invoke-TestCommand @(
         "test",

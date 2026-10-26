@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
@@ -35,7 +35,7 @@ internal sealed record MediaImportSelectionActions(
             !group.IsCompleted && !group.IsPreparing && !group.Files.Any(file => file.IsCommitted));
         return new(
             selected.Length,
-            canRegroup && selected.Length > 1 && selected.Select(group => group.DetectedKind).Distinct().Count() == 1,
+            canRegroup && selected.Length > 1,
             canRegroup && selected.Length == 1 && selected[0].FileCount > 1,
             canEdit && selected.Any(group => !group.IsIgnored && !group.IsPreparing && group.Files.Any(file => file.State == MediaImportFileState.Failed)),
             canEdit && selected.Any(group => !group.IsCompleted && !group.IsPreparing && !group.IsIgnored),
@@ -163,6 +163,9 @@ internal sealed class MediaImportVersionViewModel : ObservableObject
 
 internal sealed class MediaImportGroupViewModel : ObservableObject
 {
+    public bool IsPrimaryCategoryFromMetadata { get; set; }
+    public string? PrimaryCategory { get; set; }
+    public string? ContentForm { get; set; }
     private string _title = string.Empty;
     private MediaLibraryCategory _category;
     private string _categoryDisplayName = string.Empty;
@@ -217,6 +220,18 @@ internal sealed class MediaImportGroupViewModel : ObservableObject
     public int? ProductionYear { get => _productionYear; set => Set(ref _productionYear, value); }
     public int? IndexNumber { get => _indexNumber; set => Set(ref _indexNumber, value); }
     public int? ParentIndexNumber { get => _parentIndexNumber; set => Set(ref _parentIndexNumber, value); }
+    private string? _episodeNumberText;
+    public string? EpisodeNumberText { get => _episodeNumberText; set => Set(ref _episodeNumberText, value); }
+    private string? _episodeType;
+    public string? EpisodeType { get => _episodeType; set => Set(ref _episodeType, value); }
+    private int? _airsBeforeSeasonNumber;
+    public int? AirsBeforeSeasonNumber { get => _airsBeforeSeasonNumber; set => Set(ref _airsBeforeSeasonNumber, value); }
+    private int? _airsBeforeEpisodeNumber;
+    public int? AirsBeforeEpisodeNumber { get => _airsBeforeEpisodeNumber; set => Set(ref _airsBeforeEpisodeNumber, value); }
+    private int? _airsAfterSeasonNumber;
+    public int? AirsAfterSeasonNumber { get => _airsAfterSeasonNumber; set => Set(ref _airsAfterSeasonNumber, value); }
+    private int? _airsAfterEpisodeNumber;
+    public int? AirsAfterEpisodeNumber { get => _airsAfterEpisodeNumber; set => Set(ref _airsAfterEpisodeNumber, value); }
     public MediaImportIntent Intent
     {
         get => _intent;
@@ -247,7 +262,7 @@ internal sealed class MediaImportGroupViewModel : ObservableObject
     public string DisplayFileName => Files.FirstOrDefault()?.FileName ?? string.Empty;
     public string DisplayPath => Files.FirstOrDefault()?.Path ?? string.Empty;
     public string ReviewDescription => Category == MediaLibraryCategory.TvEpisode
-        ? $"{CategoryDisplayName} · {CollectionName} · S{ParentIndexNumber:00} E{IndexNumber:00}" : CategoryDisplayName;
+        ? $"{CategoryDisplayName} · {CollectionName} · S{ParentIndexNumber:00} {EpisodeNumberText ?? $"E{IndexNumber:00}"}" : CategoryDisplayName;
     public string ReviewStatus => ValidationMessage ?? Files.FirstOrDefault(file => file.NeedsAttention)?.StatusText ??
         (Intent == MediaImportIntent.Existing ? Files.FirstOrDefault()?.StatusText ?? StatusText : StatusText);
     public string TypeGlyph => DetectedKind switch
@@ -395,18 +410,18 @@ internal sealed record MediaImportGroupCommitPlan(
     Guid? TargetItemId,
     MediaRelatedVideoKind RelatedVideoKind,
     ImmutableArray<MediaImportVersionCommitPlan> Versions,
-    string? AlbumArtist = null, int? AlbumYear = null, Guid? ExistingCollectionId = null, Guid? NewCollectionDraftId = null);
+    string? AlbumArtist = null, int? AlbumYear = null, Guid? ExistingCollectionId = null, Guid? NewCollectionDraftId = null,
+    string? EpisodeNumberText = null,
+    string? EpisodeType = null,
+    int? AirsBeforeSeasonNumber = null,
+    int? AirsBeforeEpisodeNumber = null,
+    int? AirsAfterSeasonNumber = null,
+    int? AirsAfterEpisodeNumber = null);
 
 internal sealed record MediaImportCommitPlan(ImmutableArray<MediaImportGroupCommitPlan> Groups);
 
 internal sealed partial class MediaImportGroupingAdvisor
 {
-    [GeneratedRegex(@"(?ix)\bS(?<season>\d{1,3})E(?<episode>\d{1,4})\b")]
-    private static partial Regex EpisodePattern();
-
-    [GeneratedRegex(@"(?x)[\[\(](?<episode>\d{1,3})[\]\)]")]
-    private static partial Regex BracketEpisodePattern();
-
     [GeneratedRegex(@"(?ix)\b(?:cd|disc|disk|part|pt)[ ._-]*\d{1,2}\b")]
     private static partial Regex PartPattern();
 
@@ -415,9 +430,6 @@ internal sealed partial class MediaImportGroupingAdvisor
 
     [GeneratedRegex(@"[^\p{L}\p{N}]+")]
     private static partial Regex SeparatorPattern();
-
-    [GeneratedRegex(@"[\s._-]+")]
-    private static partial Regex SeriesSeparatorPattern();
 
     public IReadOnlyList<MediaImportGroupingSuggestion> Suggest(IReadOnlyList<MediaImportGroupViewModel> groups)
     {
@@ -431,7 +443,7 @@ internal sealed partial class MediaImportGroupingAdvisor
             {
                 var values = group.ToArray();
                 var names = values.Select(value => value.Group.Files[0].FileName).ToArray();
-                var sameEpisode = names.All(name => EpisodePattern().IsMatch(name));
+                var sameEpisode = names.All(name => Koukei.Metadata.Local.EpisodeNumberParser.ParseFileName(name) is not null);
                 var hasParts = names.All(name => PartPattern().IsMatch(name));
                 return new MediaImportGroupingSuggestion(
                     values.Select(value => value.Group.Id).ToArray(),
@@ -447,45 +459,19 @@ internal sealed partial class MediaImportGroupingAdvisor
 
     public static bool TryParseEpisode(string path, out string seriesName, out int season, out int episode)
     {
-        var fileName = Path.GetFileNameWithoutExtension(path);
-        var match = EpisodePattern().Match(fileName);
-        if (match.Success &&
-            int.TryParse(match.Groups["season"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out season) &&
-            int.TryParse(match.Groups["episode"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out episode))
-        {
-            seriesName = SeriesSeparatorPattern().Replace(fileName[..match.Index], " ").Trim();
-            return seriesName.Length > 0 && episode > 0;
-        }
-
-        // Bracketed episode numbers are common in local TV/anime releases. A
-        // purely numeric 1-3 digit token is deliberately conservative: it does
-        // not mistake years or resolution markers such as [2024] or [1080p] for
-        // an episode. With no explicit season marker, use the first season.
-        match = BracketEpisodePattern().Match(fileName);
-        if (!match.Success ||
-            !int.TryParse(match.Groups["episode"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out episode) ||
-            episode <= 0)
-        {
-            seriesName = string.Empty;
-            season = 0;
-            episode = 0;
-            return false;
-        }
-
-        season = 1;
-        seriesName = SeriesSeparatorPattern().Replace(fileName[..match.Index], " ").Trim();
-        return seriesName.Length > 0;
+        var parsed = Koukei.Metadata.Local.EpisodeNumberParser.ParseFileName(path);
+        seriesName = parsed?.SeriesName ?? string.Empty;
+        season = parsed?.Season ?? 0;
+        episode = parsed?.Episode ?? 0;
+        return parsed?.Episode is not null;
     }
 
     private static string CreateKey(MediaImportGroupViewModel group)
     {
         var fileName = Path.GetFileNameWithoutExtension(group.Files[0].FileName);
-        var episode = EpisodePattern().Match(fileName);
-        if (episode.Success)
-        {
-            var prefix = fileName[..episode.Index];
-            return $"{Normalize(prefix)}:s{episode.Groups["season"].Value}:e{episode.Groups["episode"].Value}";
-        }
+        var episode = Koukei.Metadata.Local.EpisodeNumberParser.ParseFileName(group.Files[0].FileName);
+        if (episode is not null)
+            return $"{Normalize(episode.SeriesName)}:s{episode.Season}:type{episode.EpisodeType}:e{episode.NumberText ?? episode.Episode?.ToString(CultureInfo.InvariantCulture)}";
 
         var withoutVariants = VersionPattern().Replace(PartPattern().Replace(fileName, " "), " ");
         return Normalize(withoutVariants);

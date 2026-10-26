@@ -1,4 +1,4 @@
-﻿using Koukei.Data.Entities;
+using Koukei.Data.Entities;
 using Koukei.Data.Entities.Audio;
 using Koukei.Data.Entities.Audio.AudioBook;
 using Koukei.Data.Entities.Audio.Music;
@@ -249,7 +249,10 @@ public class KoukeiDbContext : DbContext
             var versionIds = ChangedPartVersionIds();
             if (versionIds.Length > 0) MediaVersions.Where(x => versionIds.Contains(x.Id)).Load();
             TouchRelationshipOwners();
+            ValidateClassificationAndVersions();
             ValidateContainmentTypes();
+            foreach (var episode in ChangeTracker.Entries<TvEpisode>().Where(entry => entry.State is EntityState.Added or EntityState.Modified))
+                EpisodeNumberingRules.Validate(episode.Entity);
             ClearFormerDefaultVersions();
             ApplyAuditTimestamps();
             var result = base.SaveChanges(acceptAllChangesOnSuccess);
@@ -284,7 +287,10 @@ public class KoukeiDbContext : DbContext
             var ownerIds = RelationshipOwnerIds();
             if (ownerIds.Length > 0) await MediaItems.Where(x => ownerIds.Contains(x.Id)).LoadAsync(cancellationToken);
             TouchRelationshipOwners();
+            ValidateClassificationAndVersions();
             ValidateContainmentTypes();
+            foreach (var episode in ChangeTracker.Entries<TvEpisode>().Where(entry => entry.State is EntityState.Added or EntityState.Modified))
+                EpisodeNumberingRules.Validate(episode.Entity);
             await ClearFormerDefaultVersionsAsync(cancellationToken);
             ApplyAuditTimestamps();
             var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
@@ -356,6 +362,31 @@ public class KoukeiDbContext : DbContext
         if (missing.Length > 0) MediaItems.Where(x => missing.Contains(x.Id)).Load();
         foreach (var entry in ChangeTracker.Entries<MediaItem>().Where(x => ids.Contains(x.Entity.Id) && x.State is not (EntityState.Added or EntityState.Deleted)))
             entry.Property(x => x.DateLastSaved).IsModified = true;
+    }
+
+    private void ValidateClassificationAndVersions()
+    {
+        foreach (var entry in ChangeTracker.Entries<MediaItem>().Where(e => e.State is EntityState.Added or EntityState.Modified))
+        {
+            PrimaryMediaCategories.Validate(entry.Entity.PrimaryCategory);
+            MediaContentForms.Validate(entry.Entity.ContentForm);
+            if ((entry.Entity.PrimaryCategory is null) != (entry.Entity.PrimaryCategoryOrigin is null))
+                throw new InvalidOperationException("Classification and its origin must be set or cleared together.");
+        }
+        foreach (var entry in ChangeTracker.Entries<MediaVersion>().Where(e => e.State != EntityState.Deleted))
+        {
+            var version = entry.Entity;
+            var detected = version.Parts.Select(p => p.File is null ? MediaType.Unknown : Services.MediaVersionSelection.Detect(p.File))
+                .Where(c => c != MediaType.Unknown).Distinct().ToArray();
+            if (detected.Length > 1) throw new InvalidOperationException("A version cannot mix audio and video parts.");
+            if (version.MediaClass == MediaType.Unknown)
+                version.MediaClass = detected.FirstOrDefault() is { } c && c != MediaType.Unknown ? c :
+                    (version.Item ?? ChangeTracker.Entries<MediaItem>().Select(e => e.Entity).FirstOrDefault(i => i.Id == version.ItemId || i.Versions.Contains(version)))?.MediaType ?? MediaType.Unknown;
+            if (detected.Length == 1 && detected[0] != version.MediaClass)
+                throw new InvalidOperationException("Version media class differs from its probed parts.");
+            if (version.MediaClass == MediaType.Unknown)
+                throw new InvalidOperationException("A version requires an explicit media class.");
+        }
     }
 
     private void ValidateContainmentTypes()
@@ -458,6 +489,9 @@ public class KoukeiDbContext : DbContext
         item.HasKey(entity => entity.Id);
         item.Property(entity => entity.Revision).IsConcurrencyToken();
         item.Property(entity => entity.Disambiguation).HasMaxLength(1024);
+        item.Property(entity => entity.PrimaryCategory).HasMaxLength(32);
+        item.Property(entity => entity.ContentForm).HasMaxLength(64);
+        item.HasIndex(entity => new { entity.PrimaryCategory, entity.DateCreated });
         item.Ignore(entity => entity.Kind);
         item.Ignore(entity => entity.MediaType);
         item.Ignore(entity => entity.IsFolder);
@@ -483,6 +517,7 @@ public class KoukeiDbContext : DbContext
 
 
         item.HasDiscriminator<MediaItemKind>("ItemKind")
+            .HasValue<GenericMediaEntry>(MediaItemKind.Generic)
             .HasValue<Audio>(MediaItemKind.Audio)
             .HasValue<AudioRecording>(MediaItemKind.AudioRecording)
             .HasValue<Music>(MediaItemKind.Music)
@@ -525,6 +560,8 @@ public class KoukeiDbContext : DbContext
         modelBuilder.Entity<SerialIssue>().Property(entity => entity.PublicationDate).HasColumnName("SerialPublicationDate");
         modelBuilder.Entity<Movie>().Property(entity => entity.PremiereDate).HasColumnName("MoviePremiereDate");
         modelBuilder.Entity<TvEpisode>().Property(entity => entity.PremiereDate).HasColumnName("TvEpisodePremiereDate");
+        modelBuilder.Entity<TvEpisode>().Property(entity => entity.EpisodeNumberText).HasMaxLength(64);
+        modelBuilder.Entity<TvEpisode>().Property(entity => entity.EpisodeType).HasMaxLength(16);
 
         modelBuilder.Entity<TvSeason>()
             .Property(entity => entity.AirDays)

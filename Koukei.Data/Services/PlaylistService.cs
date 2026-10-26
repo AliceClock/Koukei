@@ -79,7 +79,9 @@ internal sealed class PlaylistService(KoukeiDbContext context)
                 Name = playlist.Name,
                 Description = playlist.Description,
                 ItemCount = playlist.Items.Count,
-                AudioItemCount = playlist.Items.Count(item => item.Item is Koukei.Data.Entities.Audio.Audio),
+                AudioItemCount = playlist.Items.Count(item => item.Item.Versions.Any()
+                    ? item.Item.Versions.OrderByDescending(v => v.IsDefault).ThenBy(v => v.Id).Select(v => v.MediaClass).First() == MediaType.Audio
+                    : item.Item is Koukei.Data.Entities.Audio.Audio),
                 DateCreated = playlist.DateCreated,
                 DateLastSaved = playlist.DateLastSaved
             })

@@ -64,17 +64,17 @@ Common formats include:
 - Windows 10 version 1809 or later
 - x64 architecture
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- Windows x64 `libmpv-2.dll`
+- Windows x64 Koukei ABI v1 libmpv runtime
 
 ```powershell
 git clone https://github.com/AliceClock/Koukei.git
 cd Koukei
 ```
 
-Place libmpv at:
+Restore the pinned, validated runtime (including its Vulkan loader and build manifest):
 
-```text
-native/mpv/win-x64/libmpv-2.dll
+```powershell
+.\scripts\restore-mpv-runtime.ps1
 ```
 
 Then run:
@@ -194,10 +194,10 @@ The eight product projects are UI, Application, Data, Metadata, Audio, Video, Mp
 
 ### Native assets and validation
 
-`Koukei.Mpv/NativeAssets.props` is the shared packaging manifest and verifies SHA-256 before publishing. It pins libmpv `v0.41.0-827-g3f1b23abd` and FFmpeg.LGPL `20251118.1.0`; UI packaging consumes the same manifest as the playback projects. Product output contains no Audio.Host or SoundFlow. The supplied mpv binary reports `-Dgpl=false`; its upstream license and linked build dependencies are described in `THIRD-PARTY-NOTICES.md`.
+`Koukei.Mpv/NativeAssets.props` is the shared packaging manifest. This implementation requires a Koukei ABI v1 build based on mpv `3f1b23abd` and retains FFmpeg.LGPL `20251118.1.0`. The replacement runtime is available as the [v1.0.0 native pre-release](https://github.com/AliceClock/Koukei/releases/tag/libmpv-koukei-v1.0.0); fixed-URL/hash restoration and Windows ABI, D3D11 owned-reference, libmpv and WASAPI integration checks passed. UI/device acceptance is deferred at the user's request. The old DLL is incompatible and is rejected by validation. See [native build and runtime restoration](build/native-mpv/README.md), [playback implementation status](design/playback-reliability-implementation.md), and [current acceptance evidence](design/native-acceptance-2026-10-13.md). Product output contains no Audio.Host or SoundFlow.
 
 Validation logs are under `obj/`: `core-regression.log`, `ui-last-regression.log`, `application-latest.log`, `ui-automation-final.log`, `ui-screen-final.log`, `ui-publish-final.log`. Tests use temporary databases and did not migrate the real user database.
 
-Verified checks include 1111 Core tests, 34 Application tests, 524 UI logic/contract tests, import/settings desktop automation, real libmpv events and MMDevice enumeration, and real WASAPI PCM fixtures at 44.1/48/96/192 kHz. Stereo and six-channel fixtures exercise pause, seeking, speed, output rebuild and control restoration. Exclusive tests accept either confirmed source-rate output or an explicit output failure followed by a user-requested temporary shared retry; they do not assert that every physical endpoint supports all tested rates.
+Historical checks (before the ABI v1 migration) included 1111 Core tests, 34 Application tests, 524 UI logic/contract tests, import/settings desktop automation, real libmpv events and MMDevice enumeration, and real WASAPI PCM fixtures at 44.1/48/96/192 kHz. These results do not validate the replacement native runtime. Stereo and six-channel fixtures exercise pause, seeking, speed, output rebuild and control restoration. Exclusive tests accept either confirmed source-rate output or an explicit output failure followed by a user-requested temporary shared retry; they do not assert that every physical endpoint supports all tested rates.
 
 Visual and physical acceptance remains separate: desktop automation confirms controls and focus, but both PrintWindow and screen capture returned black WinUI content on this desktop, so the screenshots do not establish visual correctness. High Contrast, 200% system text scale, physical DAC formats, audible quality, hardware unplug/sleep recovery, and the complete real-device audio/video switch matrix still need manual acceptance. Mock device-change tests and null output tests are not substitutes for these checks.

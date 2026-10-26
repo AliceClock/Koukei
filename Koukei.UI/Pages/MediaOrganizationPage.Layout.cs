@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -22,8 +22,7 @@ namespace Koukei.UI.Pages;
 public sealed partial class MediaOrganizationPage
 {
     /// <summary>Items with these issues are what the 需处理 chip and the header count.</summary>
-    private static readonly MediaOrganizationIssueKind[] AttentionIssues =
-        [MediaOrganizationIssueKind.CollectionScopeConflict, MediaOrganizationIssueKind.StructureConflict];
+    private static readonly MediaOrganizationIssueKind[] AttentionIssues = MediaAttentionCount.Issues;
 
     private int _unfilteredCount;
     private int _attentionCount;
@@ -104,8 +103,20 @@ public sealed partial class MediaOrganizationPage
 
     private async void ManagementAddMedia_Click(object sender, RoutedEventArgs e)
     {
-        // In the add window, sources are added from the 来源 menu; this button is hidden there.
-        if (Preview is { } preview) { await preview.AddSourcesAsync(false); return; }
+        // In the add window the same button adds sources to this add: files or a folder, analysed straight away.
+        if (Preview is { } preview)
+        {
+            var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+            var busy = preview.Activity is not null;
+            var files = new MenuFlyoutItem { Text = Text("Preview_AddFiles", "Add files…"), Icon = new FontIcon { Glyph = "" }, IsEnabled = !busy };
+            files.Click += async (_, _) => await preview.AddSourcesAsync(false);
+            var folder = new MenuFlyoutItem { Text = Text("Preview_AddFolder", "Add folder…"), Icon = new FontIcon { Glyph = "" }, IsEnabled = !busy };
+            folder.Click += async (_, _) => await preview.AddSourcesAsync(true);
+            menu.Items.Add(files);
+            menu.Items.Add(folder);
+            menu.ShowAt(ManagementAddMediaButton);
+            return;
+        }
         if (Services is null || XamlRoot is null) return;
         try
         {
@@ -156,6 +167,7 @@ public sealed partial class MediaOrganizationPage
             var chipFree = new MediaOrganizationQuery
             {
                 SearchText = query.SearchText, Family = query.Family, Categories = query.Categories,
+                    PrimaryCategory = query.PrimaryCategory, ContentForm = query.ContentForm, OnlyUnclassified = query.OnlyUnclassified,
                 IncludeResolved = true, IncludeAllPlayable = true, Take = 1
             };
             var all = _management.OnlySelected || _management.OnlyAttention ? (await bus.SearchInboxAsync(chipFree)).TotalCount : _totalCount;
@@ -163,14 +175,22 @@ public sealed partial class MediaOrganizationPage
                 ? (await bus.SearchInboxAsync(new MediaOrganizationQuery
                 {
                     SearchText = query.SearchText, Family = query.Family, Categories = query.Categories,
+                    PrimaryCategory = query.PrimaryCategory, ContentForm = query.ContentForm, OnlyUnclassified = query.OnlyUnclassified,
                     ItemIds = await ReadPreviewAttentionAsync(bus), IncludeResolved = true, IncludeAllPlayable = true, Take = 1
                 })).TotalCount
                 : (await bus.SearchInboxAsync(new MediaOrganizationQuery
                 {
                     SearchText = query.SearchText, Family = query.Family, Categories = query.Categories,
+                    PrimaryCategory = query.PrimaryCategory, ContentForm = query.ContentForm, OnlyUnclassified = query.OnlyUnclassified,
                     IssueKinds = AttentionIssues, IncludeResolved = true, IncludeAllPlayable = true, Take = 1
                 })).TotalCount;
+            var pending = (await bus.SearchInboxAsync(new MediaOrganizationQuery
+            {
+                SearchText = query.SearchText, Family = query.Family, OnlyUnclassified = true,
+                IncludeResolved = true, IncludeAllPlayable = true, Take = 1
+            })).TotalCount;
             if (generation != _countGeneration) return;
+            OnlyPrimaryPending.Content = string.Format(CultureInfo.CurrentCulture, MediaWorkspaceCatalog.Text("pending_count"), pending);
             _unfilteredCount = all;
             _attentionCount = attention;
             UpdateManagementUi();

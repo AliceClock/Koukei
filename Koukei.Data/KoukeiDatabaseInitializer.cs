@@ -9,26 +9,7 @@ internal sealed class KoukeiDatabaseInitializer(
 {
     public async Task EnsureReadyAsync(CancellationToken cancellationToken = default)
     {
-        // This schema changes identity and relationship semantics. Never apply it to an
-        // existing library implicitly; the archive-and-rebuild workflow owns that step.
-        if (File.Exists(options.DatabasePath))
-        {
-            var applied = (await context.Database.GetAppliedMigrationsAsync(cancellationToken)).ToArray();
-            if (!applied.Any(x => x.EndsWith("_RebuiltDatabaseBaseline", StringComparison.Ordinal)))
-            {
-                await using var inspection = new SqliteConnection(new SqliteConnectionStringBuilder
-                {
-                    DataSource = options.DatabasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false
-                }.ToString());
-                await inspection.OpenAsync(cancellationToken);
-                SqliteQueryFunctions.Register(inspection);
-                await using var command = inspection.CreateCommand();
-                command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '__EFMigrationsHistory'";
-                var tableCount = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
-                if (applied.Length > 0 || tableCount > 0)
-                    throw new DatabaseRebuildRequiredException(options.DatabasePath);
-            }
-        }
+        await DatabaseSchemaCompatibility.EnsureAsync(options.DatabasePath, cancellationToken);
         var migrations = context.Database.GetMigrations();
 
         if (migrations.Any())

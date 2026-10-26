@@ -26,12 +26,25 @@ internal static class SchemaDefinitionVerifier
         await model.Database.ExecuteSqlRawAsync(SqliteMediaSourceIdentity.CreateSql, token);
         await model.Database.ExecuteSqlRawAsync(SqliteSourceIdentityInvariants.CreateSql, token);
         await model.Database.ExecuteSqlRawAsync(SqliteCreditRoleInvariant.CreateSql, token);
+        await model.Database.ExecuteSqlRawAsync(SqliteClassificationInvariants.CreateSql, token);
+        await model.Database.ExecuteSqlRawAsync(SqliteEpisodeNumberingConstraints.CreateSql, token);
         var errors = new List<string>();
+        await CompareRowsAsync("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'EpisodeNumbering_%' ORDER BY name", "Episode numbering invariants");
+        await CompareRowsAsync("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'Classification_%' ORDER BY name", "Classification invariants");
         await CompareRowsAsync("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'CreditRole_Normalization_%' ORDER BY name", "Credit role normalization");
         await CompareRowsAsync("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'SourceIdentity_%' ORDER BY name", "Source identity invariants");
         await CompareRowsAsync("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'MediaSourceIdentity_Qualification_%' ORDER BY name", "Media source qualification");
         await CompareRowsAsync("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'AggregateInvariant_%' ORDER BY name", "Aggregate invariants");
         var actualTables = await RowsAsync(actual, "SELECT name FROM sqlite_master WHERE type='table'", token);
+        if (actualTables.Contains("MediaItems"))
+        {
+            var columns = await RowsAsync(actual, "SELECT name FROM pragma_table_info('MediaItems')", token);
+            if (new[] { "EpisodeNumberText", "EpisodeType", "AirsBeforeSeasonNumber", "AirsBeforeEpisodeNumber", "AirsAfterSeasonNumber", "AirsAfterEpisodeNumber" }.All(columns.Contains))
+            {
+                var invalid = await RowsAsync(actual, "SELECT COUNT(*) FROM MediaItems WHERE " + SqliteEpisodeNumberingConstraints.InvalidRule.Replace("NEW.", ""), token);
+                if (invalid.SingleOrDefault() != "0") errors.Add("Invalid episode numbering values");
+            }
+        }
         if (actualTables.Contains("ItemPeople"))
         {
             var creditColumns = await RowsAsync(actual, "SELECT name FROM pragma_table_info('ItemPeople')", token);

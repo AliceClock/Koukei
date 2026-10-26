@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 using Koukei.UI.Tests.Infrastructure;
 
 namespace Koukei.UI.Tests;
@@ -125,7 +125,7 @@ public sealed class MediaDetailUiContractTests
         Assert.Contains("ApplyExternalLinks(detail)", source, StringComparison.Ordinal);
         Assert.Contains("ApplyTrackChoices(detail)", source, StringComparison.Ordinal);
         Assert.Contains("ApplyFileControls(detail)", source, StringComparison.Ordinal);
-        Assert.Contains("VersionSelector.SetVersions(detail.Files, _selectedFileId, detail.PreferredFileId)", source, StringComparison.Ordinal);
+        Assert.Contains("VersionSelector.SetVersions(detail.Files, _selectedFileId, detail.PreferredFileId, Koukei.UI.Helpers.MediaVersionChoice.Select(detail, Route?.LibraryRoute.Medium)?.VersionId)", source, StringComparison.Ordinal);
         Assert.Contains("_selectedFileId = e.File.Id", source, StringComparison.Ordinal);
         Assert.Contains("ApplyTrackChoices(_detail)", source, StringComparison.Ordinal);
         Assert.Contains("ApplyMovieVersionVideos(_detail)", source, StringComparison.Ordinal);

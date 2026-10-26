@@ -143,7 +143,7 @@ internal sealed class MediaAttentionBus(
                     ? MediaAttentionKind.ConflictingSuggestion
                     : confidence == DataConfidence.Low
                         ? MediaAttentionKind.LowConfidenceSuggestion
-                        : item.ItemKind is MediaItemKind.Audio or MediaItemKind.Video
+                        : item.PrimaryCategory is null
                             ? MediaAttentionKind.UnconfirmedCategory
                             : MediaAttentionKind.IncompleteStructure;
                 target.Add(new MediaAttentionItem

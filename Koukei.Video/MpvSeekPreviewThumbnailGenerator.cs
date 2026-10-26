@@ -226,6 +226,7 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
 
         ResetCore();
         MpvNativeLibraryResolver.EnsureRegistered();
+        MpvNativeLibraryResolver.ValidateKoukeiRuntime();
         _handle = MpvNative.MpvCreate();
         if (_handle.Handle == IntPtr.Zero)
         {
@@ -234,6 +235,7 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
 
         SetOption("config", "no");
         SetOption("load-scripts", "no");
+        SetOption("media-controls", "no");
         SetOption("idle", "yes");
         SetOption("keep-open", "yes");
         SetOption("pause", "yes");

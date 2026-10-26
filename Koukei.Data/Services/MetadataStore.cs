@@ -1160,6 +1160,12 @@ internal sealed class MetadataStore(KoukeiDbContext context)
             ReleaseDate = GetReleaseDate(item),
             IndexNumber = item is Music track ? track.TrackNumber : item.IndexNumber,
             ParentIndexNumber = item.ParentIndexNumber,
+            EpisodeNumberText = (item as TvEpisode)?.EpisodeNumberText,
+            EpisodeType = (item as TvEpisode)?.EpisodeType,
+            AirsBeforeSeasonNumber = (item as TvEpisode)?.AirsBeforeSeasonNumber,
+            AirsBeforeEpisodeNumber = (item as TvEpisode)?.AirsBeforeEpisodeNumber,
+            AirsAfterSeasonNumber = (item as TvEpisode)?.AirsAfterSeasonNumber,
+            AirsAfterEpisodeNumber = (item as TvEpisode)?.AirsAfterEpisodeNumber,
             DateLastSaved = item.DateLastSaved,
             Revision = item.Revision,
             DateLastRefreshed = item.DateLastRefreshed,
@@ -1244,6 +1250,18 @@ internal sealed class MetadataStore(KoukeiDbContext context)
 
     private static void ApplyScalarFields(MediaItem item, MetadataItemUpdate update)
     {
+        if (item is TvEpisode numberedEpisode)
+        {
+            if (update.EpisodeNumberText.IsSpecified) numberedEpisode.EpisodeNumberText = NormalizeOptional(update.EpisodeNumberText.Value);
+            if (update.EpisodeType.IsSpecified) numberedEpisode.EpisodeType = NormalizeOptional(update.EpisodeType.Value);
+            if (update.AirsBeforeSeasonNumber.IsSpecified) numberedEpisode.AirsBeforeSeasonNumber = update.AirsBeforeSeasonNumber.Value;
+            if (update.AirsBeforeEpisodeNumber.IsSpecified) numberedEpisode.AirsBeforeEpisodeNumber = update.AirsBeforeEpisodeNumber.Value;
+            if (update.AirsAfterSeasonNumber.IsSpecified) numberedEpisode.AirsAfterSeasonNumber = update.AirsAfterSeasonNumber.Value;
+            if (update.AirsAfterEpisodeNumber.IsSpecified) numberedEpisode.AirsAfterEpisodeNumber = update.AirsAfterEpisodeNumber.Value;
+        }
+        else if (update.EpisodeNumberText.IsSpecified || update.EpisodeType.IsSpecified || update.AirsBeforeSeasonNumber.IsSpecified || update.AirsBeforeEpisodeNumber.IsSpecified || update.AirsAfterSeasonNumber.IsSpecified || update.AirsAfterEpisodeNumber.IsSpecified)
+            throw new ArgumentException("Episode numbering fields require a television episode.", nameof(update));
+
         if (update.Name.IsSpecified)
         {
             item.Name = update.Name.Value!.Trim();
@@ -1589,6 +1607,12 @@ internal sealed class MetadataStore(KoukeiDbContext context)
         AddIfSpecified(result, MetadataField.ReleaseDate, update.ReleaseDate.IsSpecified);
         AddIfSpecified(result, MetadataField.IndexNumber, update.IndexNumber.IsSpecified);
         AddIfSpecified(result, MetadataField.ParentIndexNumber, update.ParentIndexNumber.IsSpecified);
+        AddIfSpecified(result, MetadataField.EpisodeNumberText, update.EpisodeNumberText.IsSpecified);
+        AddIfSpecified(result, MetadataField.EpisodeType, update.EpisodeType.IsSpecified);
+        AddIfSpecified(result, MetadataField.AirsBeforeSeasonNumber, update.AirsBeforeSeasonNumber.IsSpecified);
+        AddIfSpecified(result, MetadataField.AirsBeforeEpisodeNumber, update.AirsBeforeEpisodeNumber.IsSpecified);
+        AddIfSpecified(result, MetadataField.AirsAfterSeasonNumber, update.AirsAfterSeasonNumber.IsSpecified);
+        AddIfSpecified(result, MetadataField.AirsAfterEpisodeNumber, update.AirsAfterEpisodeNumber.IsSpecified);
         AddIfSpecified(result, MetadataField.Genres, update.Genres.IsSpecified);
         AddIfSpecified(result, MetadataField.Tags, update.Tags.IsSpecified);
         AddIfSpecified(result, MetadataField.People, update.People.IsSpecified);

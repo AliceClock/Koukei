@@ -23,10 +23,11 @@ public static class ResponsiveLayout
     public const double ExpandedUpperBound = 1280;
     public const double MainWindowMinimumWidth = MediaContentCompactUpperBound;
     public const double MainWindowMinimumHeight = 520;
-    public const double MediaImportWindowMinimumWidth = 560;
-    public const double MediaImportWindowMinimumHeight = 480;
-    public const double MediaManagementWindowMinimumWidth = 560;
-    public const double MediaManagementWindowMinimumHeight = 520;
+    // 添加媒体 and 媒体管理 share one window frame (MediaWorkspaceWindowFrame): the same default and minimum size.
+    public const double MediaWorkspaceWindowWidth = 1200;
+    public const double MediaWorkspaceWindowHeight = 760;
+    public const double MediaWorkspaceWindowMinimumWidth = 560;
+    public const double MediaWorkspaceWindowMinimumHeight = 480;
 
     public static UiBreakpoint Resolve(double availableWidth)
     {

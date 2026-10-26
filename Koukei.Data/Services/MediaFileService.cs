@@ -1,4 +1,4 @@
-﻿using Koukei.Data.Dtos;
+using Koukei.Data.Dtos;
 using Koukei.Data.Entities;
 using Koukei.Data.Entities.Audio;
 using Koukei.Data.Enums;
@@ -1262,7 +1262,7 @@ internal sealed class MediaFileService(KoukeiDbContext context)
                 ?? throw new KeyNotFoundException("The media item to merge no longer exists.");
             if (target.Revision != expectedTargetRevision || source.Revision != expectedSourceRevision)
                 throw new DbUpdateConcurrencyException("The media items changed after they were read.");
-            if (target.Kind != source.Kind)
+            if (target.PrimaryCategory != source.PrimaryCategory || target.ContentForm != source.ContentForm)
                 throw new InvalidOperationException("Only media of the same type can be merged as versions.");
             if (source.Versions.Count == 0)
                 throw new InvalidOperationException("The media item to merge has no files.");
@@ -1755,6 +1755,8 @@ internal sealed class MediaFileService(KoukeiDbContext context)
                 .Select(stream => stream.Duration)
                 .FirstOrDefault(),
             Kind = item.Kind,
+            PrimaryCategory = item.PrimaryCategory, ContentForm = item.ContentForm,
+            MediaClass = versionPart?.Version.MediaClass ?? MediaType.Unknown,
             LibraryId = item.LibraryMemberships.Count == 1 ? item.LibraryMemberships.Single().LibraryId : null,
             RootId = file.Discovery?.RootId,
             Availability = (MediaItemAvailability)file.Availability,

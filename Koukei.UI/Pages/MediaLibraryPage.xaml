@@ -306,6 +306,7 @@
                 <RadioMenuFlyoutItem x:Name="SortTitleItem" x:Uid="LibraryPage_SortField_Title" GroupName="LibrarySortField" Tag="Title" Click="SortMenuItem_Click" />
                 <RadioMenuFlyoutItem x:Name="SortAddedTimeItem" x:Uid="LibraryPage_SortField_AddedTime" GroupName="LibrarySortField" IsChecked="True" Tag="AddedTime" Click="SortMenuItem_Click" />
                 <RadioMenuFlyoutItem x:Name="SortYearItem" x:Uid="Cinematic_SortYear" GroupName="LibrarySortField" Tag="Year" Click="SortMenuItem_Click" Visibility="Collapsed" />
+                <RadioMenuFlyoutItem x:Name="SortRatingItem" x:Uid="LibraryPage_SortField_Rating" GroupName="LibrarySortField" Tag="Rating" Click="SortMenuItem_Click" Visibility="Collapsed" />
                 <RadioMenuFlyoutItem x:Name="SortDurationItem" x:Uid="LibraryPage_SortField_Duration" GroupName="LibrarySortField" Tag="Duration" Click="SortMenuItem_Click" />
                 <RadioMenuFlyoutItem x:Name="SortFileSizeItem" x:Uid="LibraryPage_SortField_FileSize" GroupName="LibrarySortField" Tag="FileSize" Click="SortMenuItem_Click" />
                 <MenuFlyoutSeparator />

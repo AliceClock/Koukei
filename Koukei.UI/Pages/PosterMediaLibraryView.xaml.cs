@@ -35,6 +35,7 @@ public sealed partial class PosterMediaLibraryView : UserControl
     private const int PageSize = 60;
     private const double MinimumPosterWidth = 112;
     private const double StandardPosterWidth = 184;
+    private const double WidePosterWidth = 264;
     private const double PosterGridSpacing = 16;
     private readonly ResourceLoader _resourceLoader = new();
     private readonly HashSet<string> _tagNames = new(StringComparer.Ordinal);
@@ -43,6 +44,11 @@ public sealed partial class PosterMediaLibraryView : UserControl
     private CancellationTokenSource? _menuActionCancellation;
     private MediaLibraryNavigationRoute? _route;
     private MediaLibraryCategory _category;
+    // Set for a primary category tab: whole works of that tab, whatever their structure.
+    private string? _workspaceCategory;
+    private string? _workspaceTab;
+    private double _artworkRatio = 1.5;
+    private double _preferredCardWidth = StandardPosterWidth;
     private MediaLibraryFilterTab _activeFilterTab;
     private string? _genreName;
     private string? _searchText;
@@ -90,20 +96,38 @@ public sealed partial class PosterMediaLibraryView : UserControl
         _menuActionCancellation?.Dispose();
         _menuActionCancellation = new CancellationTokenSource();
         SubscribeContentChanges();
-        _category = route.Category ??
-            throw new ArgumentException("A media category is required.", nameof(route));
-        if (_category is not (MediaLibraryCategory.Movie or MediaLibraryCategory.TvEpisode or MediaLibraryCategory.Music))
+        _workspaceCategory = route.PrimaryCategory;
+        _workspaceTab = route.Tab;
+        if (_workspaceCategory is not null)
         {
-            throw new ArgumentOutOfRangeException(nameof(route), "The cinematic browser supports movie and TV categories only.");
+            _category = MediaLibraryCategory.Unknown;
+            _artworkRatio = MediaWorkspaceCatalog.ArtworkRatio(_workspaceCategory, _workspaceTab);
+        }
+        else
+        {
+            _category = route.Category ??
+                throw new ArgumentException("A media category is required.", nameof(route));
+            if (_category is not (MediaLibraryCategory.Movie or MediaLibraryCategory.TvEpisode or MediaLibraryCategory.Music))
+            {
+                throw new ArgumentOutOfRangeException(nameof(route), "The cinematic browser supports movie and TV categories only.");
+            }
+            _artworkRatio = _category == MediaLibraryCategory.Music ? 1 : 1.5;
         }
 
-        _currentPosterHeight = _currentCardWidth * (_category == MediaLibraryCategory.Music ? 1 : 1.5);
-        _emptyTitle = _category == MediaLibraryCategory.Music
+        // Wide video frames need a wider card to stay legible; posters and squares keep the standard width.
+        _preferredCardWidth = _artworkRatio < 1 ? WidePosterWidth : StandardPosterWidth;
+        _currentCardWidth = Math.Min(_currentCardWidth, _preferredCardWidth);
+        _currentPosterHeight = Math.Round(_currentCardWidth * _artworkRatio);
+        _emptyTitle = _workspaceCategory is not null
+            ? GetResourceString("Workspace_empty_title", "Nothing here yet")
+            : _category == MediaLibraryCategory.Music
             ? GetResourceString("Album_EmptyTitle", "No albums")
             : _category == MediaLibraryCategory.Movie
             ? GetResourceString("Cinematic_EmptyMovieTitle", "No movies")
             : GetResourceString("Cinematic_EmptyTvTitle", "No TV shows");
-        _emptyDescription = _category == MediaLibraryCategory.Music
+        _emptyDescription = _workspaceCategory is not null
+            ? GetResourceString("Cinematic_EmptyMovieDescription", "Add media to view it here.")
+            : _category == MediaLibraryCategory.Music
             ? GetResourceString("Album_EmptyDescription", "Import music and choose an album to begin.")
             : _category == MediaLibraryCategory.Movie
             ? GetResourceString("Cinematic_EmptyMovieDescription", "Add media to view it here.")
@@ -150,6 +174,8 @@ public sealed partial class PosterMediaLibraryView : UserControl
         {
             "Year" => MediaLibrarySortField.ProductionYear,
             "AddedTime" => MediaLibrarySortField.DateCreated,
+            "Rating" => MediaLibrarySortField.CommunityRating,
+            "Duration" => MediaLibrarySortField.Duration,
             _ => MediaLibrarySortField.SortName
         };
         var nextDirection = descending ? SortDirection.Descending : SortDirection.Ascending;
@@ -189,7 +215,7 @@ public sealed partial class PosterMediaLibraryView : UserControl
     private async Task LoadAsync(bool reset)
     {
         if (!_isConfigured ||
-            _category is not (MediaLibraryCategory.Movie or MediaLibraryCategory.TvEpisode or MediaLibraryCategory.Music) ||
+            _workspaceCategory is null && _category is not (MediaLibraryCategory.Movie or MediaLibraryCategory.TvEpisode or MediaLibraryCategory.Music) ||
             (!reset && _isLoading))
         {
             return;
@@ -225,7 +251,9 @@ public sealed partial class PosterMediaLibraryView : UserControl
 
         try
         {
-            var page = request.Category == MediaLibraryCategory.Movie
+            var page = _workspaceCategory is { } workspace
+                ? await LoadWorksAsync(workspace, _workspaceTab, _artworkRatio >= 1, request, cancellationToken)
+                : request.Category == MediaLibraryCategory.Movie
                 ? await LoadMoviesAsync(request, cancellationToken)
                 : await LoadTvSeriesAsync(request, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -354,6 +382,33 @@ public sealed partial class PosterMediaLibraryView : UserControl
         return new PosterPageResult(cards, page.TotalCount, page.Skip + page.Items.Count, page.NextCursor);
     }
 
+    private static async Task<PosterPageResult> LoadWorksAsync(
+        string category,
+        string? tab,
+        bool preferPoster,
+        PosterLoadRequest request,
+        CancellationToken cancellationToken)
+    {
+        using var scope = App.Services!.CreateScope();
+        var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
+        var page = await library.SearchAsync(new MediaLibraryQuery
+        {
+            PrimaryCategory = category,
+            Tab = tab,
+            WorksOnly = true,
+            OnlyFavorite = request.Tab == MediaLibraryFilterTab.Favorites,
+            TagNames = request.TagNames,
+            GenreName = request.GenreName,
+            SearchText = request.SearchText,
+            SortField = request.SortField,
+            SortDirection = request.SortDirection,
+            Cursor = request.Cursor,
+            Take = PageSize
+        }, cancellationToken);
+        var cards = page.Items.Select(item => PosterMediaCardViewModel.FromWork(item, preferPoster)).ToArray();
+        return new PosterPageResult(cards, page.TotalCount, page.Skip + page.Items.Count, page.NextCursor);
+    }
+
     private async Task<PosterPageResult> LoadTvSeriesAsync(
         PosterLoadRequest request,
         CancellationToken cancellationToken)
@@ -477,7 +532,7 @@ public sealed partial class PosterMediaLibraryView : UserControl
     }
 
     private void RequestDetails(PosterMediaCardViewModel card) =>
-        DetailsRequested?.Invoke(this, new PosterMediaDetailsRequestedEventArgs(card.Id, card.DetailKind));
+        DetailsRequested?.Invoke(this, new PosterMediaDetailsRequestedEventArgs(card.Id, card.DetailKind, card.IsCollection));
 
     private async Task PlayCardAsync(PosterMediaCardViewModel card)
     {
@@ -657,10 +712,12 @@ public sealed partial class PosterMediaLibraryView : UserControl
 
         if (!card.IsCollection)
         {
-            MediaOrganizationWindow.Show(new MediaOrganizationNavigationRoute(
-                family: MediaLibraryItemKind.Video,
-                category: _category,
-                itemIds: [card.Id]));
+            MediaOrganizationWindow.Show(_workspaceCategory is not null
+                ? new MediaOrganizationNavigationRoute(itemIds: [card.Id]) { PrimaryCategory = _workspaceCategory }
+                : new MediaOrganizationNavigationRoute(
+                    family: MediaLibraryItemKind.Video,
+                    category: _category,
+                    itemIds: [card.Id]));
             return;
         }
 
@@ -839,9 +896,9 @@ public sealed partial class PosterMediaLibraryView : UserControl
 
         var metrics = AdaptiveGridLayout.Calculate(
             viewportWidth,
-            preferredItemWidth: StandardPosterWidth,
+            preferredItemWidth: _preferredCardWidth,
             minimumItemWidth: MinimumPosterWidth,
-            maximumItemWidth: StandardPosterWidth,
+            maximumItemWidth: _preferredCardWidth,
             minimumSpacing: PosterGridSpacing,
             minimumColumns: 2);
         if (PosterGrid.ItemsPanelRoot is ItemsWrapGrid itemsPanel)
@@ -852,7 +909,7 @@ public sealed partial class PosterMediaLibraryView : UserControl
         var nextCardWidth = AdaptiveGridLayout.CalculateFixedItemWidth(
             viewportWidth,
             metrics.ColumnCount,
-            StandardPosterWidth,
+            _preferredCardWidth,
             PosterGridSpacing);
         if (Math.Abs(nextCardWidth - _currentCardWidth) < 0.5)
         {
@@ -860,7 +917,7 @@ public sealed partial class PosterMediaLibraryView : UserControl
         }
 
         _currentCardWidth = nextCardWidth;
-        _currentPosterHeight = Math.Round(_currentCardWidth * (_category == MediaLibraryCategory.Music ? 1 : 1.5));
+        _currentPosterHeight = Math.Round(_currentCardWidth * _artworkRatio);
         foreach (var card in Cards)
         {
             card.SetPosterSize(_currentCardWidth, _currentPosterHeight);
@@ -955,10 +1012,12 @@ public sealed partial class PosterMediaLibraryView : UserControl
 
 }
 
-public sealed class PosterMediaDetailsRequestedEventArgs(Guid id, MediaDetailKind detailKind) : EventArgs
+public sealed class PosterMediaDetailsRequestedEventArgs(Guid id, MediaDetailKind detailKind, bool isCollection = false) : EventArgs
 {
     public Guid Id { get; } = id;
     public MediaDetailKind DetailKind { get; } = detailKind;
+    /// <summary>True for any collection card, including audiobook series and shows that have no detail kind of their own.</summary>
+    public bool IsCollection { get; } = isCollection;
 }
 
 internal sealed class PosterMediaResultSummaryChangedEventArgs(int totalCount) : EventArgs
@@ -1040,6 +1099,31 @@ public sealed class PosterMediaCardViewModel : INotifyPropertyChanged
             !string.IsNullOrWhiteSpace(item.Path) && File.Exists(item.Path),
         SourceItem = item,
         PosterSource = CreateImageSource(item.PosterPath),
+        _isFavorite = item.IsFavorite
+    };
+
+    /// <summary>
+    /// A card of a category tab: collections (series, albums, shows) open their detail page and
+    /// play their members; the query only returns collections that have something to play.
+    /// </summary>
+    /// <remarks>Portrait and square tabs show posters and covers; 16:9 tabs show a frame thumbnail. Neither falls back to the other shape.</remarks>
+    public static PosterMediaCardViewModel FromWork(MediaLibraryItem item, bool preferPoster) => new()
+    {
+        Id = item.Id,
+        Name = item.Name,
+        ProductionYear = item.ProductionYear,
+        DetailKind = item.CollectionKind switch
+        {
+            MediaCollectionKind.MusicAlbum => MediaDetailKind.MusicAlbum,
+            MediaCollectionKind.MovieSeries => MediaDetailKind.MovieSeries,
+            MediaCollectionKind.TvSeries => MediaDetailKind.TvSeries,
+            MediaCollectionKind.TvSeason => MediaDetailKind.TvSeason,
+            _ => item.DetailKind
+        },
+        IsCollection = item.CollectionKind is not null,
+        _isPlayable = item.CollectionKind is not null || !string.IsNullOrWhiteSpace(item.Path) && File.Exists(item.Path),
+        SourceItem = item,
+        PosterSource = CreateImageSource(preferPoster ? item.PosterPath : item.ThumbnailPath),
         _isFavorite = item.IsFavorite
     };
 

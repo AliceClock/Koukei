@@ -6,5 +6,7 @@ public enum MediaLibrarySortField
     Name = 1,
     SortName = 2,
     ProductionYear = 3,
-    LastModified = 4
+    LastModified = 4,
+    CommunityRating = 5,
+    Duration = 6
 }

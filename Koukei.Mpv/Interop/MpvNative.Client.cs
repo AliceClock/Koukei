@@ -23,6 +23,12 @@ public static partial class MpvNative
 
     #region Lifecycle API
 
+    [LibraryImport("libmpv-2.dll", EntryPoint = "mpv_koukei_runtime_api_version")]
+    internal static partial uint MpvKoukeiRuntimeApiVersion();
+
+    [LibraryImport("libmpv-2.dll", EntryPoint = "mpv_koukei_acquire_display_swapchain")]
+    internal static partial MpvError MpvKoukeiAcquireDisplaySwapchain(MpvHandle context, out IntPtr ownedReference);
+
     [LibraryImport("libmpv-2.dll", EntryPoint = "mpv_create")]
     internal static partial MpvHandle MpvCreate();
 

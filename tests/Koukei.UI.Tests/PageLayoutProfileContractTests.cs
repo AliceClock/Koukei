@@ -16,7 +16,6 @@ public sealed class PageLayoutProfileContractTests
     [InlineData("Pages/MediaCollectionDetailPage.xaml", "Detail", "Horizontal")]
     [InlineData("Pages/VideoDetailPage.xaml", "Detail", "None")]
     [InlineData("Pages/MediaDetailPage.xaml", "Detail", "None")]
-    [InlineData("MediaImportWindow.xaml", "Workspace", "Horizontal")]
     public void Page_profiles_match_their_reading_browsing_or_management_role(string file, string profile, string padding)
     {
         var document = XDocument.Load(Path.Combine(RepositoryPaths.UiProjectDirectory, file));

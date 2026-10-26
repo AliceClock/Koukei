@@ -6,7 +6,6 @@ namespace Koukei.UI.Tests;
 public sealed class MediaWorkspaceTemplateContractTests
 {
     [Theory]
-    [InlineData("MediaImportWindow.xaml", "ImportWorkspace", "ImportEditor", 5)]
     [InlineData("Pages/MediaOrganizationPage.xaml", "OrganizationWorkspace", "MetadataTabs", 4)]
     public void Hosts_keep_native_fields_and_virtualized_lists_in_shared_slots(string path, string workspaceName, string editorName, int sectionCount)
     {

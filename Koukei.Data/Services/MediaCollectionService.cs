@@ -738,6 +738,12 @@ internal sealed class MediaCollectionService(KoukeiDbContext context)
                 nameof(query));
         }
 
+        // Rating and running time belong to playable works; library tabs sort collections through the media query.
+        if (query.SortField is MediaLibrarySortField.CommunityRating or MediaLibrarySortField.Duration)
+        {
+            throw new ArgumentOutOfRangeException(nameof(query), query.SortField, "Collections cannot be sorted by rating or duration.");
+        }
+
         var cursor = MediaCollectionCursor.Read(query);
         var skip = cursor?.Offset ?? 0;
         var take = Math.Clamp(query.Take, 1, MaximumPageSize);
@@ -950,11 +956,12 @@ internal sealed class MediaCollectionService(KoukeiDbContext context)
             throw new ArgumentException("A collection id is required.", nameof(query));
         }
 
-        var collectionKind = await context.MediaItems
+        var collection = await context.MediaItems
             .AsNoTracking()
             .Where(item => item.Id == query.CollectionId)
-            .Select(item => (MediaItemKind?)EF.Property<MediaItemKind>(item, "ItemKind"))
+            .Select(item => new { Kind = EF.Property<MediaItemKind>(item, "ItemKind"), item.IndexNumber })
             .FirstOrDefaultAsync(cancellationToken);
+        var collectionKind = collection?.Kind;
         if (collectionKind is null || !IsCollectionKind(collectionKind.Value))
         {
             throw new KeyNotFoundException(
@@ -975,7 +982,7 @@ internal sealed class MediaCollectionService(KoukeiDbContext context)
         if (query.DirectMembersOnly)
             members = members.Where(item => item.Membership != null && item.Membership.ParentId == query.CollectionId);
         var totalCount = cursor?.Total ?? await members.CountAsync(cancellationToken);
-        var keys = CollectionMemberPageKey.Project(members, collectionKind.Value);
+        var keys = CollectionMemberPageKey.Project(members, collectionKind.Value, collection!.IndexNumber);
         if (cursor is not null) keys = cursor.Apply(keys, collectionKind.Value);
         var pageKeys = await CollectionMemberPageKey.Order(keys, collectionKind.Value)
             .Take(take + 1).ToListAsync(cancellationToken);

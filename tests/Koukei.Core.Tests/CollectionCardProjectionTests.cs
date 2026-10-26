@@ -52,7 +52,7 @@ public sealed class CollectionCardProjectionTests
         await using var db = new KoukeiDbContext(new DbContextOptionsBuilder<KoukeiDbContext>()
             .UseSqlite(SqliteTestDatabase.CreateConnectionString(path)).EnableServiceProviderCaching(false).AddInterceptors(observer).Options);
         var album = new MusicAlbum { Name = "Album", Overview = "Overview", ProductionYear = 2024 };
-        album.Versions.Add(new MediaVersion { Name = "Not needed by collection details", IsDefault = true });
+        album.Versions.Add(new MediaVersion { MediaClass = MediaType.Audio, Name = "Not needed by collection details", IsDefault = true });
         foreach (var type in new[] { LinkedImageType.Primary, LinkedImageType.Thumb, LinkedImageType.Backdrop, LinkedImageType.Banner })
             for (var index = 0; index < 2; index++)
             {

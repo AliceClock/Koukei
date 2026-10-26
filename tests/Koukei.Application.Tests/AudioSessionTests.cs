@@ -7,6 +7,51 @@ namespace Koukei.Application.Tests;
 public sealed class AudioSessionTests
 {
     [Fact]
+    public async Task EofCannotBeResumedWithoutLoadingAgain()
+    {
+        using var temp = new TempDirectory("audio-ended-control");
+        var path = Path.Combine(temp.Path, "a.wav"); File.WriteAllBytes(path, [0]);
+        var factory = new Factory();
+        await using var player = new MpvAudioPlaybackService(new Metadata(), new Devices(), nativeFactory: factory);
+        await player.PlayAsync(new(path));
+        var session = factory.Sessions.Single();
+        session.Emit(new(session.SessionId, MpvEventId.EndFile, EndReason: MpvEndFileReason.Eof));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => player.SetPausedAsync(false));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => player.SeekAbsoluteAsync(20));
+        Assert.Equal(AudioPlaybackStatus.Stopped, (await player.GetPlaybackStateAsync()).Status);
+        await player.PlayAsync(new(path));
+        Assert.Equal(2, factory.Sessions.Count);
+        Assert.Equal(AudioPlaybackStatus.Playing, (await player.GetPlaybackStateAsync()).Status);
+    }
+
+    [Fact]
+    public async Task RetryUsesLatestControlsChangedWhileOutputIsUnavailable()
+    {
+        using var temp = new TempDirectory("audio-retry-controls");
+        var path = Path.Combine(temp.Path, "a.wav"); File.WriteAllBytes(path, [0]);
+        var factory = new Factory(); var devices = new Devices { Available = false };
+        await using var player = new MpvAudioPlaybackService(new Metadata(), devices, nativeFactory: factory);
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => player.PlayAsync(new(path)));
+        await player.SetVolumeAsync(20); await player.SetMutedAsync(true); await player.SetSpeedAsync(1.5);
+        devices.Available = true;
+        await player.RetryOutputAsync();
+        Assert.Equal("20", factory.Options.Single()["volume"]);
+        Assert.Equal("yes", factory.Options.Single()["mute"]);
+        Assert.Equal("1.5", factory.Options.Single()["speed"]);
+    }
+
+    [Fact]
+    public async Task DeviceCatalogChangesArePublishedWithoutAnActiveSession()
+    {
+        var devices = new Devices();
+        await using var player = new MpvAudioPlaybackService(new Metadata(), devices, nativeFactory: new Factory());
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.OutputDevicesChanged += (_, _) => changed.TrySetResult();
+        devices.Notify();
+        await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(AudioPlaybackStatus.None, (await player.GetPlaybackStateAsync()).Status);
+    }
+    [Fact]
     public async Task ExclusiveMismatchStopsWithoutFallbackAndTemporarySharedRetryPreservesPreferences()
     {
         using var temp = new TempDirectory("audio-output");

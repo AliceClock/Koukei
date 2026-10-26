@@ -54,7 +54,7 @@ public sealed class MediaCollectionCursorTests
         }
         await db.SaveChangesAsync(); db.ChangeTracker.Clear();
         var service = new MediaCollectionService(db);
-        foreach (var field in Enum.GetValues<MediaLibrarySortField>())
+        foreach (var field in Enum.GetValues<MediaLibrarySortField>().Except([MediaLibrarySortField.CommunityRating, MediaLibrarySortField.Duration]))
         foreach (var direction in Enum.GetValues<SortDirection>())
         {
             var expected = await service.SearchAsync(new() { Kind = kind, SortField = field, SortDirection = direction, Take = 50 });

@@ -17,22 +17,33 @@ internal sealed record CollectionMemberPageKey
     public Guid Id { get; init; }
     public int First { get; init; }
     public int Second { get; init; }
+    public int Position { get; init; }
+    public int EpisodeOrder { get; init; }
+    public string NumberText { get; init; } = string.Empty;
     public DateOnly? Day { get; init; }
     public long? Time { get; init; }
     public string Name { get; init; } = string.Empty;
 
-    public static IQueryable<CollectionMemberPageKey> Project(IQueryable<MediaItem> items, MediaItemKind kind) =>
+    public static IQueryable<CollectionMemberPageKey> Project(IQueryable<MediaItem> items, MediaItemKind kind, int? seasonNumber = null) =>
         items.Select(item => new CollectionMemberPageKey
         {
             Id = item.Id,
             First = kind == MediaItemKind.MusicAlbum ? (item.ParentIndexNumber > 0 ? item.ParentIndexNumber.Value : 1) :
                 kind == MediaItemKind.AudioBookSeries ? ((AudioBook)item).VolumeNumber ?? int.MaxValue :
                 kind == MediaItemKind.Radio ? ((RadioEpisode)item).SeasonNumber ?? int.MaxValue :
-                kind == MediaItemKind.TvSeries ? item.ParentIndexNumber ?? int.MaxValue :
-                kind == MediaItemKind.TvSeason ? item.IndexNumber ?? int.MaxValue : 0,
+                kind == MediaItemKind.TvSeries ?
+                    ((TvEpisode)item).AirsBeforeSeasonNumber ?? ((TvEpisode)item).AirsAfterSeasonNumber ?? item.ParentIndexNumber ?? int.MaxValue :
+                kind == MediaItemKind.TvSeason ?
+                    ((TvEpisode)item).AirsBeforeSeasonNumber ?? ((TvEpisode)item).AirsAfterSeasonNumber ?? seasonNumber ?? 0 : 0,
             Second = kind == MediaItemKind.MusicAlbum ? (((Music)item).TrackNumber > 0 ? ((Music)item).TrackNumber!.Value : int.MaxValue) :
                 kind == MediaItemKind.Radio ? ((RadioEpisode)item).EpisodeNumber ?? int.MaxValue :
-                kind == MediaItemKind.TvSeries ? item.IndexNumber ?? int.MaxValue : 0,
+                kind == MediaItemKind.TvSeries || kind == MediaItemKind.TvSeason ?
+                    (((TvEpisode)item).AirsBeforeSeasonNumber != null ? ((TvEpisode)item).AirsBeforeEpisodeNumber ?? int.MinValue :
+                     ((TvEpisode)item).AirsAfterSeasonNumber != null ? ((TvEpisode)item).AirsAfterEpisodeNumber ?? int.MaxValue : item.IndexNumber ?? int.MaxValue) : 0,
+            Position = kind == MediaItemKind.TvSeries || kind == MediaItemKind.TvSeason ?
+                (((TvEpisode)item).AirsBeforeSeasonNumber != null ? -1 : ((TvEpisode)item).AirsAfterSeasonNumber != null ? 1 : 0) : 0,
+            EpisodeOrder = kind == MediaItemKind.TvSeries || kind == MediaItemKind.TvSeason ? item.IndexNumber ?? int.MaxValue : 0,
+            NumberText = kind == MediaItemKind.TvSeries || kind == MediaItemKind.TvSeason ? ((TvEpisode)item).EpisodeNumberText ?? string.Empty : string.Empty,
             Day = kind == MediaItemKind.MovieSeries ? ((Movie)item).PremiereDate ?? DateOnly.MaxValue : null,
             Time = kind == MediaItemKind.Radio ? SqliteQueryFunctions.UtcTicks(((RadioEpisode)item).AirDate) :
                 kind == MediaItemKind.TvSeries || kind == MediaItemKind.TvSeason ? SqliteQueryFunctions.UtcTicks(((TvEpisode)item).PremiereDate) : null,
@@ -41,7 +52,8 @@ internal sealed record CollectionMemberPageKey
 
     public static IOrderedQueryable<CollectionMemberPageKey> Order(IQueryable<CollectionMemberPageKey> keys, MediaItemKind kind)
     {
-        var ordered = keys.OrderBy(key => key.First).ThenBy(key => key.Second);
+        var ordered = keys.OrderBy(key => key.First).ThenBy(key => key.Second)
+            .ThenBy(key => key.Position).ThenBy(key => key.EpisodeOrder).ThenBy(key => key.NumberText);
         if (kind == MediaItemKind.MovieSeries) ordered = ordered.ThenBy(key => key.Day);
         if (kind is MediaItemKind.Radio or MediaItemKind.TvSeries or MediaItemKind.TvSeason)
             ordered = ordered.ThenBy(key => key.Time);
@@ -61,8 +73,8 @@ internal sealed record CollectionMemberCursor(int Version, string Scope, Collect
         {
             if (query.Cursor.Length > 8192) throw new FormatException();
             var value = JsonSerializer.Deserialize<CollectionMemberCursor>(Convert.FromBase64String(query.Cursor));
-            if (value is null || value.Version != 2 || value.Scope != ScopeFor(query, kind) || value.Last is null ||
-                value.Last.Id == Guid.Empty || value.Last.Name is null || value.Total < 0 || value.Offset < 0)
+            if (value is null || value.Version != 3 || value.Scope != ScopeFor(query, kind) || value.Last is null ||
+                value.Last.Id == Guid.Empty || value.Last.Name is null || value.Last.NumberText is null || value.Total < 0 || value.Offset < 0)
                 throw new FormatException();
             return value;
         }
@@ -71,7 +83,7 @@ internal sealed record CollectionMemberCursor(int Version, string Scope, Collect
     }
 
     public static string Create(MediaCollectionItemsQuery query, MediaItemKind kind, CollectionMemberPageKey last, int total, int offset) =>
-        Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new CollectionMemberCursor(2, ScopeFor(query, kind), last, total, offset)));
+        Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new CollectionMemberCursor(3, ScopeFor(query, kind), last, total, offset)));
 
     public IQueryable<CollectionMemberPageKey> Apply(IQueryable<CollectionMemberPageKey> keys, MediaItemKind kind)
     {
@@ -81,6 +93,9 @@ internal sealed record CollectionMemberCursor(int Version, string Scope, Collect
             after = Prepend(key => !Last.Day.HasValue && key.Day != null || key.Day > Last.Day, key => key.Day == Last.Day, after);
         if (kind is MediaItemKind.Radio or MediaItemKind.TvSeries or MediaItemKind.TvSeason)
             after = Prepend(key => !Last.Time.HasValue && key.Time != null || key.Time > Last.Time, key => key.Time == Last.Time, after);
+        after = Prepend(key => SqliteQueryFunctions.AfterText(key.NumberText, Last.NumberText), key => key.NumberText == Last.NumberText, after);
+        after = Prepend(key => key.EpisodeOrder > Last.EpisodeOrder, key => key.EpisodeOrder == Last.EpisodeOrder, after);
+        after = Prepend(key => key.Position > Last.Position, key => key.Position == Last.Position, after);
         after = Prepend(key => key.Second > Last.Second, key => key.Second == Last.Second, after);
         after = Prepend(key => key.First > Last.First, key => key.First == Last.First, after);
         return keys.Where(after);

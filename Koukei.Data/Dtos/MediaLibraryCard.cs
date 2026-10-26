@@ -5,6 +5,12 @@ namespace Koukei.Data.Dtos;
 /// <summary>Read-only list projection. Contains no persisted entities or alternate file graphs.</summary>
 public sealed class MediaLibraryCard
 {
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
+    public MediaType MediaClass { get; internal set; }
+
+    public Guid? VersionId { get; internal set; }
+    public Guid? VersionPartId { get; internal set; }
     public Guid Id { get; init; }
     public long Revision { get; init; }
     public string Name { get; init; } = string.Empty;
@@ -21,6 +27,14 @@ public sealed class MediaLibraryCard
     public Guid? RootAncestorId { get; internal set; }
     public MediaItemKind? RootAncestorKind { get; internal set; }
     public string? RootAncestorName { get; internal set; }
+    public int? IndexNumber { get; init; }
+    public int? ParentIndexNumber { get; init; }
+    public string? EpisodeNumberText { get; init; }
+    public string? EpisodeType { get; init; }
+    public int? AirsBeforeSeasonNumber { get; init; }
+    public int? AirsBeforeEpisodeNumber { get; init; }
+    public int? AirsAfterSeasonNumber { get; init; }
+    public int? AirsAfterEpisodeNumber { get; init; }
     public int? DiscNumber { get; init; }
     public int? TrackNumber { get; init; }
     public string? Album { get; init; }

@@ -145,6 +145,7 @@ public sealed partial class AudioPlayerPage : Page
     {
         var version = ++_artworkVersion;
         Artwork.Source = null;
+        AmbientArtwork.Source = null;
         try
         {
             var bitmap = new BitmapImage { DecodePixelWidth = 480 };
@@ -176,7 +177,7 @@ public sealed partial class AudioPlayerPage : Page
         UpNextList.ItemsSource = queue
             .Select((item, index) => (item, index))
             .Where(entry => entry.index > current)
-            .Select(entry => new AudioUpNextItem(entry.index, entry.item))
+            .Select(entry => new AudioUpNextItem(entry.item))
             .ToList();
         UpNextTab.Text = string.Format(CultureInfo.CurrentCulture, "{0}  {1}",
             Resource("AudioPage_UpNext", "Up next"), Math.Max(0, queue.Count - current - 1));
@@ -184,7 +185,8 @@ public sealed partial class AudioPlayerPage : Page
 
     private async void UpNext_ItemClick(object sender, ItemClickEventArgs args)
     {
-        if (args.ClickedItem is AudioUpNextItem item) await _queue.PlayQueueItemAsync(item.Index);
+        if (args.ClickedItem is AudioUpNextItem item)
+            await _session.RunAsync(() => _queue.PlayQueueItemAsync(item.QueueEntryId));
     }
 
     private void SideTabs_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -491,9 +493,9 @@ public sealed partial class AudioPlayerPage : Page
 }
 
 /// <summary>One upcoming entry of the playback queue.</summary>
-public sealed class AudioUpNextItem(int index, PlaybackQueueItem item)
+public sealed class AudioUpNextItem(PlaybackQueueItem item)
 {
-    public int Index { get; } = index;
+    public Guid QueueEntryId { get; } = item.QueueEntryId;
 
     public string Title { get; } = item.Title;
 

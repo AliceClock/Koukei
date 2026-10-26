@@ -1,4 +1,4 @@
-using Koukei.Application.Models;
+﻿using Koukei.Application.Models;
 using Koukei.Application.Services;
 using Koukei.UI.Controls;
 using Koukei.UI.Helpers;
@@ -104,9 +104,10 @@ public sealed partial class VideoDetailPage : Page
             var files = detail.Files.Where(file => file.Role == MediaFileRole.Playable &&
                 file.Availability is MediaAvailability.Available or MediaAvailability.Unmanaged).ToArray();
             _preferredFileId = detail.PreferredFileId;
-            _selectedFile = files.FirstOrDefault(file => file.Id == Route.MediaFileId) ??
-                files.FirstOrDefault(file => file.VersionPartId == detail.PlaybackPartId && detail.PlaybackPartId is not null) ??
-                files.FirstOrDefault(file => file.Id == detail.PreferredFileId) ?? files.FirstOrDefault();
+            _selectedFile = Route.MediaFileId is { } explicitFile
+                ? detail.Files.FirstOrDefault(file => file.Role == MediaFileRole.Playable && file.Id == explicitFile)
+                    ?? throw new InvalidOperationException(Text("Workspace_unavailable", "The selected version is unavailable. Choose another version."))
+                : Koukei.UI.Helpers.MediaVersionChoice.Select(detail, Route.LibraryRoute.Medium);
             Apply(detail);
             StatePresenter.Title = string.Empty;
             StatePresenter.Description = string.Empty;
@@ -156,14 +157,10 @@ public sealed partial class VideoDetailPage : Page
             .Select(art => CreateImageSource(art.Path)).FirstOrDefault(source => source is not null);
         AutomationProperties.SetName(StillImage,
             string.Format(CultureInfo.CurrentCulture, Text("VideoDetail_ArtworkName", "Artwork for {0}"), detail.Name));
-        VersionSelector.SetVersions(detail.Files, _selectedFile?.Id, _preferredFileId);
+        VersionSelector.SetVersions(detail.Files, _selectedFile?.Id, _preferredFileId, _selectedFile?.VersionId);
         _selectedVersionFiles = VersionSelector.SelectedFiles;
         _selectedFile = _selectedVersionFiles.FirstOrDefault(file => file.Id == _selectedFile?.Id) ??
             _selectedVersionFiles.FirstOrDefault();
-        if (detail.DetailKind == MediaDetailKind.TvEpisode)
-        {
-            VersionSelector.Visibility = Visibility.Collapsed;
-        }
         ApplySelectedFile();
     }
 
@@ -265,8 +262,7 @@ public sealed partial class VideoDetailPage : Page
 
     private void UpdatePlaybackProgress()
     {
-        // Match the position passed to PlaybackCoordinator, including its item fallback.
-        var position = _selectedFile is null ? null : _selectedFile.PlaybackPosition ?? _detail?.PlaybackPosition;
+        var position = _selectedFile?.PlaybackPosition;
         var duration = GetSelectedDuration();
         var hasProgress = _selectedFile is not null && position is { } elapsed && elapsed > TimeSpan.Zero;
         var canResume = hasProgress && (duration is null || duration <= TimeSpan.Zero || position < duration);
@@ -325,15 +321,15 @@ public sealed partial class VideoDetailPage : Page
         _detail!.Id,
         _detail.Name,
         file.Path,
-        MediaLibraryItemKind.Video,
-        PlaybackPosition: file.PlaybackPosition ?? (applyTrackSelection ? _detail.PlaybackPosition : null),
+        file.MediaClass,
+        PlaybackPosition: file.PlaybackPosition,
         PreferredAttachmentPath: applyTrackSelection ? _selectedSubtitleTrack?.ExternalPath : null,
         PreferredAudioFfIndex: applyTrackSelection && _selectedAudioTrack?.Kind == DetailTrackChoiceKind.Audio
             ? _selectedAudioTrack.StreamIndex : null,
         PreferredSubtitleFfIndex: applyTrackSelection && _selectedSubtitleTrack?.Kind == DetailTrackChoiceKind.Subtitle
             ? _selectedSubtitleTrack.StreamIndex : null,
         DisableSubtitles: applyTrackSelection && _selectedSubtitleTrack?.Kind == DetailTrackChoiceKind.SubtitlesOff,
-        MediaFileId: file.Id, VersionPartId: file.VersionPartId);
+        MediaFileId: file.Id, VersionPartId: file.VersionPartId, VersionId: file.VersionId);
 
     private void VersionSelector_SelectionChanged(object sender, MediaVersionEventArgs e)
     {

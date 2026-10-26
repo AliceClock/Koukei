@@ -96,6 +96,12 @@ internal static class MetadataBusMapper
             [Core.MetadataField.ReleaseDate] = Core.MetadataValue.Provided(snapshot.ReleaseDate),
             [Core.MetadataField.IndexNumber] = Core.MetadataValue.Provided(snapshot.IndexNumber),
             [Core.MetadataField.ParentIndexNumber] = Core.MetadataValue.Provided(snapshot.ParentIndexNumber),
+            [Core.MetadataField.EpisodeNumberText] = Core.MetadataValue.Provided(snapshot.EpisodeNumberText),
+            [Core.MetadataField.EpisodeType] = Core.MetadataValue.Provided(snapshot.EpisodeType),
+            [Core.MetadataField.AirsBeforeSeasonNumber] = Core.MetadataValue.Provided(snapshot.AirsBeforeSeasonNumber),
+            [Core.MetadataField.AirsBeforeEpisodeNumber] = Core.MetadataValue.Provided(snapshot.AirsBeforeEpisodeNumber),
+            [Core.MetadataField.AirsAfterSeasonNumber] = Core.MetadataValue.Provided(snapshot.AirsAfterSeasonNumber),
+            [Core.MetadataField.AirsAfterEpisodeNumber] = Core.MetadataValue.Provided(snapshot.AirsAfterEpisodeNumber),
             [Core.MetadataField.Genres] = Core.MetadataValue.Provided(snapshot.Genres.ToArray()),
             [Core.MetadataField.Tags] = Core.MetadataValue.Provided(snapshot.Tags.ToArray()),
             [Core.MetadataField.Studios] = Core.MetadataValue.Provided(snapshot.Studios.Select(x => new Core.MetadataStudio(x.Name, x.StudioId, x.NewDraftId, x.ProviderKey, x.ResourceType, x.ExternalId, x.Disambiguation, snapshot.DatabaseId)).ToArray()),
@@ -197,6 +203,12 @@ internal static class MetadataBusMapper
             Core.MetadataField.ReleaseDate => BusModels.MetadataField.ReleaseDate,
             Core.MetadataField.IndexNumber => BusModels.MetadataField.IndexNumber,
             Core.MetadataField.ParentIndexNumber => BusModels.MetadataField.ParentIndexNumber,
+            Core.MetadataField.EpisodeNumberText => BusModels.MetadataField.EpisodeNumberText,
+            Core.MetadataField.EpisodeType => BusModels.MetadataField.EpisodeType,
+            Core.MetadataField.AirsBeforeSeasonNumber => BusModels.MetadataField.AirsBeforeSeasonNumber,
+            Core.MetadataField.AirsBeforeEpisodeNumber => BusModels.MetadataField.AirsBeforeEpisodeNumber,
+            Core.MetadataField.AirsAfterSeasonNumber => BusModels.MetadataField.AirsAfterSeasonNumber,
+            Core.MetadataField.AirsAfterEpisodeNumber => BusModels.MetadataField.AirsAfterEpisodeNumber,
             Core.MetadataField.Genres => BusModels.MetadataField.Genres,
             Core.MetadataField.Tags => BusModels.MetadataField.Tags,
             Core.MetadataField.Studios => BusModels.MetadataField.Studios,
@@ -214,6 +226,7 @@ internal static class MetadataBusMapper
             Core.MetadataField.Artist or Core.MetadataField.Album or
             Core.MetadataField.ProductionYear or Core.MetadataField.PremiereDate or
             Core.MetadataField.ReleaseDate or Core.MetadataField.IndexNumber or
+            Core.MetadataField.EpisodeNumberText or Core.MetadataField.EpisodeType or Core.MetadataField.AirsBeforeSeasonNumber or Core.MetadataField.AirsBeforeEpisodeNumber or Core.MetadataField.AirsAfterSeasonNumber or Core.MetadataField.AirsAfterEpisodeNumber or
             Core.MetadataField.ParentIndexNumber or Core.MetadataField.Genres or
             Core.MetadataField.Tags or Core.MetadataField.Studios or Core.MetadataField.People or
             Core.MetadataField.CommunityRating or Core.MetadataField.ProviderIds or
@@ -238,6 +251,12 @@ internal static class MetadataBusMapper
             BusModels.MetadataField.ReleaseDate => Core.MetadataField.ReleaseDate,
             BusModels.MetadataField.IndexNumber => Core.MetadataField.IndexNumber,
             BusModels.MetadataField.ParentIndexNumber => Core.MetadataField.ParentIndexNumber,
+            BusModels.MetadataField.EpisodeNumberText => Core.MetadataField.EpisodeNumberText,
+            BusModels.MetadataField.EpisodeType => Core.MetadataField.EpisodeType,
+            BusModels.MetadataField.AirsBeforeSeasonNumber => Core.MetadataField.AirsBeforeSeasonNumber,
+            BusModels.MetadataField.AirsBeforeEpisodeNumber => Core.MetadataField.AirsBeforeEpisodeNumber,
+            BusModels.MetadataField.AirsAfterSeasonNumber => Core.MetadataField.AirsAfterSeasonNumber,
+            BusModels.MetadataField.AirsAfterEpisodeNumber => Core.MetadataField.AirsAfterEpisodeNumber,
             BusModels.MetadataField.Genres => Core.MetadataField.Genres,
             BusModels.MetadataField.Tags => Core.MetadataField.Tags,
             BusModels.MetadataField.Studios => Core.MetadataField.Studios,
@@ -253,6 +272,7 @@ internal static class MetadataBusMapper
             BusModels.MetadataField.Artist or BusModels.MetadataField.Album or
             BusModels.MetadataField.ProductionYear or BusModels.MetadataField.PremiereDate or
             BusModels.MetadataField.ReleaseDate or BusModels.MetadataField.IndexNumber or
+            BusModels.MetadataField.EpisodeNumberText or BusModels.MetadataField.EpisodeType or BusModels.MetadataField.AirsBeforeSeasonNumber or BusModels.MetadataField.AirsBeforeEpisodeNumber or BusModels.MetadataField.AirsAfterSeasonNumber or BusModels.MetadataField.AirsAfterEpisodeNumber or
             BusModels.MetadataField.ParentIndexNumber or BusModels.MetadataField.Genres or
             BusModels.MetadataField.Tags or BusModels.MetadataField.Studios or
             BusModels.MetadataField.People or BusModels.MetadataField.Ratings or
@@ -287,6 +307,12 @@ internal static class MetadataBusMapper
             BusModels.MetadataField.Album => DataEnums.MetadataField.Album,
             BusModels.MetadataField.IndexNumber => DataEnums.MetadataField.IndexNumber,
             BusModels.MetadataField.ParentIndexNumber => DataEnums.MetadataField.ParentIndexNumber,
+            BusModels.MetadataField.EpisodeNumberText => DataEnums.MetadataField.EpisodeNumberText,
+            BusModels.MetadataField.EpisodeType => DataEnums.MetadataField.EpisodeType,
+            BusModels.MetadataField.AirsBeforeSeasonNumber => DataEnums.MetadataField.AirsBeforeSeasonNumber,
+            BusModels.MetadataField.AirsBeforeEpisodeNumber => DataEnums.MetadataField.AirsBeforeEpisodeNumber,
+            BusModels.MetadataField.AirsAfterSeasonNumber => DataEnums.MetadataField.AirsAfterSeasonNumber,
+            BusModels.MetadataField.AirsAfterEpisodeNumber => DataEnums.MetadataField.AirsAfterEpisodeNumber,
             BusModels.MetadataField.Genres => DataEnums.MetadataField.Genres,
             BusModels.MetadataField.Tags => DataEnums.MetadataField.Tags,
             BusModels.MetadataField.Studios => DataEnums.MetadataField.Studios,
@@ -316,6 +342,12 @@ internal static class MetadataBusMapper
             DataEnums.MetadataField.Album => BusModels.MetadataField.Album,
             DataEnums.MetadataField.IndexNumber => BusModels.MetadataField.IndexNumber,
             DataEnums.MetadataField.ParentIndexNumber => BusModels.MetadataField.ParentIndexNumber,
+            DataEnums.MetadataField.EpisodeNumberText => BusModels.MetadataField.EpisodeNumberText,
+            DataEnums.MetadataField.EpisodeType => BusModels.MetadataField.EpisodeType,
+            DataEnums.MetadataField.AirsBeforeSeasonNumber => BusModels.MetadataField.AirsBeforeSeasonNumber,
+            DataEnums.MetadataField.AirsBeforeEpisodeNumber => BusModels.MetadataField.AirsBeforeEpisodeNumber,
+            DataEnums.MetadataField.AirsAfterSeasonNumber => BusModels.MetadataField.AirsAfterSeasonNumber,
+            DataEnums.MetadataField.AirsAfterEpisodeNumber => BusModels.MetadataField.AirsAfterEpisodeNumber,
             DataEnums.MetadataField.Genres => BusModels.MetadataField.Genres,
             DataEnums.MetadataField.Tags => BusModels.MetadataField.Tags,
             DataEnums.MetadataField.Studios => BusModels.MetadataField.Studios,

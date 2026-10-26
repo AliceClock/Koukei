@@ -47,37 +47,9 @@ public sealed class StorageLocationTests
     }
 
     [Fact]
-    public async Task Baseline_upgrade_preserves_file_ids_parts_attachments_and_search()
+    public async Task Old_location_schema_is_rejected_without_relocating_files()
     {
-        using var temp = new TempDirectory();
-        await using var db = SqliteTestDatabase.CreateContext(temp.GetPath("upgrade.db"));
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20260928154756_RebuiltDatabaseBaseline");
-        var movie = new Movie { Name = "Existing" };
-        db.Add(movie); await db.SaveChangesAsync();
-        var fileId = Guid.NewGuid(); var subtitleId = Guid.NewGuid();
-        var versionId = Guid.NewGuid(); var partId = Guid.NewGuid(); var attachmentId = Guid.NewGuid();
-        var path = temp.GetPath("中文影片.mkv");
-        var subtitlePath = temp.GetPath("字幕.srt");
-        if (OperatingSystem.IsWindows()) subtitlePath = char.ToLowerInvariant(subtitlePath[0]) + subtitlePath[1..];
-        foreach (var file in new[] { (fileId, path), (subtitleId, subtitlePath) })
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO MediaFiles(Id,ContentRevision,Role,Path,NormalizedPath,FileName,DateDiscovered,ProbeStatus,SourceType,Availability)
-                VALUES({file.Item1},7,0,{file.Item2},{PathNormalizer.Normalize(file.Item2)},{Path.GetFileName(file.Item2)},0,0,0,0)
-                """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MediaVersions(Id,ItemId,IsDefault) VALUES({versionId},{movie.Id},1)");
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO VersionParts(Id,VersionId,FileId,SortOrder,AssociationSource,AssociationConfidence) VALUES({partId},{versionId},{fileId},0,0,0)");
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO FileAttachments(Id,OwnerFileId,AttachmentFileId,Role,SortOrder) VALUES({attachmentId},{fileId},{subtitleId},1,0)");
-        await migrator.MigrateAsync();
-        db.ChangeTracker.Clear();
-        var saved = await db.MediaFiles.SingleAsync(f => f.Id == fileId);
-        Assert.Equal(path, saved.Path);
-        Assert.Equal(7, saved.ContentRevision);
-        Assert.False(Path.IsPathRooted(saved.RelativePath));
-        Assert.Equal(fileId, (await db.VersionParts.SingleAsync(p => p.Id == partId)).FileId);
-        Assert.Equal(subtitleId, (await db.FileAttachments.SingleAsync(a => a.Id == attachmentId)).AttachmentFileId);
-        Assert.Contains(fileId, await SqliteSearchIndex.Match(db, "MediaFiles", "中文影片").ToArrayAsync());
-        Assert.True((await SqliteTestDatabase.VerifySchemaAsync(temp.GetPath("upgrade.db"))).IsValid);
+        await LegacyLibraryCompatibility.AssertRejectedAsync("20260928154756_RebuiltDatabaseBaseline", "locations");
     }
 
     [Fact]

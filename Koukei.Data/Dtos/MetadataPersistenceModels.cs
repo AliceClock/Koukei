@@ -122,6 +122,13 @@ public sealed class MetadataItemSnapshot
 
     public int? ParentIndexNumber { get; init; }
 
+    public string? EpisodeNumberText { get; init; }
+    public string? EpisodeType { get; init; }
+    public int? AirsBeforeSeasonNumber { get; init; }
+    public int? AirsBeforeEpisodeNumber { get; init; }
+    public int? AirsAfterSeasonNumber { get; init; }
+    public int? AirsAfterEpisodeNumber { get; init; }
+
     public DateTimeOffset? DateLastSaved { get; init; }
 
     public DateTimeOffset? DateLastRefreshed { get; init; }
@@ -189,6 +196,13 @@ public sealed record MetadataItemUpdate
     public MetadataValue<int?> IndexNumber { get; init; }
 
     public MetadataValue<int?> ParentIndexNumber { get; init; }
+
+    public MetadataValue<string?> EpisodeNumberText { get; init; }
+    public MetadataValue<string?> EpisodeType { get; init; }
+    public MetadataValue<int?> AirsBeforeSeasonNumber { get; init; }
+    public MetadataValue<int?> AirsBeforeEpisodeNumber { get; init; }
+    public MetadataValue<int?> AirsAfterSeasonNumber { get; init; }
+    public MetadataValue<int?> AirsAfterEpisodeNumber { get; init; }
 
     public MetadataValue<IReadOnlyList<string>> Genres { get; init; }
 

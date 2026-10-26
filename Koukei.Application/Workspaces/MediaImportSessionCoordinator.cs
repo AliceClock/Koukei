@@ -70,6 +70,8 @@ internal sealed class MediaImportSessionCoordinator : IDisposable
     /// Where commits are written. The add window points this at its preview library, so analysed media can be
     /// managed before anything reaches the real library; lookups and duplicate checks still read the library.
     /// </summary>
+    public string? PrimaryCategory { get; set; }
+    public string? RequiredPrimaryCategory { get; set; }
     public IServiceScopeFactory? CommitTarget { get; set; }
 
     /// <summary>Rewrites each commit request for <see cref="CommitTarget"/>; null leaves that file for later.</summary>
@@ -347,7 +349,7 @@ internal sealed class MediaImportSessionCoordinator : IDisposable
         MediaImportMergeMode mode)
     {
         var source = groups.Where(group => _session.Groups.Contains(group) && !group.IsCompleted).Distinct().ToArray();
-        if (source.Length < 2 || source.Select(group => group.DetectedKind).Distinct().Count() != 1) return null;
+        if (source.Length < 2 || mode == MediaImportMergeMode.SameVersion && source.Select(group => group.DetectedKind).Distinct().Count() != 1) return null;
         var target = source[0];
         foreach (var group in source) MediaImportLocalPrefill.CaptureUserValues(group);
         if (mode == MediaImportMergeMode.SameVersion)
@@ -404,6 +406,7 @@ internal sealed class MediaImportSessionCoordinator : IDisposable
                 Title = Path.GetFileNameWithoutExtension(file.FileName),
                 DetectedKind = file.DetectedKind,
                 Category = group.Category,
+                IsPrimaryCategoryFromMetadata = group.IsPrimaryCategoryFromMetadata, PrimaryCategory = group.PrimaryCategory, ContentForm = group.ContentForm,
                 CategoryDisplayName = group.CategoryDisplayName,
                 Artist = group.Artist,
                 Album = group.Album,
@@ -587,6 +590,7 @@ internal sealed class MediaImportSessionCoordinator : IDisposable
             file.DetectedKind = result.DetectedKind;
             file.Probe = result.File;
             file.LocalMetadata = result.LocalMetadata;
+            if (!preserveUserValues) { group.PrimaryCategory = result.LocalMetadata.PrimaryCategory; group.IsPrimaryCategoryFromMetadata = group.PrimaryCategory is not null; group.ContentForm = result.LocalMetadata.ContentForm; }
             file.Warnings = result.LocalMetadata.Issues.Select(issue => new MediaImportIssue
             { Code = "metadata.local.read", Path = issue.Path, Message = GetString("ImportLocal_ReadWarning", "Some local metadata could not be read; importing is still available.") }).ToArray();
             file.FingerprintLength = result.File.FileSize;
@@ -702,7 +706,8 @@ internal sealed class MediaImportSessionCoordinator : IDisposable
                         file.PartIndex))
                     .ToImmutableArray()))
                 .Where(version => !version.Files.IsDefaultOrEmpty)
-                .ToImmutableArray(), group.AlbumArtist, group.AlbumYear, group.ExistingCollectionId, group.NewCollectionDraftId))
+                .ToImmutableArray(), group.AlbumArtist, group.AlbumYear, group.ExistingCollectionId, group.NewCollectionDraftId,
+                group.EpisodeNumberText, group.EpisodeType, group.AirsBeforeSeasonNumber, group.AirsBeforeEpisodeNumber, group.AirsAfterSeasonNumber, group.AirsAfterEpisodeNumber))
             .ToImmutableArray());
 
     private async Task CommitGroupAsync(MediaImportGroupCommitPlan plan, CancellationToken cancellationToken)
@@ -740,6 +745,8 @@ internal sealed class MediaImportSessionCoordinator : IDisposable
                     var request = new MediaImportCommitRequest
                     {
                         DetectedKind = filePlan.DetectedKind,
+                        PrimaryCategory = PrimaryCategory ?? group.PrimaryCategory, ContentForm = group.ContentForm,
+                        IsPrimaryCategoryFromMetadata = PrimaryCategory is null && group.IsPrimaryCategoryFromMetadata, RequiredPrimaryCategory = RequiredPrimaryCategory,
                         Category = plan.Category,
                         Title = plan.Title,
                         Artist = plan.Artist,
@@ -754,6 +761,12 @@ internal sealed class MediaImportSessionCoordinator : IDisposable
                         ProductionYear = plan.ProductionYear,
                         IndexNumber = plan.IndexNumber,
                         ParentIndexNumber = plan.ParentIndexNumber,
+                        EpisodeNumberText = plan.EpisodeNumberText,
+                        EpisodeType = plan.EpisodeType,
+                        AirsBeforeSeasonNumber = plan.AirsBeforeSeasonNumber,
+                        AirsBeforeEpisodeNumber = plan.AirsBeforeEpisodeNumber,
+                        AirsAfterSeasonNumber = plan.AirsAfterSeasonNumber,
+                        AirsAfterEpisodeNumber = plan.AirsAfterEpisodeNumber,
                         PlaylistId = _playlistId,
                         DuplicateResolution = resolution,
                         ExistingMediaItemId = target,
@@ -893,7 +906,7 @@ internal sealed class MediaImportSessionCoordinator : IDisposable
         if (_preferredCategory is { } pageCategory && group.Category != pageCategory)
             return GetString("MediaImport_ValidationPageCategory", "This page only accepts its own media category.");
         if (group.Category == MediaLibraryCategory.TvEpisode && !AllowIncompleteGrouping &&
-            ((group.ExistingCollectionId is null && (group.NewCollectionDraftId is null || string.IsNullOrWhiteSpace(group.CollectionName))) || group.ParentIndexNumber is null or < 0 || group.IndexNumber is null or < 1))
+            ((group.ExistingCollectionId is null && (group.NewCollectionDraftId is null || string.IsNullOrWhiteSpace(group.CollectionName))) || group.ParentIndexNumber is null or < 0 || (group.IndexNumber is < 0 || group.IndexNumber is null && string.IsNullOrWhiteSpace(group.EpisodeNumberText))))
             return GetString("MediaImport_ValidationEpisode", "Enter the series, season number, and episode number.");
         if (group.Category == MediaLibraryCategory.Music && !AllowIncompleteGrouping && group.ExistingAlbumId is null &&
             (group.NewAlbumDraftId is null || string.IsNullOrWhiteSpace(group.NewAlbumName)))

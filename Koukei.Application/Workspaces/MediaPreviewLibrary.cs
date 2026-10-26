@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -428,6 +428,8 @@ public sealed class MediaPreviewLibrary : IImportWorkspace
             var first = itemId is null;
             var request = grouping(original) with
             {
+                IsPrimaryCategoryFromMetadata = detail.PrimaryCategory is not null && !detail.IsPrimaryCategoryUserSelected,
+                PrimaryCategory = detail.PrimaryCategory, ContentForm = detail.ContentForm,
                 Category = detail.Category,
                 Title = detail.Name,
                 ProductionYear = detail.ProductionYear,
@@ -526,7 +528,9 @@ public sealed class MediaPreviewLibrary : IImportWorkspace
                     var first = previewId is null;
                     var request = original with
                     {
-                        Category = detail.Category, Title = detail.Name, ProductionYear = detail.ProductionYear,
+                        IsPrimaryCategoryFromMetadata = detail.PrimaryCategory is not null && !detail.IsPrimaryCategoryUserSelected,
+                PrimaryCategory = detail.PrimaryCategory, ContentForm = detail.ContentForm,
+                Category = detail.Category, Title = detail.Name, ProductionYear = detail.ProductionYear,
                         IndexNumber = numbers?.IndexNumber ?? detail.IndexNumber, ParentIndexNumber = numbers?.ParentIndexNumber ?? detail.ParentIndexNumber,
                         ExistingCollectionId = album ? null : collectionId, NewCollectionDraftId = null,
                         ExistingAlbumId = album ? collectionId : null, NewAlbumDraftId = null,

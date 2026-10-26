@@ -4,6 +4,7 @@ public enum MediaItemKind
 {
     Unknown = 0,
     Folder = 1,
+    Generic = 2,
     Audio = 10,
     AudioRecording = 11,
     Music = 12,

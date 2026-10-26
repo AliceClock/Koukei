@@ -50,6 +50,7 @@
               <ComboBoxItem x:Uid="SettingsPage_ThemeComboBox_Dark" Tag="Dark" />
             </ComboBox>
           </ctk:SettingsCard>
+          <controls:MediaNavigationSettings />
           <!-- Language Settings -->
           <Grid>
             <Grid.RowDefinitions>
@@ -71,6 +72,12 @@
           </Grid>
           <TextBlock x:Name="PlaybackHeader" x:Uid="AudioOutput_Title" Style="{StaticResource KoukeiSectionTitleTextStyle}" Margin="0,16,0,0" />
           <controls:AudioOutputControl />
+          <controls:VideoPlaybackOptionsControl />
+          <InfoBar x:Name="NativeRuntimeFailure" x:Uid="Playback_RuntimeFailure" IsOpen="False" IsClosable="False" Severity="Error" controls:InfoBarFeedback.Kind="Condition" Style="{StaticResource KoukeiInfoBarStyle}">
+            <InfoBar.ActionButton>
+              <HyperlinkButton x:Uid="Playback_RuntimeHelp" NavigateUri="https://github.com/AliceClock/Koukei/blob/main/build/native-mpv/README.md" />
+            </InfoBar.ActionButton>
+          </InfoBar>
           <!-- Data Settings -->
           <TextBlock x:Name="DataHeader" x:Uid="SettingsPage_Data" Style="{StaticResource KoukeiSectionTitleTextStyle}" Margin="0,16,0,0" />
           <!-- Data Location -->

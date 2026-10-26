@@ -650,6 +650,7 @@
                                         x:Name="MoreMediaInfoItem"
                                         x:Uid="PlayerWindow_MoreMediaInfo"
                                         Click="MediaInfoButton_Click" />
+                                    <MenuFlyoutItem x:Uid="VideoOptions_Menu" Click="VideoOptions_Click" />
                                     <MenuFlyoutSeparator x:Name="MoreMediaSeparator" />
                                     <MenuFlyoutItem
                                         x:Name="MoreShuffleItem"

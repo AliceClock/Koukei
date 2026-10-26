@@ -73,6 +73,11 @@ internal static class DataLocationHelper
         if (HasEnvironmentOverride) throw new InvalidOperationException("The environment controls the data location.");
         return Settings.QueueRebuild(parentDirectory);
     }
+    internal static DataLocationRequest QueueFresh(string parentDirectory)
+    {
+        if (HasEnvironmentOverride) throw new InvalidOperationException("The environment controls the data location.");
+        return Settings.QueueFresh(parentDirectory);
+    }
     internal static void CommitChange(DataLocationRequest request) => Settings.Commit(request);
     internal static void CancelChange() => Settings.Cancel();
 

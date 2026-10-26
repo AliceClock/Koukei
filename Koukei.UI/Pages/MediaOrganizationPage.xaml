@@ -308,6 +308,9 @@
               <TextBlock x:Name="ManagementAddMediaLabel" x:Uid="Management_AddMediaLabel" />
             </StackPanel>
           </Button>
+          <Button x:Uid="WorkspaceClassifyButton" AutomationProperties.AutomationId="PrimaryCategoryEditor" Click="EditPrimaryCategory_Click" />
+          <ComboBox x:Name="PrimaryCategoryFilter" DisplayMemberPath="Name" Loaded="PrimaryCategoryFilter_Loaded" SelectionChanged="PrimaryCategoryFilter_Changed" AutomationProperties.AutomationId="PrimaryCategoryFilter" />
+          <ToggleButton x:Name="OnlyPrimaryPending" x:Uid="WorkspacePendingButton" AutomationProperties.AutomationId="OnlyUnclassified" Click="OnlyPrimaryPending_Click" />
           <Button x:Name="HistoryButton" x:Uid="Management_HistoryButton" AutomationProperties.AutomationId="MediaOrganizationHistory" Click="HistoryButton_Click">
             <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
               <FontIcon FontSize="{StaticResource KoukeiStatusGlyphSize}" Glyph="&#xE81C;" AutomationProperties.AccessibilityView="Raw" />
@@ -1358,6 +1361,40 @@
           </Grid>
         </controls:KoukeiMediaWorkspaceTemplate.EditorContent>
         <controls:KoukeiMediaWorkspaceTemplate.FullContent>
+          <Grid>
+          <!-- 添加媒体还没有来源时：导入为 · 拖放区 · 待分析的来源（居中、限宽）。 -->
+          <ScrollViewer x:Name="PreviewStartPanel" AutomationProperties.AutomationId="PreviewStart" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" SizeChanged="PreviewStartPanel_SizeChanged">
+            <StackPanel x:Name="PreviewStartColumn" HorizontalAlignment="Center" MaxWidth="{StaticResource KoukeiImportStagingMaxWidth}" Padding="{StaticResource KoukeiImportFormPadding}" Spacing="{StaticResource KoukeiSpace24}">
+              <!-- 导入为：只在通用入口、分析之前可选；从分类页进入时说明类型已定。 -->
+              <StackPanel Spacing="{StaticResource KoukeiSpace8}">
+                <ComboBox x:Name="PreviewTypeChoices" x:Uid="MediaImport_DefaultTypePicker" AutomationProperties.AutomationId="MediaImportTypeChoices" DisplayMemberPath="Name" HorizontalAlignment="Stretch" SelectionChanged="PreviewTypeChoices_SelectionChanged" />
+                <TextBlock x:Name="PreviewTypeDescription" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Grid AutomationProperties.AutomationId="MediaImportDropZone">
+                <Rectangle x:Name="PreviewDropOutline" RadiusX="{StaticResource KoukeiImportDropRadius}" RadiusY="{StaticResource KoukeiImportDropRadius}" Fill="{ThemeResource KoukeiSurfaceBrush}" Stroke="{ThemeResource KoukeiStrokeStrongBrush}" StrokeThickness="1" StrokeDashArray="4,3" />
+                <StackPanel x:Name="PreviewDropContent" HorizontalAlignment="Center" Padding="{StaticResource KoukeiImportDropPadding}" Spacing="{StaticResource KoukeiSpace12}">
+                  <controls:LayeredArtwork x:Name="PreviewDropArtwork" Width="{StaticResource KoukeiImportDropArtworkSize}" Height="{StaticResource KoukeiImportDropArtworkSize}" HorizontalAlignment="Center" />
+                  <TextBlock x:Uid="MediaImport_DropTitle" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Style="{StaticResource KoukeiSectionTitleTextStyle}" />
+                  <TextBlock x:Uid="MediaImport_DropNote" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" />
+                  <controls:WrappingCommandPanel HorizontalAlignment="Center" Spacing="{StaticResource KoukeiSpace8}">
+                    <Button x:Name="PreviewStartFolderButton" x:Uid="MediaImport_ChooseFolder" Click="PreviewStartFolder_Click" AutomationProperties.AutomationId="MediaImportEmptyStageFolder" />
+                    <Button x:Name="PreviewStartFilesButton" x:Uid="MediaImport_ChooseFiles" Click="PreviewStartFiles_Click" AutomationProperties.AutomationId="MediaImportEmptyStageFiles" />
+                  </controls:WrappingCommandPanel>
+                </StackPanel>
+              </Grid>
+              <!-- 上次登记、还没分析的来源：可以移除、选择是否包含子文件夹，再一起分析。 -->
+              <StackPanel x:Name="PreviewPendingSection" Spacing="{StaticResource KoukeiSpace8}" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                  <TextBlock x:Uid="MediaImport_PendingSourcesTitle" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource KoukeiBodyStrongTextStyle}" VerticalAlignment="Center" />
+                  <Border Style="{StaticResource KoukeiStatusTagStyle}" VerticalAlignment="Center">
+                    <TextBlock x:Name="PreviewPendingCount" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                  </Border>
+                </StackPanel>
+                <StackPanel x:Name="PreviewPendingList" AutomationProperties.AutomationId="MediaImportSources" Spacing="{StaticResource KoukeiSpace4}" />
+                <Button x:Name="PreviewAnalyzePendingButton" AutomationProperties.AutomationId="MediaImportNextStep" HorizontalAlignment="Right" Click="PreviewAnalyzePending_Click" Style="{StaticResource KoukeiPrimaryButtonStyle}" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
           <Border x:Name="ManagementReviewPanel" Background="{ThemeResource KoukeiCanvasBrush}">
             <Grid RowSpacing="{StaticResource KoukeiSpace12}">
               <Grid.RowDefinitions>
@@ -1421,6 +1458,7 @@
               </controls:WrappingCommandPanel>
             </Grid>
           </Border>
+          </Grid>
         </controls:KoukeiMediaWorkspaceTemplate.FullContent>
       </controls:KoukeiMediaWorkspaceTemplate>
     </controls:PageScaffold.Body>

@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 using Koukei.UI.Tests.Infrastructure;
 
 namespace Koukei.UI.Tests;
@@ -75,10 +75,11 @@ public sealed class UiContractTests
             Assert.Equal("Center", (string?)text.Attribute("TextAlignment"));
         });
 
-        var import = XDocument.Load(Path.Combine(RepositoryPaths.UiProjectDirectory, "MediaImportWindow.xaml"));
-        Assert.Contains(import.Descendants(), element =>
-            element.Name.LocalName == "PageStatePresenter" &&
-            (string?)element.Attribute(XamlNamespace + "Uid") == "MediaImport_AnalysisEmpty");
+        // An add with no sources yet says what to do in the shared page: a titled drop zone with a description.
+        var page = XDocument.Load(Path.Combine(RepositoryPaths.UiProjectDirectory, "Pages", "MediaOrganizationPage.xaml"));
+        var start = page.Descendants().Single(element => (string?)element.Attribute(XamlNamespace + "Name") == "PreviewStartPanel");
+        foreach (var uid in new[] { "MediaImport_DropTitle", "MediaImport_DropNote" })
+            Assert.Contains(start.Descendants(), element => (string?)element.Attribute(XamlNamespace + "Uid") == uid);
     }
 
     [Theory]
@@ -137,9 +138,11 @@ public sealed class UiContractTests
         foreach (var file in runtimeFiles)
         {
             var pattern = Path.GetFileName(file).StartsWith("MediaOrganizationPage", StringComparison.Ordinal)
-                ? @"Text\(""([A-Za-z0-9_]+)""" : @"GetResourceString\(\s*""([^""]+)""";
+                ? @"(?<![\w.])Text\(""([A-Za-z0-9_]+)""" : @"GetResourceString\(\s*""([^""]+)""";
             runtimeKeys.AddRange(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), pattern)
                 .Select(match => (file, match.Groups[1].Value)));
+            runtimeKeys.AddRange(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"MediaWorkspaceCatalog.Text\(""([A-Za-z0-9_]+)""")
+                .Select(match => (file, "Workspace_" + match.Groups[1].Value)));
         }
         Assert.NotEmpty(runtimeKeys);
         foreach (var (language, keys) in resources)
@@ -172,6 +175,7 @@ public sealed class UiContractTests
                 "MediaLibraryAddMedia",
                 "MediaLibraryManageMedia"
             ],
+            ["Controls/MediaWorkspaceBar.xaml"] = ["Workspace_attention", "Workspace_manage", "Workspace_add"],
             ["Pages/HomePage.xaml"] = ["PageHome", "HomeOpenFiles"],
             ["Pages/MediaLibraryPage.xaml"] =
                 [

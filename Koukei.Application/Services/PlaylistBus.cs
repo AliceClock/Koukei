@@ -1,4 +1,4 @@
-using Koukei.Application.Models;
+﻿using Koukei.Application.Models;
 using Koukei.Data.Entities;
 using Koukei.Data.Enums;
 using Koukei.Data.Services;
@@ -48,7 +48,7 @@ internal sealed class PlaylistBus(
             .Cast<string>()
             .ToArray();
         var mediaItems = await mediaFiles.GetPlaybackItemsByPathsAsync(paths, cancellationToken);
-        var mediaById = mediaItems.ToDictionary(item => item.MediaItemId);
+        var mediaById = mediaItems.GroupBy(item => (item.MediaItemId, item.VersionId, item.VersionPartId)).ToDictionary(group => group.Key, group => group.First());
         var states = await userMediaState.GetManyAsync(
             orderedItems.Select(item => item.ItemId).ToArray(),
             cancellationToken);
@@ -64,12 +64,16 @@ internal sealed class PlaylistBus(
             DateLastSaved = playlist.DateLastSaved,
             Items = orderedItems.Select(item =>
             {
-                mediaById.TryGetValue(item.ItemId, out var media);
+                var version = MediaVersionSelection.Select(item.Item);
+                var part = MediaVersionSelection.Part(version);
+                mediaById.TryGetValue((item.ItemId, version?.Id, part?.Id), out var media);
                 statesByItemId.TryGetValue(item.ItemId, out var state);
                 var fallbackFile = GetPrimaryMediaFile(item.Item);
                 var path = media?.Path ?? fallbackFile?.Path ?? string.Empty;
                 return new PlaylistMediaItem
                 {
+                    VersionId = version?.Id, VersionPartId = part?.Id,
+                    PrimaryCategory = item.Item.PrimaryCategory, ContentForm = item.Item.ContentForm,
                     PlaylistItemId = item.Id,
                     MediaId = item.ItemId,
                     Title = string.IsNullOrWhiteSpace(media?.Name)
@@ -86,14 +90,14 @@ internal sealed class PlaylistBus(
                         .ThenBy(attachment => attachment.Id)
                         .Select(MediaBusMapper.ToBusAttachment)
                         .ToList() ?? [],
-                    Kind = ToBusKind(media?.Kind ?? item.Item.Kind),
+                    Kind = version is not null ? (MediaLibraryItemKind)(int)version.MediaClass : ToBusKind(item.Item.Kind),
                     Duration = media?.DurationSeconds is > 0 and var duration
                         ? TimeSpan.FromSeconds(duration)
                         : null,
                     Artist = media?.Artist,
                     Album = media?.Album,
                     ThumbnailPath = media?.ThumbnailPath,
-                    PlaybackPosition = item.Item.GetPlaybackPositionTicks() is >= 0 and var ticks
+                    PlaybackPosition = version?.UserState is { } versionState && versionState.PartId == part?.Id && versionState.PlaybackPositionTicks is >= 0 and var ticks
                         ? TimeSpan.FromTicks(ticks)
                         : null,
                     SortOrder = item.SortOrder,
@@ -104,7 +108,7 @@ internal sealed class PlaylistBus(
         };
     }
 
-    private static MediaFile? GetPrimaryMediaFile(MediaItem item) => MediaBusMapper.GetPrimaryMediaFile(item);
+    private static MediaFile? GetPrimaryMediaFile(MediaItem item) => MediaVersionSelection.Part(MediaVersionSelection.Select(item))?.File;
 
     public async Task<PlaylistSummary> CreateAsync(
         string name,
@@ -196,7 +200,8 @@ internal sealed class PlaylistBus(
             Name = playlist.Name,
             Description = playlist.Description,
             ItemCount = playlist.Items.Count,
-            AudioItemCount = playlist.Items.Count(item => item.Item is Koukei.Data.Entities.Audio.Audio),
+            AudioItemCount = playlist.Items.Count(item => MediaVersionSelection.Select(item.Item) is { } version
+                ? version.MediaClass == MediaType.Audio : item.Item is Koukei.Data.Entities.Audio.Audio),
             DateCreated = playlist.DateCreated,
             DateLastSaved = playlist.DateLastSaved
         };

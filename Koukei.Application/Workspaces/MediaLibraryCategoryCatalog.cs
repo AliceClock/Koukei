@@ -62,7 +62,7 @@ public static class MediaLibraryCategoryCatalog
     public static MediaLibraryCategory GetDefaultCategory(MediaLibraryItemKind family) =>
         family switch
         {
-            MediaLibraryItemKind.Audio => MediaLibraryCategory.Music,
+            MediaLibraryItemKind.Audio => MediaLibraryCategory.OtherAudio,
             MediaLibraryItemKind.Video => MediaLibraryCategory.OtherVideo,
             _ => MediaLibraryCategory.Unknown
         };

@@ -2,6 +2,7 @@ namespace Koukei.Data.Entities;
 
 public sealed class MediaVersion
 {
+    public Enums.MediaType MediaClass { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ItemId { get; set; }
     public MediaItem Item { get; set; } = null!;

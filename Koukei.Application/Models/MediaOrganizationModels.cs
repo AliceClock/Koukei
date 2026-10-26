@@ -98,6 +98,9 @@ public enum MediaOrganizationConflictKind
 
 public sealed class MediaOrganizationQuery
 {
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
+    public bool OnlyUnclassified { get; init; }
     public IReadOnlyCollection<Guid>? ItemIds { get; init; }
 
     public string? SearchText { get; init; }
@@ -144,6 +147,8 @@ public sealed class MediaOrganizationInboxSummary
 
 public sealed class MediaOrganizationInboxItem
 {
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
     public Guid ItemId { get; init; }
 
     public string Name { get; init; } = string.Empty;

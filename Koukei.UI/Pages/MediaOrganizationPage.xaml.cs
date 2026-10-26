@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -293,6 +293,9 @@ public sealed partial class MediaOrganizationPage : Page
             IncludeResolved = true,
             IncludeAllPlayable = true,
             // In the preview, attention also covers items waiting for information, so it is a set of items.
+            PrimaryCategory = OnlyPrimaryPending.IsChecked == true ? null : (PrimaryCategoryFilter.SelectedItem as WorkspaceOption)?.Key,
+            ContentForm = _route.ContentForm,
+            OnlyUnclassified = OnlyPrimaryPending.IsChecked == true,
             IssueKinds = _management.OnlyAttention && Preview is null ? AttentionIssues : null,
             ItemIds = cursor is not null ? _inboxItemIds
                 : _management.OnlySelected ? _selectedItemIds.DefaultIfEmpty(Guid.Empty).ToArray()
@@ -2343,7 +2346,7 @@ public sealed class MediaOrganizationItemViewModel : INotifyPropertyChanged
         _path = source.Path ?? string.Empty;
         _currentDescription = string.Join(" · ", new[]
         {
-            categoryLabel?.Invoke(source) ?? categoryName(source.Category), collectionLabel?.Invoke(source) ?? source.CollectionName, source.SeasonName
+            categoryLabel?.Invoke(source) ?? MediaWorkspaceCatalog.Text(source.PrimaryCategory ?? "pending"), collectionLabel?.Invoke(source) ?? source.CollectionName, source.SeasonName
         }.Where(value => !string.IsNullOrWhiteSpace(value)));
         _displayDescription = _currentDescription;
     }

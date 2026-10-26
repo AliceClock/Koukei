@@ -1,4 +1,4 @@
-namespace Koukei.Application.Models;
+﻿namespace Koukei.Application.Models;
 
 public enum MediaLibraryItemKind
 {
@@ -46,7 +46,9 @@ public enum MediaLibrarySortField
     Name = 1,
     SortName = 2,
     ProductionYear = 3,
-    LastModified = 4
+    LastModified = 4,
+    CommunityRating = 5,
+    Duration = 6
 }
 
 public enum SortDirection
@@ -57,6 +59,19 @@ public enum SortDirection
 
 public sealed class MediaLibraryQuery
 {
+    public bool OnlyUnclassified { get; set; }
+    public string? PrimaryCategory { get; set; }
+    public string? ContentForm { get; set; }
+
+    /// <summary>
+    /// A <see cref="MediaCategoryTabs"/> key within <see cref="PrimaryCategory"/>; the "other" tab
+    /// returns items whose content form no other tab of that category lists.
+    /// </summary>
+    public string? Tab { get; set; }
+
+    /// <summary>Whole works only: one card per collection, members hidden, empty collections skipped.</summary>
+    public bool WorksOnly { get; set; }
+
     public string? Cursor { get; set; }
     public string? SearchText { get; set; }
 
@@ -175,6 +190,11 @@ public sealed class PagedResult<T>
 
 public sealed class MediaLibraryItem
 {
+    public Guid? VersionId { get; init; }
+    public Guid? VersionPartId { get; init; }
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
+
     public Guid? MediaFileId { get; init; }
 
     public long Revision { get; init; }
@@ -214,6 +234,9 @@ public sealed class MediaLibraryItem
     /// <summary>Semantic detail target for cards that are not directly playable files.</summary>
     public MediaDetailKind DetailKind { get; init; }
 
+    /// <summary>Set when the card is itself a collection (series, season, album, audiobook series or show).</summary>
+    public MediaCollectionKind? CollectionKind { get; init; }
+
     /// <summary>
     /// Gets the identifier of the semantic top-level structure that owns this item
     /// (album, audio-book series, radio, movie series, or TV series).
@@ -252,6 +275,14 @@ public sealed class MediaLibraryItem
 
     public int? TrackNumber { get; init; }
 
+    public int? IndexNumber { get; init; }
+    public int? ParentIndexNumber { get; init; }
+    public string? EpisodeNumberText { get; init; }
+    public string? EpisodeType { get; init; }
+    public int? AirsBeforeSeasonNumber { get; init; }
+    public int? AirsBeforeEpisodeNumber { get; init; }
+    public int? AirsAfterSeasonNumber { get; init; }
+    public int? AirsAfterEpisodeNumber { get; init; }
     public int? DiscNumber { get; init; }
 
     public IReadOnlyList<MediaStreamProbeResult> Streams { get; init; } = [];
@@ -392,6 +423,10 @@ public sealed class MediaExternalId
 
 public sealed class MediaItemDetail
 {
+    public bool IsPrimaryCategoryUserSelected { get; init; }
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
+
     public Guid Id { get; init; }
 
     public long Revision { get; init; }
@@ -499,6 +534,7 @@ public sealed class MediaItemDetail
 
 public sealed class MediaFileSummary
 {
+    public MediaLibraryItemKind MediaClass { get; init; }
     public IReadOnlyList<MediaFileRole> Roles { get; init; } = [];
     public Guid? AttachmentLinkId { get; init; }
     public Guid? VersionId { get; init; }
@@ -732,6 +768,9 @@ public sealed class MediaImportRequest
 
 public sealed class MediaItemDraft
 {
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
+
     public string Name { get; init; } = string.Empty;
 
     public DateTimeOffset DateCreated { get; init; } = DateTimeOffset.UtcNow;
@@ -913,6 +952,10 @@ public sealed class PlaylistDetail
 
 public sealed class PlaylistMediaItem
 {
+    public Guid? VersionId { get; init; }
+    public Guid? VersionPartId { get; init; }
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
     public Guid PlaylistItemId { get; init; }
 
     public Guid MediaId { get; init; }

@@ -22,6 +22,33 @@ namespace Koukei.Application.Tests;
 public sealed class MetadataScraperBusTests
 {
     [Fact]
+    public async Task Metadata_editor_bus_round_trips_episode_fields()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var directory = new TempDirectory("special-episode-editor");
+        await using var services = CreateServices(Path.Combine(directory.Path, "db.sqlite"), new FakeMetadataProvider());
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IKoukeiDataGateway>().EnsureReadyAsync(token);
+        var db = scope.ServiceProvider.GetRequiredService<KoukeiDbContext>();
+        var episode = new Koukei.Data.Entities.Video.TV.TvEpisode { Name = "Recap", IndexNumber = 1, ParentIndexNumber = 0 };
+        db.Add(episode); await db.SaveChangesAsync(token); db.ChangeTracker.Clear();
+        var bus = scope.ServiceProvider.GetRequiredService<IMetadataScraperBus>();
+        var editor = (await bus.GetItemEditorAsync(episode.Id, token))!;
+        await bus.SaveItemEditorAsync(new()
+        {
+            Item = editor with { EpisodeNumberText = "12.5", EpisodeType = "recap", AirsAfterSeasonNumber = 1, AirsAfterEpisodeNumber = 12 },
+            ChangedFields = new HashSet<BusField> { BusField.EpisodeNumberText, BusField.EpisodeType,
+                BusField.AirsAfterSeasonNumber, BusField.AirsAfterEpisodeNumber },
+            LockedFields = new HashSet<MetadataField>()
+        }, token);
+        var saved = (await bus.GetItemEditorAsync(episode.Id, token))!;
+        Assert.Equal("12.5", saved.EpisodeNumberText); Assert.Equal("recap", saved.EpisodeType);
+        Assert.Equal(1, saved.AirsAfterSeasonNumber); Assert.Equal(12, saved.AirsAfterEpisodeNumber);
+        Assert.Equal(1, saved.IndexNumber); Assert.Equal(0, saved.ParentIndexNumber);
+    }
+
+
+    [Fact]
     public async Task Metadata_commit_owner_notifies_for_manual_and_provider_saves_only_after_success()
     {
         var token = TestContext.Current.CancellationToken;

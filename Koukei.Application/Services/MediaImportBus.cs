@@ -33,7 +33,7 @@ internal sealed class MediaImportBus(MediaImportService imports, MediaContentCha
             Media = new MediaItemDraft { Name = request.Title, Kind = request.DetectedKind,
                 Category = request.Category, Artist = request.Artist, Album = request.Album },
             File = request.File
-        });
+        }, genericEntry: request.RelatedOwnerItemId is null);
 
     public async Task<MediaImportTargetSnapshot> ReadTargetSnapshotAsync(
         MediaImportCommitRequest request, CancellationToken cancellationToken = default)
@@ -45,7 +45,13 @@ internal sealed class MediaImportBus(MediaImportService imports, MediaContentCha
             ExistingAlbumId = request.ExistingAlbumId, NewAlbumDraftId = request.NewAlbumDraftId,
             ExistingCollectionId = request.ExistingCollectionId, NewCollectionDraftId = request.NewCollectionDraftId,
             ExistingMediaItemId = request.ExistingMediaItemId, RelatedOwnerItemId = request.RelatedOwnerItemId,
-            ParentIndexNumber = request.ParentIndexNumber, ExistingSeasonId = request.ExistingSeasonId
+            ParentIndexNumber = request.ParentIndexNumber,
+            EpisodeNumberText = request.EpisodeNumberText,
+            EpisodeType = request.EpisodeType,
+            AirsBeforeSeasonNumber = request.AirsBeforeSeasonNumber,
+            AirsBeforeEpisodeNumber = request.AirsBeforeEpisodeNumber,
+            AirsAfterSeasonNumber = request.AirsAfterSeasonNumber,
+            AirsAfterEpisodeNumber = request.AirsAfterEpisodeNumber, ExistingSeasonId = request.ExistingSeasonId
         }, cancellationToken);
         return new()
         {
@@ -88,6 +94,7 @@ internal sealed class MediaImportBus(MediaImportService imports, MediaContentCha
         var ownsCommit = !imports.HasTransaction;
         var result = await imports.CommitDirectAsync(new DataDtos.DirectMediaImportRequest
         {
+            IsPrimaryCategoryFromMetadata = request.IsPrimaryCategoryFromMetadata, PrimaryCategory = request.PrimaryCategory, ContentForm = request.ContentForm, RequiredPrimaryCategory = request.RequiredPrimaryCategory,
             ExpectedTargets = request.ExpectedTargets is { } targets ? new DataDtos.DirectMediaImportTargetSnapshot
             {
                 Media = targets.Media.Select(x => new DataDtos.DirectMediaImportTargetRevision(x.Id, x.Revision,
@@ -114,6 +121,12 @@ internal sealed class MediaImportBus(MediaImportService imports, MediaContentCha
             ProductionYear = request.ProductionYear,
             IndexNumber = request.IndexNumber,
             ParentIndexNumber = request.ParentIndexNumber,
+            EpisodeNumberText = request.EpisodeNumberText,
+            EpisodeType = request.EpisodeType,
+            AirsBeforeSeasonNumber = request.AirsBeforeSeasonNumber,
+            AirsBeforeEpisodeNumber = request.AirsBeforeEpisodeNumber,
+            AirsAfterSeasonNumber = request.AirsAfterSeasonNumber,
+            AirsAfterEpisodeNumber = request.AirsAfterEpisodeNumber,
             PlaylistId = request.PlaylistId,
             ExpectedPlaylistRevision = request.ExpectedPlaylistRevision,
             DuplicateResolution = (DataEnums.MediaImportDuplicateResolution)(int)request.DuplicateResolution,

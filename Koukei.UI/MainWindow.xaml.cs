@@ -1,4 +1,4 @@
-using Koukei.Audio;
+﻿using Koukei.Audio;
 using Koukei.Application.Models;
 using Koukei.Application.Services;
 using Koukei.UI.Controls;
@@ -82,6 +82,8 @@ public sealed partial class MainWindow : Window
     private const int VirtualKeyVolumeUp = 0xAF;
     private const int VirtualKeyMediaPlayPause = 0xB3;
     private readonly PlaybackCoordinator _playbackCoordinator;
+    private readonly SystemMediaSession _systemMedia;
+    private readonly PlaybackPowerSession _playbackPower;
     private readonly ResourceLoader _resourceLoader = new();
     private readonly UISettings _uiSettings = new();
     private AudioPlaybackState _audioPlaybackState = AudioPlaybackState.Empty;
@@ -146,6 +148,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         this.InitializeComponent();
+        InitializeMediaWorkspaces();
         NavigationViewControl.CompactModeThresholdWidth = ResponsiveLayout.CompactUpperBound;
         NavigationViewControl.ExpandedModeThresholdWidth = ResponsiveLayout.MediumUpperBound;
         MainRoot.AddHandler(
@@ -173,6 +176,8 @@ public sealed partial class MainWindow : Window
         _isAudioPlayerReady = true;
         RefreshPlaybackQueue();
         SetWindowProperties();
+        _systemMedia = new SystemMediaSession(WinRT.Interop.WindowNative.GetWindowHandle(this), DispatcherQueue, _playbackCoordinator, _audioSession);
+        _playbackPower = new PlaybackPowerSession(DispatcherQueue, _playbackCoordinator, _audioSession);
         DispatchQueue = DispatcherQueue.GetForCurrentThread();
 
         // Initialize playlist library
@@ -568,6 +573,18 @@ public sealed partial class MainWindow : Window
         else
         {
             var selectedItem = args.SelectedItemContainer;
+            if (selectedItem?.Tag is "all-playlists")
+            {
+                _isNavigatingFromNavView = true;
+                Navigate(typeof(PlaylistsPage), new PlaylistsNavigationRoute(MediaLibraryItemKind.Unknown));
+                return;
+            }
+            if (selectedItem?.Tag is string primary && PrimaryMediaCategories.All.Contains(primary))
+            {
+                _isNavigatingFromNavView = true;
+                Navigate(typeof(MediaCategoryPage), new MediaLibraryNavigationRoute(primary));
+                return;
+            }
             if (selectedItem == VideoLibrary || selectedItem == AudioLibrary)
             {
                 // 视频 and 音频 open on the tab the user last had open in that family.
@@ -664,7 +681,7 @@ public sealed partial class MainWindow : Window
             }
             else if (pageType == typeof(PlaylistsPage) && e.Parameter is PlaylistsNavigationRoute playlistsRoute)
             {
-                SynchronizeNavigationSelection(FamilyNavigationItem(playlistsRoute.Family));
+                SynchronizeNavigationSelection(playlistsRoute.Family == MediaLibraryItemKind.Unknown ? _allPlaylists : FamilyNavigationItem(playlistsRoute.Family));
             }
             //else if (pageType == typeof(PlaylistDetailPage))
             //{
@@ -714,7 +731,7 @@ public sealed partial class MainWindow : Window
     }
 
     private void SynchronizeMediaNavigationSelection(MediaLibraryNavigationRoute route) =>
-        SynchronizeNavigationSelection(FamilyNavigationItem(route.Family));
+        SynchronizeNavigationSelection(route.PrimaryCategory is { } key && _workspaces.TryGetValue(key, out var workspace) ? workspace : FamilyNavigationItem(route.Family));
 
     private NavigationViewItem FamilyNavigationItem(MediaLibraryItemKind family) =>
         family == MediaLibraryItemKind.Audio ? AudioLibrary : VideoLibrary;
@@ -2254,7 +2271,7 @@ public sealed partial class MainWindow : Window
         _isPlaybackQueueSidebarBusy = true;
         try
         {
-            await _playbackCoordinator.PlayQueueItemAsync(index);
+            await _playbackCoordinator.PlayQueueItemAsync(Guid.Parse(item.StableKey));
 
             RefreshPlaybackQueueSidebar();
         }
@@ -2285,7 +2302,7 @@ public sealed partial class MainWindow : Window
         _isPlaybackQueueSidebarBusy = true;
         try
         {
-            await _playbackCoordinator.RemoveQueueItemAsync(index);
+            await _playbackCoordinator.RemoveQueueItemAsync(Guid.Parse(item.StableKey));
 
             RefreshPlaybackQueueSidebar();
         }
@@ -2444,8 +2461,9 @@ public sealed partial class MainWindow : Window
         try
         {
             await _playbackCoordinator.MoveQueueItemAsync(
-                originalIndex,
-                targetIndex);
+                Guid.Parse(item.StableKey),
+                Guid.Parse(PlaybackQueueSidebarItems[targetIndex > originalIndex ? targetIndex - 1 : targetIndex + 1].StableKey),
+                targetIndex > originalIndex ? QueuePlacement.After : QueuePlacement.Before);
 
             RefreshPlaybackQueueSidebar();
         }
@@ -2900,6 +2918,7 @@ public sealed partial class MainWindow : Window
     {
         command = default;
         var virtualKey = (int)args.Key;
+        if (virtualKey is VirtualKeyMediaPlayPause or VirtualKeyMediaPreviousTrack or VirtualKeyMediaNextTrack) return false;
         switch (virtualKey)
         {
             case VirtualKeyMediaPlayPause:
@@ -3279,6 +3298,8 @@ public sealed partial class MainWindow : Window
         args.Cancel = true;
         if (_shuttingDown) return;
         _shuttingDown = true;
+        _systemMedia.Dispose();
+        _playbackPower.Dispose();
         try {
             App.WriteStartupDiagnostic("Main window shutdown started.");
             await MediaImportWindow.SaveCurrentDraftForShutdownAsync();
@@ -3342,6 +3363,8 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        _systemMedia.Dispose();
+        _playbackPower.Dispose();
         _isClosed = true;
         Closed -= MainWindow_Closed;
         AppWindow.Closing -= MainWindow_Closing;

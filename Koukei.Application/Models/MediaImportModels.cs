@@ -40,6 +40,10 @@ public sealed class MediaImportPreflight
 /// <summary>A fully probed local file plus the fields chosen in the import window.</summary>
 public sealed record MediaImportCommitRequest
 {
+    public bool IsPrimaryCategoryFromMetadata { get; init; }
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
+    public string? RequiredPrimaryCategory { get; init; }
     public MediaImportTargetSnapshot? ExpectedTargets { get; init; }
     public Guid? LibraryId { get; init; }
     public long? ExpectedLibraryRevision { get; init; }
@@ -62,6 +66,13 @@ public sealed record MediaImportCommitRequest
     public int? ProductionYear { get; init; }
     public int? IndexNumber { get; init; }
     public int? ParentIndexNumber { get; init; }
+
+    public string? EpisodeNumberText { get; init; }
+    public string? EpisodeType { get; init; }
+    public int? AirsBeforeSeasonNumber { get; init; }
+    public int? AirsBeforeEpisodeNumber { get; init; }
+    public int? AirsAfterSeasonNumber { get; init; }
+    public int? AirsAfterEpisodeNumber { get; init; }
     public Guid? PlaylistId { get; init; }
     public long? ExpectedPlaylistRevision { get; init; }
     public MediaImportDuplicateResolution DuplicateResolution { get; init; } = MediaImportDuplicateResolution.CreateNew;

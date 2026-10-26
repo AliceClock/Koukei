@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -4946,10 +4946,10 @@ Library value: {1}</value></data>
   <data name="DataLocationProgressRestore" xml:space="preserve"><value>Restoring the database and pictures to the new directory.</value></data>
   <data name="DataLocationProgressValidate" xml:space="preserve"><value>Validating the new database before switching.</value></data>
   <data name="DataLocationProgressCanceling" xml:space="preserve"><value>Canceling the change. The original location will remain active.</value></data>
-  <data name="SettingsPage_RebuildDatabase.Header" xml:space="preserve"><value>Rebuild database</value></data>
-  <data name="SettingsPage_RebuildDatabase.Description" xml:space="preserve"><value>On restart, archive the current database and artwork, then create an empty database. Media must be reimported. Original media and the old archive are retained.</value></data>
-  <data name="SettingsPage_RebuildDatabaseButton.Content" xml:space="preserve"><value>Choose location and schedule rebuild</value></data>
-  <data name="SettingsPage_RebuildPending_Message" xml:space="preserve"><value>After restart, the old database will be archived and a new empty database created at {0}. You can cancel before restarting.</value></data>
+  <data name="SettingsPage_RebuildDatabase.Header" xml:space="preserve"><value>New media library</value></data>
+  <data name="SettingsPage_RebuildDatabase.Description" xml:space="preserve"><value>Create an empty library in a new folder and switch after restarting. The existing database, artwork and media files are preserved.</value></data>
+  <data name="SettingsPage_RebuildDatabaseButton.Content" xml:space="preserve"><value>Choose a new library folder</value></data>
+  <data name="SettingsPage_RebuildPending_Message" xml:space="preserve"><value>After restarting, a new library will be created in {0}. The existing library is preserved. You can cancel before restarting.</value></data>
   <data name="SettingsPage_RetireDatabase.Header" xml:space="preserve"><value>Retire the archived database</value></data>
   <data name="SettingsPage_RetireDatabase.Description" xml:space="preserve"><value>Verify the new database, archive and source before removing the old database. Keep the archive, artwork and original media.</value></data>
   <data name="SettingsPage_RetireDatabaseButton.Content" xml:space="preserve"><value>Verify and remove old database</value></data>
@@ -5356,7 +5356,7 @@ Library value: {1}</value></data>
   <data name="Preview_Detail" xml:space="preserve"><value>Organize the analysed media here first. Adding writes it to the library; discarding leaves the library unchanged.</value></data>
   <data name="Preview_DoneTitle" xml:space="preserve"><value>Everything has been added to the library</value></data>
   <data name="Preview_DoneDetail" xml:space="preserve"><value>You can close this window, or add more sources.</value></data>
-  <data name="Preview_HeldBackFormat" xml:space="preserve"><value>{0} items could not be analysed; they are in Sources</value></data>
+  <data name="Preview_HeldBackFormat" xml:space="preserve"><value>{0} files could not be read; they are in Files</value></data>
   <data name="Preview_CommitSelectedFormat" xml:space="preserve"><value>Add {0} selected</value></data>
   <data name="Preview_CommitAllFormat" xml:space="preserve"><value>Add {0} to the library</value></data>
   <data name="Preview_CommittedFormat" xml:space="preserve"><value>Added {0} items to the library</value></data>
@@ -5411,7 +5411,7 @@ Library value: {1}</value></data>
   <data name="Preview_AnalyzingSourceFormat" xml:space="preserve"><value>Analysing {0} ({1} / {2}) · Found {3} files, read {4}</value></data>
   <data name="Preview_AnalyzingFormat" xml:space="preserve"><value>Analysing · Found {0} files, read {1}</value></data>
   <data name="Preview_AddingFormat" xml:space="preserve"><value>Adding {0} / {1} · What is added is kept</value></data>
-  <data name="Preview_HeldBack.Content" xml:space="preserve"><value>Show unread files</value></data>
+  <data name="Preview_HeldBack.Content" xml:space="preserve"><value>Show unreadable files</value></data>
   <data name="Preview_UndoAdd.Content" xml:space="preserve"><value>Undo this add</value></data>
   <data name="Preview_ViewAdded.Content" xml:space="preserve"><value>View in media management</value></data>
   <data name="Preview_ScopeListAllReadyFormat" xml:space="preserve"><value>Preview library · {0} media items, all ready to add</value></data>
@@ -5711,4 +5711,100 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="MediaImport_RevealFile.ToolTipService.ToolTip" xml:space="preserve">
     <value>Show the media file in File Explorer</value>
   </data>
+  <data name="Preview_PendingRemoveTip" xml:space="preserve"><value>Remove from the pending list; keep the original files</value></data>
+  <data name="Preview_SavedDrafts" xml:space="preserve"><value>Other unfinished adds</value></data>
+  <data name="Preview_SavedDraftsFailed" xml:space="preserve"><value>Saved adds could not be read</value></data>
+  <data name="Preview_SourcesNeedAttention" xml:space="preserve"><value>Some sources could not be read. Retry them from Sources.</value></data>
+  <data name="Preview_SourcesPaused" xml:space="preserve"><value>Analysis stopped. What was analysed stays here; continue from Sources.</value></data>
+  <data name="Preview_NothingFound" xml:space="preserve"><value>No audio or video that can be added was found in these sources.</value></data>
+  <data name="AudioOutput_UnavailableDevice" xml:space="preserve"><value>{0} (unavailable)</value></data>
+  <data name="VideoOptions_Decoder.Header" xml:space="preserve"><value>Hardware decoding</value></data>
+  <data name="VideoOptions_Decoder.AutomationProperties.Name" xml:space="preserve"><value>Hardware decoding mode</value></data>
+  <data name="VideoOptions_Auto.Content" xml:space="preserve"><value>Automatic</value></data>
+  <data name="VideoOptions_Software.Content" xml:space="preserve"><value>Software</value></data>
+  <data name="VideoOptions_ActualDecoder" xml:space="preserve"><value>Active hardware decoder: {0}</value></data>
+  <data name="VideoOptions_UnknownDecoder" xml:space="preserve"><value>None / not active</value></data>
+  <data name="VideoOptions_AudioDelay.Header" xml:space="preserve"><value>Audio delay (seconds)</value></data>
+  <data name="VideoOptions_AudioDelay.AutomationProperties.Name" xml:space="preserve"><value>Audio delay in seconds</value></data>
+  <data name="VideoOptions_SubtitleDelay.Header" xml:space="preserve"><value>Subtitle delay (seconds)</value></data>
+  <data name="VideoOptions_SubtitleDelay.AutomationProperties.Name" xml:space="preserve"><value>Subtitle delay in seconds</value></data>
+  <data name="VideoOptions_Reset.Content" xml:space="preserve"><value>Reset synchronization</value></data>
+  <data name="VideoOptions_Menu.Text" xml:space="preserve"><value>Decoding and synchronization…</value></data>
+  <data name="VideoOptions_Title" xml:space="preserve"><value>Decoding and synchronization</value></data>
+  <data name="VideoOptions_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="VideoOptions_OpenLocation" xml:space="preserve"><value>Open file location</value></data>
+  <data name="Playback_PowerReason" xml:space="preserve"><value>Koukei media playback</value></data>
+  <data name="Playback_RuntimeHelp.Content" xml:space="preserve"><value>Runtime recovery instructions</value></data>
+  <data name="Playback_RuntimeFailure.Title" xml:space="preserve"><value>Playback runtime is incompatible</value></data>
+  <data name="Playback_RuntimeMismatch" xml:space="preserve"><value>Restore the runtime matching this application version, then restart Koukei.</value></data>
+  <data name="Workspace_film_tv" xml:space="preserve"><value>Film &amp; TV</value></data>
+  <data name="Workspace_sports" xml:space="preserve"><value>Sports</value></data>
+  <data name="Workspace_performances" xml:space="preserve"><value>Performances</value></data>
+  <data name="Workspace_music" xml:space="preserve"><value>Music</value></data>
+  <data name="Workspace_radio_podcasts" xml:space="preserve"><value>Radio &amp; Podcasts</value></data>
+  <data name="Workspace_voice_sound" xml:space="preserve"><value>Voice &amp; Sound</value></data>
+  <data name="Workspace_general" xml:space="preserve"><value>General</value></data>
+  <data name="Workspace_all" xml:space="preserve"><value>All</value></data>
+  <data name="Workspace_pending" xml:space="preserve"><value>Unclassified</value></data>
+  <data name="Workspace_all_media" xml:space="preserve"><value>All media</value></data>
+  <data name="Workspace_video" xml:space="preserve"><value>Video</value></data>
+  <data name="Workspace_audio" xml:space="preserve"><value>Audio</value></data>
+  <data name="Workspace_form" xml:space="preserve"><value>Content form</value></data>
+  <data name="Workspace_medium" xml:space="preserve"><value>Media class</value></data>
+  <data name="Workspace_add" xml:space="preserve"><value>Add media</value></data>
+  <data name="Workspace_manage" xml:space="preserve"><value>Manage media</value></data>
+  <data name="Workspace_albums" xml:space="preserve"><value>Albums</value></data>
+  <data name="Workspace_navigation" xml:space="preserve"><value>Media navigation</value></data>
+  <data name="Workspace_hide_empty" xml:space="preserve"><value>Hide empty categories</value></data>
+  <data name="Workspace_move_up" xml:space="preserve"><value>Move up</value></data>
+  <data name="Workspace_move_down" xml:space="preserve"><value>Move down</value></data>
+  <data name="Workspace_reset" xml:space="preserve"><value>Reset navigation</value></data>
+  <data name="Workspace_classify" xml:space="preserve"><value>Primary category and content form</value></data>
+  <data name="Workspace_save" xml:space="preserve"><value>Save</value></data>
+  <data name="Workspace_cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Workspace_unavailable" xml:space="preserve"><value>Unavailable; choose another version</value></data>
+  <data name="Workspace_unspecified" xml:space="preserve"><value>Unspecified</value></data>
+  <data name="Workspace_movie" xml:space="preserve"><value>Movies</value></data>
+  <data name="Workspace_episode" xml:space="preserve"><value>TV episodes</value></data>
+  <data name="Workspace_program" xml:space="preserve"><value>Programs</value></data>
+  <data name="Workspace_sports_event" xml:space="preserve"><value>Events</value></data>
+  <data name="Workspace_sports_highlights" xml:space="preserve"><value>Highlights</value></data>
+  <data name="Workspace_stage_performance" xml:space="preserve"><value>Stage performances</value></data>
+  <data name="Workspace_music_track" xml:space="preserve"><value>Tracks</value></data>
+  <data name="Workspace_music_video" xml:space="preserve"><value>Music videos</value></data>
+  <data name="Workspace_music_performance" xml:space="preserve"><value>Music performances</value></data>
+  <data name="Workspace_podcast_episode" xml:space="preserve"><value>Podcast episodes</value></data>
+  <data name="Workspace_radio_episode" xml:space="preserve"><value>Radio programs</value></data>
+  <data name="Workspace_audiobook" xml:space="preserve"><value>Audiobooks</value></data>
+  <data name="Workspace_audio_drama" xml:space="preserve"><value>Audio dramas</value></data>
+  <data name="Workspace_voice_work" xml:space="preserve"><value>Voice works</value></data>
+  <data name="Workspace_reading" xml:space="preserve"><value>Readings</value></data>
+  <data name="Workspace_soundscape" xml:space="preserve"><value>Soundscapes</value></data>
+  <data name="Workspace_new_library" xml:space="preserve"><value>Choose a new library folder</value></data>
+  <data name="Workspace_old_library" xml:space="preserve"><value>This version requires a new library. The existing database is preserved and will not be migrated.</value></data>
+  <data name="WorkspaceClassifyButton.Content" xml:space="preserve"><value>Primary category and content form</value></data>
+  <data name="WorkspacePendingButton.Content" xml:space="preserve"><value>Unclassified</value></data>
+  <data name="Workspace_save_error" xml:space="preserve"><value>Could not save navigation settings; please retry</value></data>
+  <data name="Workspace_playlists" xml:space="preserve"><value>Playlists</value></data>
+  <data name="Workspace_incompatible_title" xml:space="preserve"><value>This library cannot be opened</value></data>
+  <data name="Workspace_incompatible_description" xml:space="preserve"><value>This data directory failed the compatibility check. The existing library is unchanged. Create a new library or close the application; this release does not migrate old libraries.</value></data>
+  <data name="Workspace_pending_count" xml:space="preserve"><value>Unclassified ({0:N0})</value></data>
+  <data name="Workspace_learning" xml:space="preserve"><value>Learning</value></data>
+  <data name="Workspace_theatre" xml:space="preserve"><value>Theatre</value></data>
+  <data name="Workspace_dance" xml:space="preserve"><value>Dance</value></data>
+  <data name="Workspace_gala" xml:space="preserve"><value>Celebrations</value></data>
+  <data name="Workspace_course" xml:space="preserve"><value>Courses</value></data>
+  <data name="Workspace_lecture" xml:space="preserve"><value>Lectures</value></data>
+  <data name="Workspace_tutorial" xml:space="preserve"><value>Tutorials</value></data>
+  <data name="Workspace_vlog" xml:space="preserve"><value>Vlogs</value></data>
+  <data name="Workspace_review" xml:space="preserve"><value>Reviews</value></data>
+  <data name="Workspace_gameplay" xml:space="preserve"><value>Gameplay</value></data>
+  <data name="Workspace_personal_record" xml:space="preserve"><value>Personal recordings</value></data>
+  <data name="Workspace_other" xml:space="preserve"><value>Other</value></data>
+  <data name="WorkspaceTab_music_track" xml:space="preserve"><value>Music</value></data>
+  <data name="WorkspaceTab_podcast_episode" xml:space="preserve"><value>Podcasts</value></data>
+  <data name="Workspace_tabs" xml:space="preserve"><value>Content types</value></data>
+  <data name="LibraryPage_SortField_Rating.Text" xml:space="preserve"><value>Rating</value></data>
+  <data name="LibraryPage_SortCurrent_Rating" xml:space="preserve"><value>Rating</value></data>
+  <data name="Workspace_empty_title" xml:space="preserve"><value>Nothing here yet</value></data>
 </root>

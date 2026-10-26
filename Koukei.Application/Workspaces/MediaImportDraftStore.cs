@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,7 +12,7 @@ using Koukei.Metadata.Local;
 
 namespace Koukei.Application.Workspaces;
 
-internal sealed record MediaImportContext(MediaLibraryItemKind Family, MediaLibraryCategory? Category, Guid? PlaylistId, Guid? RelatedOwnerId);
+internal sealed record MediaImportContext(MediaLibraryItemKind Family, MediaLibraryCategory? Category, Guid? PlaylistId, Guid? RelatedOwnerId, string? PrimaryCategory = null);
 internal sealed class MediaImportSourceDraft
 {
     public string Path { get; set; } = string.Empty;
@@ -22,12 +22,13 @@ internal sealed class MediaImportSourceDraft
 }
 internal sealed class MediaImportDraft
 {
-    public int Version { get; set; } = 5;
+    public int Version { get; set; } = 6;
     public List<Guid> AddedItemIds { get; set; } = [];
     public HashSet<Guid> NewItemIds { get; set; } = [];
     public HashSet<string> ExcludedPaths { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public MediaImportWizardStep WizardStep { get; set; }
     public MediaLibraryCategory? WizardCategory { get; set; }
+    public string? WizardPrimaryCategory { get; set; }
     public bool WizardHasAnalyzed { get; set; }
     public List<MediaImportWizardSource> WizardSources { get; set; } = [];
     public required MediaImportContext Context { get; set; }
@@ -44,6 +45,9 @@ internal sealed class MediaImportDraft
 }
 internal sealed class MediaImportGroupDraft
 {
+    public bool IsPrimaryCategoryFromMetadata { get; set; }
+    public string? PrimaryCategory { get; set; }
+    public string? ContentForm { get; set; }
     public Guid Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public MediaLibraryItemKind Kind { get; set; }
@@ -65,6 +69,12 @@ internal sealed class MediaImportGroupDraft
     public int? Year { get; set; }
     public int? Season { get; set; }
     public int? Episode { get; set; }
+    public string? EpisodeNumberText { get; set; }
+    public string? EpisodeType { get; set; }
+    public int? AirsBeforeSeasonNumber { get; set; }
+    public int? AirsBeforeEpisodeNumber { get; set; }
+    public int? AirsAfterSeasonNumber { get; set; }
+    public int? AirsAfterEpisodeNumber { get; set; }
     public MediaImportIntent Intent { get; set; }
     public MediaImportIntent LastIntent { get; set; }
     public Guid? TargetId { get; set; }
@@ -82,11 +92,18 @@ internal sealed class MediaImportGroupDraft
     {
         AlbumArtist = group.AlbumArtist, AlbumYear = group.AlbumYear, AlbumIdentity = group.AlbumIdentity,
         EditedFields = new(group.EditedFields), FieldSources = new(group.FieldSources),
+        IsPrimaryCategoryFromMetadata = group.IsPrimaryCategoryFromMetadata, PrimaryCategory = group.PrimaryCategory, ContentForm = group.ContentForm,
         Id = group.Id, Title = group.Title, Kind = group.DetectedKind, Category = group.Category,
         ExistingAlbumId = group.ExistingAlbumId, NewAlbumDraftId = group.NewAlbumDraftId, NewAlbumName = group.NewAlbumName,
         Artist = group.Artist, Album = group.Album, CollectionName = group.CollectionName, SeasonName = group.SeasonName,
         ExistingCollectionId = group.ExistingCollectionId, NewCollectionDraftId = group.NewCollectionDraftId,
         Year = group.ProductionYear, Season = group.ParentIndexNumber, Episode = group.IndexNumber,
+        EpisodeNumberText = group.EpisodeNumberText,
+        EpisodeType = group.EpisodeType,
+        AirsBeforeSeasonNumber = group.AirsBeforeSeasonNumber,
+        AirsBeforeEpisodeNumber = group.AirsBeforeEpisodeNumber,
+        AirsAfterSeasonNumber = group.AirsAfterSeasonNumber,
+        AirsAfterEpisodeNumber = group.AirsAfterEpisodeNumber,
         Intent = group.Intent, LastIntent = group.LastNonIgnoreIntent, TargetId = group.TargetItemId,
         TargetName = group.TargetDisplayName, RelatedKind = group.RelatedVideoKind, ResultId = group.ResultMediaItemId,
         IsNewMedia = group.IsNewMedia, MetadataState = group.MetadataState, MetadataJobId = group.MetadataJobId,
@@ -94,6 +111,7 @@ internal sealed class MediaImportGroupDraft
         Versions = group.Versions.Select(version => new MediaImportVersionDraft
         {
             Id = version.Id, Edition = version.EditionName, Label = version.VersionLabel,
+            MediaClass = version.Files.Select(file => file.DetectedKind).Distinct().Count() == 1 ? version.Files[0].DetectedKind : MediaLibraryItemKind.Unknown,
             Files = version.Files.Select(MediaImportFileDraft.Capture).ToList()
         }).ToList()
     };
@@ -102,6 +120,7 @@ internal sealed class MediaImportGroupDraft
     {
         var group = new MediaImportGroupViewModel
         {
+            IsPrimaryCategoryFromMetadata = IsPrimaryCategoryFromMetadata, PrimaryCategory = PrimaryCategory, ContentForm = ContentForm,
             AlbumArtist = AlbumArtist, AlbumYear = AlbumYear, AlbumIdentity = AlbumIdentity,
             EditedFields = new(EditedFields), FieldSources = new(FieldSources),
             Id = Id, Title = Title, DetectedKind = Kind, Category = Category, Artist = Artist, Album = Album,
@@ -109,6 +128,12 @@ internal sealed class MediaImportGroupDraft
             CollectionName = CollectionName, SeasonName = SeasonName, ProductionYear = Year,
             ExistingCollectionId = ExistingCollectionId, NewCollectionDraftId = NewCollectionDraftId,
             ParentIndexNumber = Season, IndexNumber = Episode, Intent = LastIntent, TargetItemId = TargetId,
+            EpisodeNumberText = EpisodeNumberText,
+            EpisodeType = EpisodeType,
+            AirsBeforeSeasonNumber = AirsBeforeSeasonNumber,
+            AirsBeforeEpisodeNumber = AirsBeforeEpisodeNumber,
+            AirsAfterSeasonNumber = AirsAfterSeasonNumber,
+            AirsAfterEpisodeNumber = AirsAfterEpisodeNumber,
             TargetDisplayName = TargetName, RelatedVideoKind = RelatedKind, ResultMediaItemId = ResultId,
             IsNewMedia = IsNewMedia, MetadataState = MetadataState, MetadataJobId = MetadataJobId,
             Images = new(Images ?? []), ImagesApplied = ImagesApplied
@@ -116,12 +141,14 @@ internal sealed class MediaImportGroupDraft
         group.Intent = Intent;
         foreach (var saved in Versions)
         {
+            if (saved.MediaClass != MediaLibraryItemKind.Unknown && saved.Files.Any(file => file.DetectedKind != MediaLibraryItemKind.Unknown && file.DetectedKind != saved.MediaClass))
+                throw new InvalidDataException("A draft version contains conflicting media classes.");
             var version = new MediaImportVersionViewModel { Id = saved.Id, EditionName = saved.Edition, VersionLabel = saved.Label };
             foreach (var value in saved.Files)
             {
                 var file = new MediaImportFileViewModel(value.Path)
                 {
-                    Id = value.Id, PartIndex = value.Part, Probe = value.Probe, LocalMetadata = value.LocalMetadata, UserValues = new(value.UserValues), DetectedKind = Kind,
+                    Id = value.Id, PartIndex = value.Part, Probe = value.Probe, LocalMetadata = value.LocalMetadata, UserValues = new(value.UserValues), DetectedKind = value.DetectedKind,
                     CommittedMediaItemId = value.CommittedId, ExistingMediaItemId = value.ExistingId,
                     FingerprintLength = value.Length, FingerprintModifiedUtc = value.ModifiedUtc,
                     CommitStatus = value.CommitStatus, ErrorCode = value.ErrorCode, ErrorMessage = value.ErrorMessage,
@@ -138,6 +165,7 @@ internal sealed class MediaImportGroupDraft
 }
 internal sealed class MediaImportVersionDraft
 {
+    public MediaLibraryItemKind MediaClass { get; set; }
     public Guid Id { get; set; }
     public string? Edition { get; set; }
     public string? Label { get; set; }
@@ -145,6 +173,7 @@ internal sealed class MediaImportVersionDraft
 }
 internal sealed class MediaImportFileDraft
 {
+    public MediaLibraryItemKind DetectedKind { get; set; }
     public Guid Id { get; set; }
     public string Path { get; set; } = string.Empty;
     public long? Length { get; set; }
@@ -162,7 +191,7 @@ internal sealed class MediaImportFileDraft
     public IReadOnlyList<MediaImportIssue> Warnings { get; set; } = [];
     public static MediaImportFileDraft Capture(MediaImportFileViewModel file)
     {
-        return new() { Id = file.Id, Path = file.Path, Length = file.FingerprintLength, ModifiedUtc = file.FingerprintModifiedUtc, Part = file.PartIndex,
+        return new() { DetectedKind = file.DetectedKind, Id = file.Id, Path = file.Path, Length = file.FingerprintLength, ModifiedUtc = file.FingerprintModifiedUtc, Part = file.PartIndex,
             State = file.State, CommitStatus = file.CommitStatus, CommittedId = file.CommittedMediaItemId,
             ExistingId = file.ExistingMediaItemId, Probe = file.Probe, LocalMetadata = file.LocalMetadata, UserValues = new(file.UserValues), ErrorCode = file.ErrorCode, ErrorMessage = file.ErrorMessage, Warnings = file.Warnings };
     }
@@ -223,30 +252,9 @@ internal sealed class MediaImportDraftStore(string directory) : IMediaImportDraf
     {
         var draft = JsonSerializer.Deserialize<MediaImportDraft>(await File.ReadAllTextAsync(path))
             ?? throw new InvalidDataException("Empty import draft.");
-        if (draft.Version is not (1 or 2 or 3 or 4 or 5)) throw new NotSupportedException("Unsupported import draft version.");
-        if (draft.Version < 4)
-            foreach (var group in draft.Groups)
-                group.EditedFields.UnionWith(MediaImportLocalPrefill.Fields.Where(f => f is not ("AlbumArtist" or "AlbumYear") && (f != "AlbumTarget" || group.ExistingAlbumId is not null || group.NewAlbumDraftId is not null)));
-        if (draft.Version == 1)
-        {
-            draft.WizardCategory = draft.Context.Category;
-            draft.WizardHasAnalyzed = draft.Groups.Count > 0 || draft.Sources.Count > 0;
-            draft.WizardStep = draft.Groups.Count > 0 ? MediaImportWizardStep.Review : MediaImportWizardStep.Sources;
-            draft.WizardSources = draft.Sources.Select(source => new MediaImportWizardSource
-            {
-                Path = source.Path, IsFolder = true, IncludeSubdirectories = source.IncludeSubdirectories,
-                State = source.Completed ? MediaImportSourceState.Completed : MediaImportSourceState.Interrupted
-            }).ToList();
-            draft.Version = 2;
-        }
-        if (draft.Version == 2)
-        {
-            foreach (var source in draft.WizardSources)
-                source.HasStarted = source.State != MediaImportSourceState.Pending;
-            draft.Version = 3;
-        }
+        if (draft.Version != 6) throw new NotSupportedException("Unsupported import draft version.");
         draft.ExcludedPaths = new(draft.ExcludedPaths.Select(MediaImportWizardSource.NormalizePath), StringComparer.OrdinalIgnoreCase);
-        draft.Version = 5;
+        draft.Version = 6;
         return draft;
     }
 

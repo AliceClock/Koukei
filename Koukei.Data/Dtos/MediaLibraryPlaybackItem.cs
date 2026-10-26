@@ -4,6 +4,10 @@ namespace Koukei.Data.Dtos;
 
 public sealed class MediaLibraryPlaybackItem
 {
+    public string? PrimaryCategory { get; init; }
+    public string? ContentForm { get; init; }
+    public MediaType MediaClass { get; internal set; }
+
     public Guid? VersionId { get; init; }
     public Guid? VersionPartId { get; init; }
 

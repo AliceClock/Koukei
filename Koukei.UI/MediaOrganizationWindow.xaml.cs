@@ -6,7 +6,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.Windows.ApplicationModel.Resources;
-using Windows.Graphics;
 
 namespace Koukei.UI;
 
@@ -27,20 +26,7 @@ public sealed partial class MediaOrganizationWindow : Window
     private MediaOrganizationWindow()
     {
         InitializeComponent();
-        WindowOwnership.AttachToMainWindow(this);
-        Title = GetResourceString("MediaOrganization_WindowTitle", "Media management");
-        AppWindow.Title = Title;
-        ManagementTitleBar.Title = Title;
-        ExtendsContentIntoTitleBar = true;
-        SetTitleBar(ManagementTitleBar);
-        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
-        WindowOwnership.MoveAndResizeOnMainWindowDisplay(this, new SizeInt32(1320, 840));
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.IsMaximizable = true;
-            presenter.IsMinimizable = true;
-            presenter.IsResizable = true;
-        }
+        MediaWorkspaceWindowFrame.Apply(this, ManagementTitleBar, GetResourceString("MediaOrganization_WindowTitle", "Media management"));
 
         WindowRoot.RequestedTheme = ThemeHelper.RootTheme;
         ThemeHelper.ThemeChanged += ThemeHelper_ThemeChanged;
@@ -155,15 +141,7 @@ public sealed partial class MediaOrganizationWindow : Window
         if (args.DidSizeChange || args.DidPositionChange || args.DidPresenterChange) ApplyMinimumWindowSize();
     }
 
-    private void ApplyMinimumWindowSize()
-    {
-        if (AppWindow.Presenter is not OverlappedPresenter presenter || AppWindow.ClientSize.Width <= 0) return;
-        var scale = WindowRoot.XamlRoot?.RasterizationScale ?? 1d;
-        var width = (int)Math.Ceiling(ResponsiveLayout.MediaManagementWindowMinimumWidth * scale) + Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width);
-        var height = (int)Math.Ceiling(ResponsiveLayout.MediaManagementWindowMinimumHeight * scale) + Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
-        if (presenter.PreferredMinimumWidth != width) presenter.PreferredMinimumWidth = width;
-        if (presenter.PreferredMinimumHeight != height) presenter.PreferredMinimumHeight = height;
-    }
+    private void ApplyMinimumWindowSize() => MediaWorkspaceWindowFrame.ApplyMinimumSize(this, WindowRoot);
 
     private void MediaOrganizationWindow_Closed(object sender, WindowEventArgs args)
     {
