@@ -1,10 +1,8 @@
 using System.Reflection;
 using Koukei.Application.Playback;
 using Koukei.Application.Models;
-using Koukei.Application.Services;
 using Koukei.Audio;
 using Koukei.Video;
-using Microsoft.Extensions.DependencyInjection;
 namespace Koukei.Application.Tests;
 public sealed class PlaybackCoordinatorTests
 {
@@ -12,10 +10,10 @@ public sealed class PlaybackCoordinatorTests
     public async Task ClosingVideoCancelsLoadingBeforeWaitingForPresentation()
     {
         using var temp = new TempDirectory("video-close-loading");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var video = DispatchProxy.Create<IVideoPlaybackService, Video>(); var backend = (Video)(object)video;
         var presentation = new Presentation(backend) { BlockNext = true };
-        var player = new PlaybackCoordinator(new Audio(), video, services.GetRequiredService<IServiceScopeFactory>(), presentation, new Preferences());
+        var player = new PlaybackCoordinator(new Audio(), video, recorder, presentation, new Preferences());
         var loading = player.PlayItemAsync(Entry(temp.Path, "video") with { Kind = MediaLibraryItemKind.Video });
         await presentation.Loading.Task.WaitAsync(TimeSpan.FromSeconds(5));
         player.CancelPendingVideoActivation(backend.State.SessionId);
@@ -27,9 +25,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task RemovingInactiveEntryKeepsEofActiveAndClickUsesIdentityAfterReorder()
     {
         using var temp = new TempDirectory("queue-stable-click");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var audio = new Audio();
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var a = Entry(temp.Path, "a"); var b = Entry(temp.Path, "b"); var c = Entry(temp.Path, "c");
         await player.PlayPlaylistAsync([a, b, c], 0);
         var first = audio.Request!;
@@ -47,11 +45,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task VideoSynchronizationSurvivesReplayButResetsForAnotherPartAndRejectsOldControls()
     {
         using var temp = new TempDirectory("video-sync-identity");
-        using var services = new ServiceCollection()
-            .AddSingleton(DispatchProxy.Create<IMediaLibraryBus, RecordingBus>())
-            .AddSingleton(DispatchProxy.Create<IMediaFileBus, RecordingBus>()).BuildServiceProvider();
+        var recorder = new RecordingHistory();
         var video = DispatchProxy.Create<IVideoPlaybackService, Video>(); var backend = (Video)(object)video;
-        var player = new PlaybackCoordinator(new Audio(), video, services.GetRequiredService<IServiceScopeFactory>(), new Presentation(backend), new Preferences());
+        var player = new PlaybackCoordinator(new Audio(), video, recorder, new Presentation(backend), new Preferences());
         var first = Entry(temp.Path, "v") with { Kind = MediaLibraryItemKind.Video, VersionPartId = Guid.NewGuid() };
         await player.PlayItemAsync(first); var old = player.Snapshot;
         await player.SetVideoDelaysAsync(.3, -.2, first.QueueEntryId, old.SessionId);
@@ -69,9 +65,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task VideoWakeRestoresPauseDecodingAndSynchronization()
     {
         using var temp = new TempDirectory("video-wake-controls");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var video = DispatchProxy.Create<IVideoPlaybackService, Video>(); var backend = (Video)(object)video;
-        var player = new PlaybackCoordinator(new Audio(), video, services.GetRequiredService<IServiceScopeFactory>(), new Presentation(backend), new Preferences());
+        var player = new PlaybackCoordinator(new Audio(), video, recorder, new Presentation(backend), new Preferences());
         await player.PlayItemAsync(Entry(temp.Path, "video") with { Kind = MediaLibraryItemKind.Video });
         backend.Emit(backend.State with { Position = 119, IsPaused = true, Status = VideoPlaybackStatus.Paused, HardwareDecoding = HardwareDecodingMode.Software,
             AudioDelay = .6, SubtitleDelay = -.8, Volume = 23, IsMuted = true, Speed = 1.25 });
@@ -89,9 +85,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task SleepCancelsInFlightAudioLoadAndWakeRestartsOnlyOnce()
     {
         using var temp = new TempDirectory("audio-loading-sleep");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var audio = new Audio { BlockNext = true };
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var loading = player.PlayItemAsync(Entry(temp.Path, "loading"));
         await audio.Loading.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await player.SuspendAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -106,12 +102,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task WakeRestoresIntentAndExactPositionWithoutDuplicatingHistory(bool paused)
     {
         using var temp = new TempDirectory("playback-wake");
-        var library = DispatchProxy.Create<IMediaLibraryBus, RecordingBus>();
-        var recorder = (RecordingBus)(object)library;
-        using var services = new ServiceCollection().AddSingleton(library)
-            .AddSingleton(DispatchProxy.Create<IMediaFileBus, RecordingBus>()).BuildServiceProvider();
+        var recorder = new RecordingHistory();
         var audio = new Audio();
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var item = Entry(temp.Path, "wake") with { MediaId = Guid.NewGuid() };
         await player.PlayItemAsync(item);
         var old = audio.Request!;
@@ -134,9 +127,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task SelectionOrStopDiscardsSleepingRecovery(bool stop)
     {
         using var temp = new TempDirectory("playback-wake-superseded");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var audio = new Audio();
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         await player.PlayItemAsync(Entry(temp.Path, "old")); await player.SuspendAsync();
         var next = Entry(temp.Path, "new");
         if (stop) await player.StopAllAsync(); else await player.PlayItemAsync(next);
@@ -149,9 +142,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task UserSelectionOrStopCancelsAnAutomaticNextLoad(bool stop)
     {
         using var temp = new TempDirectory("playback-continuation-cancel");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var audio = new Audio();
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var a = Entry(temp.Path, "a"); var b = Entry(temp.Path, "b"); var c = Entry(temp.Path, "c");
         await player.PlayPlaylistAsync([a, b], 0);
         var first = audio.Request!;
@@ -175,9 +168,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task FinalEofRetainsStoppedItemAndSystemPlayLoadsANewSession()
     {
         using var temp = new TempDirectory("playback-final-eof");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var audio = new Audio();
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var a = Entry(temp.Path, "a"); await player.PlayItemAsync(a);
         var first = audio.Request!;
         await EventCompletion.RunAsync(() => { audio.End(first); audio.End(first); });
@@ -193,8 +186,8 @@ public sealed class PlaybackCoordinatorTests
     public async Task MovingOnePartMovesTheWholeSequenceAndPreservesCurrentIdentity()
     {
         using var temp = new TempDirectory("playback-sequence-move");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
-        var player = new PlaybackCoordinator(new Audio(), DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var recorder = new RecordingHistory();
+        var player = new PlaybackCoordinator(new Audio(), DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var sequence = Guid.NewGuid();
         var parts = new[] { Entry(temp.Path, "p0"), Entry(temp.Path, "p1"), Entry(temp.Path, "p2") }
             .Select(entry => entry with { VersionSequenceId = sequence }).ToArray();
@@ -211,9 +204,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task RapidLoadsCancelOldActivationAndRepeatedPathsRetainQueueIdentity()
     {
         using var temp = new TempDirectory("playback-coordination");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var audio = new Audio { BlockNext = true };
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var a = Entry(temp.Path, "a"); var b = Entry(temp.Path, "b");
         var pending = player.PlayItemAsync(a);
         await audio.Loading.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -237,9 +230,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task StaleOrDuplicateEofCannotAdvanceAndFailureRetainsCurrentQueueItem()
     {
         using var temp = new TempDirectory("playback-eof");
-        await using var services = MediaPreviewLibraryTests.CreateServices(temp.Path);
+        var recorder = new RecordingHistory();
         var audio = new Audio();
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var a = Entry(temp.Path, "a"); var b = Entry(temp.Path, "b");
         await player.PlayPlaylistAsync([a, b], 0);
         var first = audio.Request!;
@@ -259,12 +252,9 @@ public sealed class PlaybackCoordinatorTests
     public async Task FirstOutputRecoveryRegistersHistoryAndTracksProgressOnce()
     {
         using var temp = new TempDirectory("playback-retry-progress");
-        var library = DispatchProxy.Create<IMediaLibraryBus, RecordingBus>();
-        var recorder = (RecordingBus)(object)library;
-        using var services = new ServiceCollection().AddSingleton(library)
-            .AddSingleton(DispatchProxy.Create<IMediaFileBus, RecordingBus>()).BuildServiceProvider();
+        var recorder = new RecordingHistory();
         var audio = new Audio { FailNext = true };
-        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(audio, DispatchProxy.Create<IVideoPlaybackService, Video>(), recorder, new Presentation(), new Preferences());
         var entry = Entry(temp.Path, "a") with { MediaId = Guid.NewGuid(), VersionPartId = Guid.NewGuid() };
         await Assert.ThrowsAsync<InvalidOperationException>(() => player.PlayItemAsync(entry));
         Assert.Equal(0, recorder.Started);
@@ -283,12 +273,10 @@ public sealed class PlaybackCoordinatorTests
     public async Task VideoResumeWaitsForDurationAndCloseSavesFinalPosition(bool initiallySeekable)
     {
         using var temp = new TempDirectory("video-resume-ready");
-        var library = DispatchProxy.Create<IMediaLibraryBus, RecordingBus>(); var recorder = (RecordingBus)(object)library;
-        using var services = new ServiceCollection().AddSingleton(library)
-            .AddSingleton(DispatchProxy.Create<IMediaFileBus, RecordingBus>()).BuildServiceProvider();
+        var recorder = new RecordingHistory();
         var video = DispatchProxy.Create<IVideoPlaybackService, Video>(); var backend = (Video)(object)video;
         backend.State = backend.State with { SessionId = Guid.NewGuid(), IsSeekable = initiallySeekable };
-        var player = new PlaybackCoordinator(new Audio(), video, services.GetRequiredService<IServiceScopeFactory>(), new Presentation(), new Preferences());
+        var player = new PlaybackCoordinator(new Audio(), video, recorder, new Presentation(), new Preferences());
         var entry = Entry(temp.Path, "v") with { Kind = MediaLibraryItemKind.Video, MediaId = Guid.NewGuid(), VersionPartId = Guid.NewGuid(), PlaybackPosition = TimeSpan.FromSeconds(45) };
         await player.PlayItemAsync(entry);
         backend.Emit(backend.State with { IsSeekable = true });
@@ -309,28 +297,22 @@ public sealed class PlaybackCoordinatorTests
         Assert.DoesNotContain(player.PlaybackQueue, item => item.IsCurrent);
     }
 
-    public class RecordingBus : DispatchProxy
+    private sealed class RecordingHistory : IPlaybackHistory
     {
         public int Started;
         public TaskCompletionSource? SaveRelease;
         public TaskCompletionSource<TimeSpan?> PositionSaved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        protected override object? Invoke(MethodInfo? method, object?[]? args)
+
+        public Task StartedAsync(PlaybackQueueEntry entry, TimeSpan? position)
         {
-            if (method!.Name is "RecordPlayedAsync" or "RecordPartPlayedAsync") Interlocked.Increment(ref Started);
-            if (method.Name == "SetPartPlaybackPositionAsync")
-            {
-                PositionSaved.TrySetResult((TimeSpan?)args![2]);
-                return SaveRelease?.Task ?? Task.CompletedTask;
-            }
-            if (method.ReturnType == typeof(Task)) return Task.CompletedTask;
-            if (method.ReturnType.IsGenericType && method.ReturnType.GetGenericTypeDefinition() == typeof(Task<>))
-            {
-                var type = method.ReturnType.GetGenericArguments()[0];
-                object? value = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)
-                    ? Array.CreateInstance(type.GetGenericArguments()[0], 0) : type.IsValueType ? Activator.CreateInstance(type) : null;
-                return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(type).Invoke(null, [value]);
-            }
-            return null;
+            Interlocked.Increment(ref Started);
+            return Task.CompletedTask;
+        }
+
+        public Task PositionChangedAsync(PlaybackQueueEntry entry, TimeSpan? position, bool completed)
+        {
+            PositionSaved.TrySetResult(position);
+            return SaveRelease?.Task ?? Task.CompletedTask;
         }
     }
 

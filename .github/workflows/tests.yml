@@ -4,66 +4,25 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-    inputs:
-      run_ui_automation:
-        description: Run the interactive WinUI navigation smoke test
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
 
 jobs:
-  automated-tests:
+  test:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
-
-      - name: Run deterministic test suites
+          dotnet-version: 10.0.x
+      - name: Restore the pinned native runtime
+        shell: pwsh
+        run: ./scripts/restore-mpv-runtime.ps1
+      - name: Build and test
         shell: pwsh
         run: |
-          ./scripts/restore-mpv-runtime.ps1
-          ./scripts/test.ps1 -Configuration Release -SkipUiAutomation
-
-  ui-navigation-smoke:
-    if: github.event_name == 'workflow_dispatch' && inputs.run_ui_automation
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Restore and validate playback runtime
-        shell: pwsh
-        run: |
-          ./scripts/restore-mpv-runtime.ps1
-          ./scripts/validate-mpv-runtime.ps1
-
-      - name: Run WinUI navigation smoke test
-        run: >-
-          dotnet test tests/Koukei.UI.Tests/Koukei.UI.Tests.csproj
-          -m:1
-          -c Release
-          -p:Platform=x64
-          -p:WindowsPackageType=None
-          -p:WindowsAppSDKSelfContained=true
-          --filter "Category=UIAutomation"
-          --nologo
-          --verbosity:minimal
-
-      - name: Upload UI diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-smoke-diagnostics
-          path: TestResults/ui-smoke
-          if-no-files-found: ignore
+          dotnet build Koukei.slnx -p:Platform=x64 -p:GenerateAppxPackageOnBuild=false
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+          ./scripts/test.ps1

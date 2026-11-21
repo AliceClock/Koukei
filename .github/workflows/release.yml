@@ -1,0 +1,58 @@
+name: Release Windows x64
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: MSIX version with four numeric components
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore the pinned native runtime
+        shell: pwsh
+        run: ./scripts/restore-mpv-runtime.ps1
+      - name: Test
+        shell: pwsh
+        run: ./scripts/test.ps1 -Configuration Release
+      - name: Build and validate MSIX
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: ./scripts/package.ps1 -Version $env:RELEASE_VERSION -Configuration Release
+      - name: Sign and publish
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          MSIX_PFX_BASE64: ${{ secrets.MSIX_PFX_BASE64 }}
+          MSIX_PFX_PASSWORD: ${{ secrets.MSIX_PFX_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msix = Get-Item -LiteralPath "artifacts/msix/Koukei-$env:RELEASE_VERSION-win-x64.msix"
+          if (-not $env:MSIX_PFX_BASE64 -or -not $env:MSIX_PFX_PASSWORD) { throw 'MSIX signing credentials are missing.' }
+          $pfx = Join-Path $env:RUNNER_TEMP ('signing-' + [Guid]::NewGuid().ToString('N') + '.pfx')
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:MSIX_PFX_BASE64))
+            $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:/CurrentUser/My -Password (ConvertTo-SecureString $env:MSIX_PFX_PASSWORD -AsPlainText -Force)
+            $signTool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin" -Filter signtool.exe -Recurse |
+              Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName | Select-Object -Last 1
+            & $signTool.FullName sign /fd SHA256 /sha1 $certificate.Thumbprint /tr http://timestamp.digicert.com /td SHA256 $msix.FullName
+            if ($LASTEXITCODE -ne 0) { throw 'MSIX signature failed.' }
+            gh release create "v$env:RELEASE_VERSION" $msix.FullName --target $env:GITHUB_SHA --generate-notes
+            if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed.' }
+          } finally {
+            Remove-Item -LiteralPath $pfx -ErrorAction SilentlyContinue
+            if ($certificate) { Remove-Item -LiteralPath "Cert:/CurrentUser/My/$($certificate.Thumbprint)" }
+          }

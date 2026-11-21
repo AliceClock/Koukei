@@ -39,14 +39,8 @@ public sealed record PlaybackQueueEntry(
     Guid? VersionSequenceId = null)
 {
     public Guid QueueEntryId { get; init; } = Guid.NewGuid();
+    public Guid? RequestId { get; init; }
 }
-
-public sealed record PlaybackQueueMetadataUpdate(
-    string FilePath,
-    string Title,
-    string? Artist,
-    string? Album,
-    string? ThumbnailPath);
 
 public static class PlaybackQueueIdentity
 {

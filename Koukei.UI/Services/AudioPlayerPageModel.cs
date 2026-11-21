@@ -5,13 +5,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koukei.Audio;
 using Koukei.Application.Models;
-using Koukei.Application.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Koukei.UI.Services;
 
 /// <summary>File-scoped library and lyrics operations. No playback clock or engine ownership.</summary>
-internal sealed class AudioPlayerPageModel(AudioLyricsPreferenceStore preferences, IServiceScopeFactory scopes) : IDisposable
+internal sealed class AudioPlayerPageModel(AudioLyricsPreferenceStore preferences) : IDisposable
 {
     private CancellationTokenSource? _load;
     private CancellationTokenSource? _lyricsLoad;
@@ -20,8 +18,6 @@ internal sealed class AudioPlayerPageModel(AudioLyricsPreferenceStore preference
     private string? _embeddedLyrics;
     private string? _linkedLyricsPath;
     public event EventHandler? Changed;
-    public MediaItemDetail? Detail { get; private set; }
-    public Guid? FileId { get; private set; }
     public string? Path { get; private set; }
     public AudioLyricsPreferences Preferences { get; private set; } = new();
     public AudioLyricsDocument Lyrics { get; private set; } = AudioLyricsDocument.Empty;
@@ -31,7 +27,7 @@ internal sealed class AudioPlayerPageModel(AudioLyricsPreferenceStore preference
     public string? ErrorDetail { get; private set; }
     public long Generation => _generation;
 
-    public async Task LoadAsync(string? audioPath, Guid? mediaId, string? embeddedLyrics, string? linkedLyricsPath)
+    public async Task LoadAsync(string? audioPath, string? embeddedLyrics, string? linkedLyricsPath)
     {
         _load?.Cancel();
         _lyricsLoad?.Cancel();
@@ -41,23 +37,14 @@ internal sealed class AudioPlayerPageModel(AudioLyricsPreferenceStore preference
         Path = audioPath;
         _embeddedLyrics = embeddedLyrics;
         _linkedLyricsPath = linkedLyricsPath;
-        Detail = null; FileId = null; Preferences = new(); Lyrics = AudioLyricsDocument.Empty;
+        Preferences = new(); Lyrics = AudioLyricsDocument.Empty;
         ErrorKey = ErrorDetail = null;
         IsLoading = Path is not null;
         Changed?.Invoke(this, EventArgs.Empty);
         if (Path is null) { IsLoading = false; _load = null; return; }
         try
         {
-            if (mediaId is { } id)
-            {
-                using var scope = scopes.CreateScope();
-                var detail = await scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>().GetDetailAsync(id, cancellation.Token);
-                if (generation != _generation) return;
-                Detail = detail;
-                FileId = detail?.Files.FirstOrDefault(file => file.Role == MediaFileRole.Playable &&
-                    string.Equals(System.IO.Path.GetFullPath(file.Path), System.IO.Path.GetFullPath(Path), StringComparison.OrdinalIgnoreCase))?.Id;
-            }
-            var value = await preferences.GetAsync(FileId, Path, cancellation.Token);
+            var value = await preferences.GetAsync(Path, cancellation.Token);
             if (generation != _generation) return;
             Preferences = value;
             await ReloadAsync();
@@ -108,7 +95,6 @@ internal sealed class AudioPlayerPageModel(AudioLyricsPreferenceStore preference
     {
         if (generation != _generation || Path is null || _saving) return;
         var path = Path;
-        var fileId = FileId;
         _saving = true;
         Changed?.Invoke(this, EventArgs.Empty);
         try
@@ -116,7 +102,7 @@ internal sealed class AudioPlayerPageModel(AudioLyricsPreferenceStore preference
             if (value.PreferredLyricsPath is { } selected && selected != Preferences.PreferredLyricsPath)
                 await AudioLyricsLoader.LoadSelectedAsync(selected);
             if (generation != _generation) return;
-            await preferences.SaveAsync(fileId, path, value);
+            await preferences.SaveAsync(path, value);
             if (generation != _generation) return;
             var sourceChanged = value.PreferredLyricsPath != Preferences.PreferredLyricsPath;
             Preferences = value;

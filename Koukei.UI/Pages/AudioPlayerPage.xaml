@@ -18,7 +18,6 @@
     <!-- The page title stays for screen readers' page name; the mockup shows the track itself instead. -->
     <TextBlock x:Name="PageTitle" Grid.Column="1" Visibility="Collapsed"/>
    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
-    <Button x:Name="FavoriteButton" Click="Favorite_Click" Style="{StaticResource KoukeiIconButtonStyle}"><FontIcon x:Name="FavoriteIcon" Glyph="&#xEB51;"/></Button>
     <Button x:Name="QueueButton" Click="Queue_Click" Style="{StaticResource KoukeiIconButtonStyle}"><FontIcon Glyph="&#xE8FD;"/></Button>
     <Button x:Uid="AudioOutput_DetailsButton" Style="{StaticResource KoukeiIconButtonStyle}">
      <FontIcon Glyph="&#xE7F5;" />
@@ -51,7 +50,6 @@
      <StackPanel x:Name="IdentityText" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace4}">
       <TextBlock x:Name="TrackTitle" Style="{StaticResource KoukeiPageTitleTextStyle}" TextAlignment="Center" HorizontalAlignment="Stretch" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
       <TextBlock x:Name="ArtistText" Style="{StaticResource KoukeiBodyTextStyle}" TextAlignment="Center" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
-      <HyperlinkButton x:Name="AlbumButton" Click="Album_Click" Padding="0" HorizontalAlignment="Center"/>
       <TextBlock x:Name="PlaybackStatus" HorizontalAlignment="Center" Style="{StaticResource KoukeiCaptionTextStyle}" AutomationProperties.LiveSetting="Polite"/>
      </StackPanel>
     </Grid>

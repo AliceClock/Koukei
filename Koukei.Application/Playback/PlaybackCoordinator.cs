@@ -1,10 +1,8 @@
 using Koukei.Audio;
 using System.Collections.Immutable;
 using Koukei.Application.Models;
-using Koukei.Application.Services;
 
 using Koukei.Video;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -96,7 +94,7 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
 
     private readonly IAudioPlaybackService _audioPlaybackService;
     private readonly IVideoPlaybackService _videoPlaybackService;
-    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IPlaybackHistory _history;
     private readonly IPlaybackPresentation _presentation;
     private readonly IPlaybackPreferences _preferences;
     private readonly object _queueLock = new();
@@ -263,307 +261,16 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         return _queueProjection;
     }
 
-    public void UpdateQueueItemMetadata(
-        IReadOnlyList<PlaybackQueueMetadataUpdate> updates)
-    {
-        ArgumentNullException.ThrowIfNull(updates);
-        if (updates.Count == 0)
-        {
-            return;
-        }
-
-        var updatesByPath = updates
-            .Where(update =>
-                !string.IsNullOrWhiteSpace(update.FilePath) &&
-                !string.IsNullOrWhiteSpace(update.Title))
-            .GroupBy(update => update.FilePath, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(
-                group => group.Key,
-                group => group.Last(),
-                StringComparer.OrdinalIgnoreCase);
-
-        var changed = false;
-        lock (_queueLock)
-        {
-            for (var index = 0; index < _queue.Count; index++)
-            {
-                var entry = _queue[index];
-                if (updatesByPath.TryGetValue(entry.FilePath, out var update))
-                {
-                    var updatedEntry = entry with
-                    {
-                        Title = update.Title.Trim(),
-                        Artist = update.Artist,
-                        Album = update.Album,
-                        ThumbnailPath = update.ThumbnailPath
-                    };
-                    if (updatedEntry != entry)
-                    {
-                        _queue[index] = updatedEntry;
-                        changed = true;
-                    }
-                }
-            }
-        }
-
-        if (changed)
-        {
-            RaisePlaybackQueueChanged();
-        }
-    }
-
-    public void SynchronizeQueueItems(
-        IReadOnlyList<PlaybackQueueEntry> libraryItems)
-    {
-        ArgumentNullException.ThrowIfNull(libraryItems);
-        if (libraryItems.Count == 0)
-        {
-            return;
-        }
-
-        var itemsByPath = libraryItems
-            .Where(item =>
-                item.MediaId is not null &&
-                !string.IsNullOrWhiteSpace(item.FilePath))
-            .GroupBy(item => item.FilePath, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(
-                group => group.Key,
-                group => group.ToArray(),
-                StringComparer.OrdinalIgnoreCase);
-        if (itemsByPath.Count == 0)
-        {
-            return;
-        }
-
-        PlaybackQueueEntry? Match(Guid? mediaId, Guid? partId, string path, MediaLibraryItemKind kind) =>
-            itemsByPath.TryGetValue(path, out var candidates)
-                ? PlaybackQueueIdentity.Match(candidates, mediaId, partId, path, kind) : null;
-
-        var changed = false;
-        lock (_queueLock)
-        {
-            for (var index = 0; index < _queue.Count; index++)
-            {
-                var queuedItem = _queue[index];
-                var libraryItem = Match(queuedItem.MediaId, queuedItem.VersionPartId, queuedItem.FilePath, queuedItem.Kind);
-                if (libraryItem is null)
-                {
-                    continue;
-                }
-
-                var replacement = queuedItem with
-                {
-                    MediaId = libraryItem.MediaId,
-                    MediaFileId = libraryItem.MediaFileId,
-                    VersionPartId = libraryItem.VersionPartId,
-                    VersionId = libraryItem.VersionId,
-                    Title = libraryItem.Title,
-                    Artist = libraryItem.Artist,
-                    Album = libraryItem.Album,
-                    ThumbnailPath = libraryItem.ThumbnailPath,
-                    PlaybackPosition = libraryItem.PlaybackPosition,
-                    PreferredAttachmentPath = libraryItem.PreferredAttachmentPath,
-                    AvailableSubtitlePaths = libraryItem.AvailableSubtitlePaths
-                };
-                if (replacement != queuedItem)
-                {
-                    _queue[index] = replacement;
-                    changed = true;
-                }
-            }
-        }
-
-        PlaybackQueueEntry? newlyBoundActiveItem = null;
-        var newlyBoundActivePosition = 0d;
-        lock (_progressLock)
-        {
-            if (_activeProgress is { } active &&
-                Match(active.MediaId, active.VersionPartId, active.FilePath, active.Kind) is { } activeLibraryItem)
-            {
-                if (active.MediaId is null && activeLibraryItem.MediaId is not null)
-                {
-                    newlyBoundActiveItem = activeLibraryItem;
-                    newlyBoundActivePosition = active.Position;
-                }
-                _activeProgress = active with
-                {
-                    MediaId = activeLibraryItem.MediaId,
-                    VersionPartId = activeLibraryItem.VersionPartId
-                };
-            }
-
-            if (_pendingResume is { } pending &&
-                Match(pending.MediaId, pending.VersionPartId, pending.FilePath, pending.Kind) is { } pendingLibraryItem)
-            {
-                _pendingResume = pending with
-                {
-                    MediaId = pendingLibraryItem.MediaId,
-                    VersionPartId = pendingLibraryItem.VersionPartId
-                };
-            }
-        }
-
-        if (changed)
-        {
-            RaisePlaybackQueueChanged();
-        }
-        if (newlyBoundActiveItem is not null)
-        {
-            _ = RecordPlaybackStartedAsync(
-                newlyBoundActiveItem,
-                newlyBoundActivePosition);
-        }
-    }
-
-    public void DetachQueueItemFromLibrary(Guid mediaId)
-    {
-        var changed = false;
-        lock (_queueLock)
-        {
-            for (var index = 0; index < _queue.Count; index++)
-            {
-                var queuedItem = _queue[index];
-                if (queuedItem.MediaId != mediaId)
-                {
-                    continue;
-                }
-
-                _queue[index] = queuedItem with
-                {
-                    MediaId = null,
-                    PlaybackPosition = null
-                };
-                changed = true;
-            }
-        }
-
-        lock (_progressLock)
-        {
-            if (_activeProgress is { MediaId: var activeMediaId } active &&
-                activeMediaId == mediaId)
-            {
-                _activeProgress = active with { MediaId = null };
-            }
-            if (_pendingResume is { MediaId: var pendingMediaId } pending &&
-                pendingMediaId == mediaId)
-            {
-                _pendingResume = pending with { MediaId = null };
-            }
-        }
-
-        if (changed)
-        {
-            RaisePlaybackQueueChanged();
-        }
-    }
-
-    public void ClearQueueThumbnailsUnder(string rootPath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
-        var changed = false;
-        lock (_queueLock)
-        {
-            for (var index = 0; index < _queue.Count; index++)
-            {
-                var queuedItem = _queue[index];
-                if (!IsPathUnderRoot(queuedItem.ThumbnailPath, rootPath))
-                {
-                    continue;
-                }
-
-                _queue[index] = queuedItem with { ThumbnailPath = null };
-                changed = true;
-            }
-        }
-
-        if (changed)
-        {
-            RaisePlaybackQueueChanged();
-        }
-    }
-
-    public void UpdateQueueItemThumbnail(
-        Guid? mediaId,
-        string filePath,
-        string? thumbnailPath)
-    {
-        var changed = false;
-        lock (_queueLock)
-        {
-            for (var index = 0; index < _queue.Count; index++)
-            {
-                var entry = _queue[index];
-                if ((mediaId is not null && entry.MediaId == mediaId) ||
-                    IsSameMediaPath(entry.FilePath, filePath))
-                {
-                    var updatedEntry = entry with { ThumbnailPath = thumbnailPath };
-                    if (updatedEntry != entry)
-                    {
-                        _queue[index] = updatedEntry;
-                        changed = true;
-                    }
-                }
-            }
-        }
-
-        if (changed)
-        {
-            RaisePlaybackQueueChanged();
-        }
-    }
-
-    public void UpdateQueueItemAttachment(Guid mediaId, string? preferredAttachmentPath)
-    {
-        var changed = false;
-        lock (_queueLock)
-        {
-            for (var index = 0; index < _queue.Count; index++)
-            {
-                var entry = _queue[index];
-                if (entry.MediaId != mediaId)
-                {
-                    continue;
-                }
-
-                var availableSubtitlePaths = entry.AvailableSubtitlePaths;
-                if (entry.Kind != MediaLibraryItemKind.Audio &&
-                    !string.IsNullOrWhiteSpace(preferredAttachmentPath))
-                {
-                    availableSubtitlePaths = (availableSubtitlePaths ?? [])
-                        .Append(preferredAttachmentPath)
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToArray();
-                }
-
-                var updatedEntry = entry with
-                {
-                    PreferredAttachmentPath = preferredAttachmentPath,
-                    AvailableSubtitlePaths = availableSubtitlePaths
-                };
-                if (updatedEntry != entry)
-                {
-                    _queue[index] = updatedEntry;
-                    changed = true;
-                }
-            }
-        }
-
-        if (changed)
-        {
-            RaisePlaybackQueueChanged();
-        }
-    }
-
     public PlaybackCoordinator(
         IAudioPlaybackService audioPlaybackService,
         IVideoPlaybackService videoPlaybackService,
-        IServiceScopeFactory scopeFactory,
+        IPlaybackHistory history,
         IPlaybackPresentation presentation,
         IPlaybackPreferences preferences)
     {
         _audioPlaybackService = audioPlaybackService;
         _videoPlaybackService = videoPlaybackService;
-        _scopeFactory = scopeFactory;
+        _history = history;
         _presentation = presentation;
         _preferences = preferences;
         (_isShuffleEnabled, _repeatMode) = LoadPlaybackOptions();
@@ -1156,8 +863,6 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         cancellationToken.ThrowIfCancellationRequested();
         lock (_queueLock) _activePlaybackGeneration = _activationGeneration;
         await PersistAndClearActivePlaybackPositionAsync();
-        item = await HydrateQueueEntryAsync(item, cancellationToken);
-        item = await ExpandVersionAsync(item, cancellationToken);
         var synchronizationKey = (item.MediaId, item.VersionId, item.VersionPartId, item.FilePath);
         if (_synchronizationKey != synchronizationKey)
         {
@@ -1296,24 +1001,6 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
             availableSubtitlePaths.Add(preferredSubtitlePath);
         }
 
-        if (item.MediaId is { } mediaId)
-        {
-            var persistedPaths = new HashSet<string>(
-                item.AvailableSubtitlePaths ?? [],
-                StringComparer.OrdinalIgnoreCase);
-            foreach (var automaticSubtitlePath in automaticSubtitlePaths)
-            {
-                if (!persistedPaths.Contains(automaticSubtitlePath))
-                {
-                    await PersistDiscoveredLinkedFileAsync(
-                        mediaId,
-                        item.MediaFileId,
-                        automaticSubtitlePath,
-                        cancellationToken);
-                }
-            }
-        }
-
         // Load the explicitly requested subtitle last. External mpv tracks do
         // not expose a stable source path in track-list, so the selection code
         // can reliably identify the requested entry as the final external track.
@@ -1429,42 +1116,6 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         TrackSelectionFallback?.Invoke(this, new TrackSelectionFallbackEventArgs(item.MediaId, kind));
     }
 
-    private async Task PersistDiscoveredLinkedFileAsync(
-        Guid mediaId,
-        Guid? mediaFileId,
-        string attachmentPath,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
-            // This background discovery starts a new request, independent of an edit draft.
-            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-            var detail = await library.GetDetailAsync(mediaId, cancellationToken)
-                ?? throw new InvalidOperationException("The linked-file media no longer exists.");
-            var original = await files.ReadFileRegistrationConfirmationAsync(
-                mediaId,
-                detail.Revision,
-                attachmentPath,
-                Path.GetExtension(attachmentPath).Equals(".lrc", StringComparison.OrdinalIgnoreCase)
-                    ? Koukei.Application.Models.MediaFileRole.Lyrics
-                    : Koukei.Application.Models.MediaFileRole.Subtitle,
-                parentFileId: mediaFileId,
-                cancellationToken: cancellationToken);
-            await files.RegisterFileAsync(original, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine(
-                $"Failed to persist linked subtitle '{attachmentPath}': {ex.Message}");
-        }
-    }
-
     private async Task PlayAudioEntryAsync(PlaybackQueueEntry item, CancellationToken cancellationToken, bool startPaused = false)
     {
         var request = new AudioPlaybackRequest(
@@ -1491,156 +1142,6 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         await _presentation.CloseCurrentAsync();
     }
 
-    private async Task<PlaybackQueueEntry> ExpandVersionAsync(PlaybackQueueEntry item, CancellationToken cancellationToken)
-    {
-        if (item.VersionSequenceId is not null || item.MediaId is not { } mediaId || item.VersionId is not { } versionId) return item;
-        using var scope = _scopeFactory.CreateScope();
-        var parts = await scope.ServiceProvider.GetRequiredService<IMediaFileBus>()
-            .GetVersionPlaybackAsync(mediaId, versionId, cancellationToken);
-        var entries = parts.Select(part => new PlaybackQueueEntry(part.MediaItemId, part.Title, part.Path, part.Kind,
-            part.Artist, part.Album, part.ThumbnailPath, part.PlaybackPosition,
-            MediaAttachmentSelector.FindPreferredPath(part.Attachments, part.Kind),
-            MediaFileId: part.MediaFileId,
-            AvailableSubtitlePaths: MediaAttachmentSelector.FindAllPaths(part.Attachments, part.Kind),
-            VersionPartId: part.VersionPartId, VersionId: part.VersionId)).ToArray();
-        lock (_queueLock)
-        {
-            if (_currentIndex < 0 || _currentIndex >= _queue.Count || !PlaybackQueueIdentity.SameSelection(_queue[_currentIndex], item)) return item;
-            var expansion = VersionPlaybackQueue.Expand(_queue, _currentIndex, entries);
-            var visited = _shuffleVisitedIndices.Where(index => index >= 0 && index < expansion.IndexMap.Count)
-                .Select(index => expansion.IndexMap[index]).ToArray();
-            for (var index = 0; index < _shufflePreviousHistory.Count; index++) _shufflePreviousHistory[index] = expansion.IndexMap[_shufflePreviousHistory[index]];
-            for (var index = 0; index < _shuffleForwardHistory.Count; index++) _shuffleForwardHistory[index] = expansion.IndexMap[_shuffleForwardHistory[index]];
-            _queue = expansion.Items.ToList(); _currentIndex = expansion.CurrentIndex;
-            _shuffleVisitedIndices.Clear(); _shuffleVisitedIndices.UnionWith(visited);
-            _shuffleVisitedIndices.Add(VersionPlaybackQueue.First(_queue, _currentIndex));
-            item = _queue[_currentIndex];
-        }
-        RaisePlaybackQueueChanged();
-        return item;
-    }
-
-    private async Task<PlaybackQueueEntry> HydrateQueueEntryAsync(
-        PlaybackQueueEntry item,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
-            MediaLibraryPlaybackItem? persistedItem;
-            if (item.MediaId is { } itemId && item.VersionPartId is { } partId)
-            {
-                persistedItem = await files.GetPartPlaybackAsync(itemId, partId, cancellationToken);
-            }
-            else
-            {
-                var candidates = (await files.GetPlaybackItemsByPathsAsync([item.FilePath], cancellationToken))
-                    .Where(candidate => candidate.Kind == item.Kind &&
-                        (item.MediaId is null || candidate.MediaItemId == item.MediaId) &&
-                        IsSameMediaPath(candidate.Path, item.FilePath)).Take(2).ToArray();
-                if (candidates.Length > 1) throw new InvalidOperationException("The file belongs to more than one media identity.");
-                persistedItem = candidates.SingleOrDefault();
-            }
-            if (persistedItem is null)
-            {
-                return item;
-            }
-
-            // Library rows may still contain the first file after another part saved its progress.
-            // Only implicit selections follow resume; an explicit part remains the requested part.
-            if (item.MediaId is not null && item.VersionPartId is null && persistedItem.VersionId is { } resumeVersion)
-            {
-                var parts = await files.GetVersionPlaybackAsync(persistedItem.MediaItemId, resumeVersion, cancellationToken);
-                persistedItem = parts.FirstOrDefault(part => part.PlaybackPosition is { TotalSeconds: > 0 }) ?? persistedItem;
-            }
-            var sameFile = IsSameMediaPath(item.FilePath, persistedItem.Path);
-
-            var hydratedItem = item with
-            {
-                Kind = persistedItem.Kind,
-                MediaId = persistedItem.Id,
-                FilePath = persistedItem.Path,
-                MediaFileId = persistedItem.MediaFileId,
-                VersionPartId = persistedItem.VersionPartId,
-                VersionId = persistedItem.VersionId,
-                Title = string.IsNullOrWhiteSpace(persistedItem.Title)
-                    ? item.Title
-                    : persistedItem.Title.Trim(),
-                Artist = persistedItem.Artist,
-                Album = persistedItem.Album,
-                ThumbnailPath = persistedItem.ThumbnailPath,
-                PlaybackPosition = persistedItem.PlaybackPosition,
-                PreferredAttachmentPath = (sameFile ? item.PreferredAttachmentPath : null) ??
-                    MediaAttachmentSelector.FindPreferredPath(
-                        persistedItem.Attachments,
-                        persistedItem.Kind),
-                AvailableSubtitlePaths = sameFile && persistedItem.Kind == MediaLibraryItemKind.Audio
-                    ? item.AvailableSubtitlePaths
-                    : MediaAttachmentSelector.FindAllPaths(
-                        persistedItem.Attachments,
-                        persistedItem.Kind)
-            };
-            ReplaceQueueEntryFromLibrary(item, hydratedItem);
-            return hydratedItem;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex) when (item.VersionPartId is null)
-        {
-            Debug.WriteLine($"Failed to hydrate playback data for '{item.FilePath}': {ex.Message}");
-            return item;
-        }
-    }
-
-    private void ReplaceQueueEntryFromLibrary(
-        PlaybackQueueEntry originalItem,
-        PlaybackQueueEntry hydratedItem)
-    {
-        var changed = false;
-        lock (_queueLock)
-        {
-            for (var index = 0; index < _queue.Count; index++)
-            {
-                var queuedItem = _queue[index];
-                if (queuedItem.Kind != originalItem.Kind ||
-                    queuedItem.MediaId != originalItem.MediaId || queuedItem.VersionPartId != originalItem.VersionPartId ||
-                    !IsSameMediaPath(queuedItem.FilePath, originalItem.FilePath))
-                {
-                    continue;
-                }
-
-                var replacement = queuedItem with
-                {
-                    MediaId = hydratedItem.MediaId,
-                    FilePath = hydratedItem.FilePath,
-                    MediaFileId = hydratedItem.MediaFileId,
-                    VersionPartId = hydratedItem.VersionPartId,
-                    VersionId = hydratedItem.VersionId,
-                    Title = hydratedItem.Title,
-                    Artist = hydratedItem.Artist,
-                    Album = hydratedItem.Album,
-                    ThumbnailPath = hydratedItem.ThumbnailPath,
-                    PlaybackPosition = hydratedItem.PlaybackPosition,
-                    PreferredAttachmentPath = hydratedItem.PreferredAttachmentPath,
-                    AvailableSubtitlePaths = hydratedItem.AvailableSubtitlePaths
-                };
-                if (replacement != queuedItem)
-                {
-                    _queue[index] = replacement;
-                    changed = true;
-                }
-            }
-        }
-
-        if (changed)
-        {
-            RaisePlaybackQueueChanged();
-        }
-    }
-
     private async Task<double> ApplyResumePositionAsync(
         PlaybackQueueEntry item,
         TimeSpan? resumePosition,
@@ -1657,8 +1158,7 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         var seconds = Math.Max(0, position.TotalSeconds);
         if (duration > 0 && seconds >= Math.Max(0, duration - CompletedMediaMargin.TotalSeconds))
         {
-            await ClearStoredPlaybackPositionAsync(item.MediaId, item.VersionPartId, cancellationToken);
-            return 0;
+                return 0;
         }
 
         if (!isSeekable || duration <= 0)
@@ -1705,8 +1205,6 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
              Math.Max(0, duration - CompletedMediaMargin.TotalSeconds)))
         {
             pendingResume = new PendingPlaybackResume(
-                item.MediaId,
-                item.VersionPartId,
                 item.FilePath,
                 item.Kind,
                 requestedPosition.TotalSeconds);
@@ -1715,8 +1213,7 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         lock (_progressLock)
         {
             _activeProgress = new ActivePlaybackProgress(
-                item.MediaId,
-                item.VersionPartId,
+                item,
                 item.FilePath,
                 item.Kind,
                 Math.Max(
@@ -1730,30 +1227,12 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         QueuePendingResumeIfReady(item.Kind, duration, isSeekable);
     }
 
-    private async Task RecordPlaybackStartedAsync(
-        PlaybackQueueEntry item,
-        double resumedPosition)
+    private async Task RecordPlaybackStartedAsync(PlaybackQueueEntry item, double resumedPosition)
     {
-        if (item.MediaId is not { } mediaId)
-        {
-            return;
-        }
-
         try
         {
-            using var scope = _scopeFactory.CreateScope();
-            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-            TimeSpan? position = resumedPosition >= MinimumResumePosition.TotalSeconds
-                ? TimeSpan.FromSeconds(resumedPosition)
-                : null;
-            if (item.VersionPartId is { } partId)
-            {
-                await library.RecordPartPlayedAsync(mediaId, partId, position);
-            }
-            else
-            {
-                await library.RecordPlayedAsync(mediaId);
-            }
+            await _history.StartedAsync(item, resumedPosition >= MinimumResumePosition.TotalSeconds
+                ? TimeSpan.FromSeconds(resumedPosition) : null);
         }
         catch (Exception ex)
         {
@@ -1873,7 +1352,7 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
                         _activeProgress = active with { Position = 0, Duration = duration };
                     }
                 }
-                await ClearStoredPlaybackPositionAsync(pendingResume.MediaId, pendingResume.VersionPartId);
+                await PersistActivePlaybackPositionAsync();
                 return;
             }
 
@@ -1948,32 +1427,26 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         await PersistPlaybackPositionAsync(snapshot);
     }
 
-    private async Task PersistPlaybackPositionAsync(ActivePlaybackProgress? snapshot)
-    {
-        if (snapshot?.MediaId is not { } mediaId)
-        {
-            return;
-        }
+    private Task PersistPlaybackPositionAsync(ActivePlaybackProgress? snapshot) => snapshot is null
+        ? Task.CompletedTask
+        : WritePlaybackProgressAsync(snapshot.Item, GetPersistedPosition(snapshot), completed: false);
 
+    private async Task WritePlaybackProgressAsync(PlaybackQueueEntry item, TimeSpan? position, bool completed)
+    {
         await _progressPersistenceGate.WaitAsync();
         try
         {
-            var position = GetPersistedPosition(snapshot);
-            using var scope = _scopeFactory.CreateScope();
-            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-            if (snapshot.VersionPartId is { } partId)
+            await _history.PositionChangedAsync(item, position, completed);
+            lock (_queueLock)
             {
-                await library.SetPartPlaybackPositionAsync(mediaId, partId, position);
+                var index = _queue.FindIndex(entry => entry.QueueEntryId == item.QueueEntryId);
+                if (index >= 0) _queue[index] = _queue[index] with { PlaybackPosition = position };
             }
-            UpdateQueuePlaybackPosition(mediaId, snapshot.VersionPartId, position);
-            lock (_progressLock)
-            {
-                _lastPositionPersistedAt = DateTimeOffset.UtcNow;
-            }
+            lock (_progressLock) _lastPositionPersistedAt = DateTimeOffset.UtcNow;
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Failed to save playback position for '{snapshot.FilePath}': {ex.Message}");
+            Debug.WriteLine($"Failed to save playback for '{item.FilePath}': {ex.Message}");
         }
         finally
         {
@@ -1999,63 +1472,6 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         return TimeSpan.FromSeconds(Math.Max(0, snapshot.Position));
     }
 
-    private async Task ClearStoredPlaybackPositionAsync(
-        Guid? mediaId,
-        Guid? versionPartId = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (mediaId is not { } id)
-        {
-            return;
-        }
-
-        var acquiredPersistenceGate = false;
-        try
-        {
-            await _progressPersistenceGate.WaitAsync(cancellationToken);
-            acquiredPersistenceGate = true;
-            using var scope = _scopeFactory.CreateScope();
-            var library = scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>();
-            if (versionPartId is { } partId)
-            {
-                await library.SetPartPlaybackPositionAsync(id, partId, position: null, cancellationToken);
-            }
-            UpdateQueuePlaybackPosition(id, versionPartId, position: null);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to clear playback position for '{id}': {ex.Message}");
-        }
-        finally
-        {
-            if (acquiredPersistenceGate)
-            {
-                _progressPersistenceGate.Release();
-            }
-        }
-    }
-
-    private void UpdateQueuePlaybackPosition(Guid mediaId, Guid? partId, TimeSpan? position)
-    {
-        if (partId is null) return;
-        lock (_queueLock)
-        {
-            var versionId = _queue.FirstOrDefault(entry => entry.MediaId == mediaId && entry.VersionPartId == partId)?.VersionId;
-            for (var index = 0; index < _queue.Count; index++)
-            {
-                var entry = _queue[index];
-                if (entry.MediaId != mediaId) continue;
-                if (entry.VersionPartId == partId)
-                    _queue[index] = entry with { PlaybackPosition = position };
-                else if (versionId is not null && entry.VersionId == versionId)
-                    _queue[index] = entry with { PlaybackPosition = null };
-            }
-        }
-    }
     private void AudioPlaybackService_StateChanged(
         object? sender,
         AudioPlaybackStateChangedEventArgs args)
@@ -2402,7 +1818,8 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
                 _activeProgress = null;
                 _pendingResume = null;
             }
-            await ClearStoredPlaybackPositionAsync(completedItem?.MediaId, completedItem?.VersionPartId);
+            if (completedItem is not null)
+                await WritePlaybackProgressAsync(completedItem, null, completed: true);
             token.ThrowIfCancellationRequested();
             SnapshotChanged?.Invoke(this, new(Snapshot));
 
@@ -2544,16 +1961,13 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
     private void SavePlaybackOptions(bool shuffle, AudioRepeatMode repeatMode) => _preferences.Save(shuffle, repeatMode);
 
     private sealed record ActivePlaybackProgress(
-        Guid? MediaId,
-        Guid? VersionPartId,
+        PlaybackQueueEntry Item,
         string FilePath,
         MediaLibraryItemKind Kind,
         double Position,
         double Duration);
 
     private sealed record PendingPlaybackResume(
-        Guid? MediaId,
-        Guid? VersionPartId,
         string FilePath,
         MediaLibraryItemKind Kind,
         double Position);

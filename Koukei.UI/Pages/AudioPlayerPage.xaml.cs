@@ -6,10 +6,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Koukei.Audio;
 using Koukei.Application.Models;
-using Koukei.Application.Services;
 using Koukei.UI.Controls;
 using Koukei.UI.Helpers;
-using Koukei.UI.Navigation;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -32,14 +30,13 @@ public sealed partial class AudioPlayerPage : Page
     private readonly ResourceLoader _resources = new();
     private readonly AudioPlayerSession _session = App.Services.GetRequiredService<AudioPlayerSession>();
     private readonly AudioLyricsPreferenceStore _preferences = App.Services.GetRequiredService<AudioLyricsPreferenceStore>();
-    private readonly MediaContentChangeNotifier _libraryChanges = App.Services.GetRequiredService<MediaContentChangeNotifier>();
     private readonly AudioPlayerPageModel _model;
     private readonly PlaybackCoordinator _queue = App.Services.GetRequiredService<PlaybackCoordinator>();
     private IReadOnlyList<AudioLyricLineViewModel> _lines = Array.Empty<AudioLyricLineViewModel>();
     private AudioLyricsDocument? _document;
     private (long Version, Guid? Id, string? Attachment) _identity;
     private int _activeLine = -1;
-    private bool _loaded, _updating, _seeking, _following = true, _compact, _favoriteBusy;
+    private bool _loaded, _updating, _seeking, _following = true, _compact;
     private long _artworkVersion;
     private string? _actionError;
     private static MainWindow? Shell => App.MainWindow as MainWindow;
@@ -47,12 +44,12 @@ public sealed partial class AudioPlayerPage : Page
     public AudioPlayerPage()
     {
         InitializeComponent();
-        _model = new(_preferences, App.Services.GetRequiredService<IServiceScopeFactory>());
+        _model = new(_preferences);
         PageTitle.Text = T("Title"); LyricsTitle.Text = T("Lyrics");
         LyricsTab.Text = T("Lyrics");
         UpNextTab.Text = Resource("AudioPage_UpNext", "Up next");
         AutomationProperties.SetName(SideTabs, T("Lyrics"));
-        EmptyTitle.Text = T("EmptyTitle"); EmptyBody.Text = T("EmptyBody"); LibraryButton.Content = T("Library");
+        EmptyTitle.Text = T("EmptyTitle"); EmptyBody.Text = T("EmptyBody"); LibraryButton.Content = "Open files";
         FollowButton.Content = T("Follow"); ChooseLyricsButton.Content = T("ChooseLyrics");
         LyricsRetryButton.Content = T("Retry"); RetryButton.Content = T("Retry");
         VolumeLabel.Text = T("Volume");
@@ -87,7 +84,6 @@ public sealed partial class AudioPlayerPage : Page
         _session.MediaChanged += Session_MediaChanged;
         _model.Changed += Model_Changed;
         _preferences.Changed += Preferences_Changed;
-        _libraryChanges.Changed += Library_Changed;
         _queue.PlaybackQueueChanged += Queue_Changed;
         RefreshUpNext();
         RefreshState(); UpdateLayoutMode();
@@ -104,7 +100,6 @@ public sealed partial class AudioPlayerPage : Page
         _session.MediaChanged -= Session_MediaChanged;
         _model.Changed -= Model_Changed;
         _preferences.Changed -= Preferences_Changed;
-        _libraryChanges.Changed -= Library_Changed;
         _queue.PlaybackQueueChanged -= Queue_Changed;
         _model.Dispose();
         _artworkVersion++;
@@ -119,9 +114,6 @@ public sealed partial class AudioPlayerPage : Page
     {
         if (!_model.IsSaving) DispatcherQueue.TryEnqueue(() => { if (_loaded) RefreshMedia(force: true); });
     }
-    private void Library_Changed(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() =>
-    { if (_loaded) RefreshMedia(force: true); });
-
     private void RefreshMedia(bool force = false)
     {
         var item = _session.CurrentItem;
@@ -137,7 +129,7 @@ public sealed partial class AudioPlayerPage : Page
         AutomationProperties.SetName(Artwork, TrackTitle.Text);
         _ = LoadArtworkAsync();
         RefreshUpNext();
-        _ = _model.LoadAsync(_session.Metadata?.FilePath, item?.MediaId, _session.Metadata?.Lyrics, item?.PreferredAttachmentPath);
+        _ = _model.LoadAsync(_session.Metadata?.FilePath ?? item?.FilePath, _session.Metadata?.Lyrics, item?.PreferredAttachmentPath);
         RefreshState();
     }
 
@@ -265,14 +257,6 @@ public sealed partial class AudioPlayerPage : Page
 
     private void RefreshModel()
     {
-        var detail = _model.Detail;
-        FavoriteButton.Visibility = Visible(detail is not null);
-        FavoriteButton.IsEnabled = !_favoriteBusy;
-        FavoriteIcon.Glyph = detail?.IsFavorite == true ? "\uEB52" : "\uEB51";
-        Label(FavoriteButton, detail?.IsFavorite == true ? "Unfavorite" : "Favorite");
-        var album = _session.CurrentItem?.Album ?? _session.Metadata?.Album;
-        AlbumButton.Content = string.IsNullOrWhiteSpace(album) ? T("Collection") : album;
-        AlbumButton.Visibility = Visible(detail?.CollectionId is not null && !_compact);
         if (!ReferenceEquals(_document, _model.Lyrics))
         {
             _document = _model.Lyrics;
@@ -314,11 +298,10 @@ public sealed partial class AudioPlayerPage : Page
         Cover.Width = Cover.Height = (double)Microsoft.UI.Xaml.Application.Current.Resources[_compact ? "KoukeiAudioPageCompactArtworkSize" : "KoukeiDetailCollectionArtworkSize"];
         SecondaryControls.Visibility = Visible(!_compact);
         TrackTitle.MaxLines = _compact ? 1 : 2;
-        AlbumButton.Visibility = Visible(!_compact && _model?.Detail?.CollectionId is not null);
     }
 
     private void Back_Click(object sender, RoutedEventArgs args) => Shell?.ReturnFromAudioPlayer();
-    private void Library_Click(object sender, RoutedEventArgs args) => Shell?.Navigate(typeof(MediaCategoryPage), new MediaLibraryNavigationRoute(MediaLibraryItemKind.Audio, MediaLibraryCategory.Music));
+    private void Library_Click(object sender, RoutedEventArgs args) => Shell?.OpenFiles();
     private void Queue_Click(object sender, RoutedEventArgs args)
     {
         QueueButton.Focus(FocusState.Programmatic);
@@ -380,12 +363,6 @@ public sealed partial class AudioPlayerPage : Page
             var speed = new MenuFlyoutSubItem { Text = T("Speed") }; AddSpeeds(speed.Items); MoreMenu.Items.Add(speed);
             MoreMenu.Items.Add(new MenuFlyoutSeparator());
         }
-        if (_model.Detail is not null)
-        {
-            MoreMenu.Items.Add(MenuItem("Details", OpenDetails));
-            if (_model.Detail.CollectionId is not null) MoreMenu.Items.Add(MenuItem("Collection", OpenAlbum));
-            MoreMenu.Items.Add(MenuItem("AddPlaylist", () => _ = AddPlaylistAsync()));
-        }
         MoreMenu.Items.Add(MenuItem("OpenLocation", () => _ = OpenLocationAsync(), _model.Path is not null));
     }
     private void SpeedMenu_Opening(object sender, object args) { SpeedMenu.Items.Clear(); AddSpeeds(SpeedMenu.Items); }
@@ -431,42 +408,6 @@ public sealed partial class AudioPlayerPage : Page
         if (_model.ErrorKey == "PreferencesReadError") RefreshMedia(force: true); else await _model.ReloadAsync();
     }
 
-    private async void Favorite_Click(object sender, RoutedEventArgs args)
-    {
-        if (_favoriteBusy || _model.Detail is not { } detail) return;
-        _favoriteBusy = true; FavoriteButton.IsEnabled = false;
-        try
-        {
-            using var scope = App.Services.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<IMediaLibraryBus>().SetFavoriteAsync(detail.Id, !detail.IsFavorite);
-            _libraryChanges.Publish();
-        }
-        catch (Exception ex) { if (_loaded) ShowActionError(ex); }
-        finally { _favoriteBusy = false; if (_loaded) FavoriteButton.IsEnabled = true; }
-    }
-    private void Album_Click(object sender, RoutedEventArgs args) => OpenAlbum();
-    private void OpenAlbum()
-    {
-        if (_model.Detail is { CollectionId: { } id } detail)
-            Shell?.Navigate(typeof(MediaCollectionDetailPage), new MediaCollectionNavigationRoute(id, new(MediaLibraryItemKind.Audio, detail.Category)));
-    }
-    private void OpenDetails()
-    {
-        if (_model.Detail is { } detail)
-            Shell?.Navigate(typeof(MediaDetailPage), new MediaDetailNavigationRoute(detail.Id, new MediaLibraryNavigationRoute(MediaLibraryItemKind.Audio, detail.Category)));
-    }
-    private async Task AddPlaylistAsync()
-    {
-        if (_model.Detail is not { } detail) return;
-        try
-        {
-            using var scope = App.Services.CreateScope();
-            var bus = scope.ServiceProvider.GetRequiredService<IPlaylistBus>();
-            var selected = await PlaylistPickerHelper.ChooseOrCreateAsync(XamlRoot, bus, scope.ServiceProvider.GetRequiredService<IMediaLifecycleBus>(), Resource);
-            if (selected is not null) await bus.AddItemsAsync(selected.Id, new[] { detail.Id }, selected.Revision);
-        }
-        catch (Exception ex) { if (_loaded) ShowActionError(ex); }
-    }
     private async Task OpenLocationAsync()
     {
         if (_model.Path is not { } path) return;

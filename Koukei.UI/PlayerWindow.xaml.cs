@@ -1,6 +1,6 @@
-﻿using Koukei.Video;
+using Koukei.Mpv;
+using Koukei.Video;
 using Koukei.Application.Models;
-using Koukei.Application.Services;
 using Koukei.UI.Controls;
 using Koukei.UI.Helpers;
 using Koukei.UI.Services;
@@ -2282,28 +2282,12 @@ public sealed partial class PlayerWindow : Window
     {
         try
         {
-            var thumbnailPath = await MediaThumbnailResolver.ResolveOrCreateAsync(
-                new MediaLibraryItem
-                {
-                    Id = item.MediaId ?? Guid.Empty,
-                    Path = item.FilePath,
-                    Kind = MediaLibraryItemKind.Video,
-                    ThumbnailPath = item.ThumbnailPath
-                },
-                cancellationToken);
-            if (item.MediaId is { } mediaId &&
-                !string.Equals(
-                    item.ThumbnailPath,
-                    thumbnailPath,
-                    StringComparison.OrdinalIgnoreCase))
+            var thumbnailPath = item.ThumbnailPath;
+            if (string.IsNullOrWhiteSpace(thumbnailPath) || !File.Exists(thumbnailPath))
             {
-                using var scope = App.Services.CreateScope();
-                var files = scope.ServiceProvider.GetRequiredService<IMediaFileBus>();
-                await files.SetThumbnailFileAsync(mediaId, thumbnailPath, cancellationToken);
-                _playbackCoordinator.UpdateQueueItemThumbnail(
-                    mediaId,
-                    item.FilePath,
-                    thumbnailPath);
+                var output = PlayerThumbnailPath(item.FilePath, "poster");
+                thumbnailPath = File.Exists(output) ? output :
+                    await _thumbnailService.CreateVideoThumbnailAsync(item.FilePath, output, cancellationToken);
             }
 
             if (cancellationToken.IsCancellationRequested ||
@@ -3461,6 +3445,15 @@ public sealed partial class PlayerWindow : Window
             cancellation.Token);
     }
 
+    private static string PlayerThumbnailPath(string mediaPath, string variant)
+    {
+        var info = new FileInfo(mediaPath);
+        var key = System.Text.Encoding.UTF8.GetBytes($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{variant}");
+        var folder = Path.Combine(DataLocationHelper.CacheLocation, "Thumbnails");
+        Directory.CreateDirectory(folder);
+        return Path.Combine(folder, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(key)) + ".jpg");
+    }
+
     private async Task GenerateSeekPreviewAsync(
         string mediaPath,
         int bucket,
@@ -3471,14 +3464,10 @@ public sealed partial class PlayerWindow : Window
         try
         {
             await Task.Delay(SeekPreviewDebounceDelay, cancellationToken).ConfigureAwait(false);
-            var outputPath = (await MediaThumbnailResolver.GetCacheStemAsync(mediaPath,
-                new("mpv-frame", 1, "seek-preview", 320, 0, TimeSpan.FromSeconds(bucket).Ticks), cancellationToken).ConfigureAwait(false)) + ".jpg";
-            thumbnailPath = File.Exists(outputPath)
-                ? outputPath
-                : await App.Services.GetRequiredService<IDerivedCacheMaintenanceBus>().GenerateAsync(
-                    outputPath, (stagedPath, token) => _thumbnailService.CreateVideoThumbnailAtAsync(
-                        mediaPath, stagedPath, TimeSpan.FromSeconds(bucket), token),
-                    cancellationToken).ConfigureAwait(false);
+            var outputPath = PlayerThumbnailPath(mediaPath, $"seek-{bucket}");
+            if (File.Exists(outputPath)) thumbnailPath = outputPath;
+            else thumbnailPath = await _thumbnailService.CreateVideoThumbnailAtAsync(
+                mediaPath, outputPath, TimeSpan.FromSeconds(bucket), cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -3547,7 +3536,6 @@ public sealed partial class PlayerWindow : Window
 
     private void ShowSeekPreviewImage(string thumbnailPath, int bucket)
     {
-        MediaThumbnailResolver.RecordCacheUse(thumbnailPath);
         var fullPath = Path.GetFullPath(thumbnailPath);
         if (_seekPreviewDisplayedBucket == bucket &&
             string.Equals(_seekPreviewDisplayedPath, fullPath, StringComparison.OrdinalIgnoreCase) &&

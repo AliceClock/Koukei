@@ -1,5 +1,4 @@
 using Koukei.Application.Models;
-using Koukei.Application.Workspaces;
 using Koukei.Application.Playback;
 
 namespace Koukei.Application.Tests;

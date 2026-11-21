@@ -379,3 +379,8 @@ FodyWeavers.xsd
 
 # Isolated synthetic databases and machine-specific benchmark reports.
 .benchmark/
+
+# The native recipe and pinned manifest are maintained source.
+!/build/
+/build/*
+!/build/native-mpv/

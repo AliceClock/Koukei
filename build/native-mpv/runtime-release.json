@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "status": "validated",
+  "extensionAbi": 1,
+  "mpvCommit": "3f1b23abd07464b95f2260880f85a57ea02e641e",
+  "url": "https://github.com/AliceClock/Koukei/releases/download/libmpv-koukei-v1.0.0/koukei-libmpv-win-x64.zip",
+  "sha256": "dbf9b42183d8afae0f90d47a5d0e9629985e42ce237deb87a2961820a904debe",
+  "sourceUrl": "https://github.com/AliceClock/Koukei/releases/download/libmpv-koukei-v1.0.0/corresponding-source.tar.gz",
+  "manifestSha256": "153d3474d3202f52771cd35b0274d33dbde26e488815f4448c6eca8e66f2be4f",
+  "files": {
+    "runtime/libmpv-2.dll": "f8a8c83146da1f43e4507f616081f66b1e6c1f78db3d029b2fec500c1ba11c92",
+    "runtime/vulkan-1.dll": "beef7d1b5d76c36aedd335a62ea28af09a9ba9524f2a4fd0178fbdee6026fd33"
+  }
+}

@@ -10,12 +10,12 @@
             "request": "launch",
             "preLaunchTask": "build (unpackaged debug)",
             // 如果已更改目标框架，请确保更新程序路径。
-            "program": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net8.0-windows10.0.19041.0/win-x64/Koukei.UI.exe",
+            "program": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net10.0-windows10.0.26100.0/win-x64/Koukei.exe",
             "args": [],
-            "cwd": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net8.0-windows10.0.19041.0/win-x64",
+            "cwd": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net10.0-windows10.0.26100.0/win-x64",
             "env": {
-                "KOUKEI_USER_DATA_HOME": "${workspaceFolder}/.benchmark/unpackaged-debug-data",
-                "KOUKEI_UI_STARTUP_DIAGNOSTICS": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net8.0-windows10.0.19041.0/win-x64/startup.log"
+                "KOUKEI_PLAYER_DATA_HOME": "${workspaceFolder}/.benchmark/unpackaged-debug-data",
+                "KOUKEI_UI_STARTUP_DIAGNOSTICS": "${workspaceFolder}/Koukei.UI/bin/UnpackagedDebug/x64/Debug/net10.0-windows10.0.26100.0/win-x64/startup.log"
             },
             // 有关“控制台”字段的详细信息，请参阅 https://aka.ms/VSCode-CS-LaunchJson-Console
             "console": "internalConsole",
