@@ -13,10 +13,8 @@
     <Platforms>x64</Platforms>
     <!-- Direct CLI builds default to the architecture of the bundled native runtimes. -->
     <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
-    <PublishProfile Condition="'$(PublishProfile)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier).pubxml</PublishProfile>
-    <PublishProfile Condition="'$(PublishProfile)' == '' and '$(Platform)' == 'AnyCPU'">win-x64.pubxml</PublishProfile>
-    <PublishProfile Condition="'$(PublishProfile)' == ''">win-$(Platform).pubxml</PublishProfile>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
     <EnableMsixTooling>true</EnableMsixTooling>

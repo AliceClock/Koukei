@@ -25,6 +25,7 @@ if ($packages.Count -ne 1) { throw 'Expected exactly one app MSIX for this versi
 $zip = [IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
 try {
     $names = @($zip.Entries.FullName)
+    if ($names -notcontains 'coreclr.dll') { throw 'The .NET runtime is missing from this package.' }
     $reader = [IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open())
     try { [xml]$actual = $reader.ReadToEnd() } finally { $reader.Dispose() }
     if ($actual.Package.Identity.Name -ne 'AliceClock.Koukei.Player' -or $actual.Package.Identity.Version -ne $Version) {
