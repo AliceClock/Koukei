@@ -20,7 +20,7 @@ public enum VideoMediaTrackKind
     Subtitle
 }
 
-/// <summary>One ffprobe stream, kept in file-index order for persisted track selection.</summary>
+/// <summary>One source stream, kept in file-index order for persisted track selection.</summary>
 public sealed record VideoMediaTrackInfo(
     int FfIndex,
     VideoMediaTrackKind Kind,

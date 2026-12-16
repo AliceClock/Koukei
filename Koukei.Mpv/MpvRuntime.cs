@@ -5,5 +5,5 @@ namespace Koukei.Mpv;
 /// <summary>Validates the native ABI before accepting playback requests.</summary>
 public static class MpvRuntime
 {
-    public static void Validate() => MpvNativeLibraryResolver.ValidateKoukeiRuntime();
+    public static void Validate() => MpvNativeLibraryResolver.ValidateRuntime();
 }

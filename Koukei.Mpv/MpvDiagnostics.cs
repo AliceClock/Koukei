@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Koukei.Mpv.Interop;
+using LibMpv.Managed.Interop;
 
 namespace Koukei.Mpv;
 

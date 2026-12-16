@@ -35,7 +35,7 @@ internal sealed class PlaybackPowerSession : IDisposable
         var error = PowerRegisterSuspendResumeNotification(2, ref parameters, out _registration);
         if (error != 0) { _request.Dispose(); throw new Win32Exception((int)error); }
         playback.SnapshotChanged += Changed;
-        PlayerWindow.PlaybackVisibilityChanged += VisibilityChanged;
+        VideoPlayerView.PlaybackVisibilityChanged += VisibilityChanged;
         Update(playback.Snapshot);
     }
     private uint Notification(IntPtr context, uint type, IntPtr setting)
@@ -61,7 +61,7 @@ internal sealed class PlaybackPowerSession : IDisposable
         var video = state.Video?.Status == VideoPlaybackStatus.Playing;
         var system = video || state.Audio?.Status == AudioPlaybackStatus.Playing;
         Set(1, system, ref _system);
-        Set(0, video && PlayerWindow.IsVideoVisible, ref _display);
+        Set(0, video && VideoPlayerView.IsVideoVisible, ref _display);
     }
     private void Set(int type, bool enabled, ref bool current)
     {
@@ -74,7 +74,7 @@ internal sealed class PlaybackPowerSession : IDisposable
     {
         if (_disposed) return; _disposed = true;
         _lifetime.Cancel();
-        _playback.SnapshotChanged -= Changed; PlayerWindow.PlaybackVisibilityChanged -= VisibilityChanged;
+        _playback.SnapshotChanged -= Changed; VideoPlayerView.PlaybackVisibilityChanged -= VisibilityChanged;
         if (_registration != IntPtr.Zero) { PowerUnregisterSuspendResumeNotification(_registration); _registration = IntPtr.Zero; }
         Set(0, false, ref _display); Set(1, false, ref _system); _request.Dispose(); _lifetime.Dispose();
     }

@@ -1,0 +1,11 @@
+{
+  "name": "koukei-brand-tools",
+  "private": true,
+  "scripts": {
+    "export": "node export-brand-assets.cjs",
+    "check": "node export-brand-assets.cjs --check"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2"
+  }
+}

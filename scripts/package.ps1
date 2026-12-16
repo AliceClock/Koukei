@@ -12,7 +12,7 @@ try {
     $updated = $original -replace '(?s)(<Identity\b[^>]*?\bVersion=")[^"]+(")', ('${1}' + $Version + '${2}')
     [IO.File]::WriteAllText($manifest, $updated)
     dotnet build (Join-Path $root 'Koukei.UI/Koukei.UI.csproj') -c $Configuration -p:Platform=x64 -p:RuntimeIdentifier=win-x64 `
-        -p:AppxBundle=Never -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:WindowsAppSDKSelfContained=true `
+        -p:WindowsPackageType=MSIX -p:AppxBundle=Never -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:WindowsAppSDKSelfContained=true `
         "-p:AppxPackageDir=$destination\"
     if ($LASTEXITCODE -ne 0) { throw 'MSIX build failed.' }
 } finally {
@@ -31,8 +31,26 @@ try {
     if ($actual.Package.Identity.Name -ne 'AliceClock.Koukei.Player' -or $actual.Package.Identity.Version -ne $Version) {
         throw 'Unexpected package identity or version.'
     }
-    if ($names -notcontains 'Koukei.exe' -or $names -notcontains 'ffmpeg/win-x64/avcodec-62.dll') { throw 'The app or FFmpeg is missing.' }
-    if ($names -notcontains 'mpv/win-x64/libmpv-2.dll') { throw 'Koukei libmpv runtime is missing.' }
+    if ($names -notcontains 'Koukei.exe') { throw 'The app executable is missing.' }
+    if ($names -match '^ffmpeg/|(^|/)((?:ffmpeg|ffprobe)(?:\.exe)?|Koukei\.Ffmpeg\.dll|FFmpeg\.AutoGen[^/]*\.dll|(?:avcodec|avformat|avdevice|avfilter|avutil|swresample|swscale)-\d+\.dll)$') {
+        throw 'An obsolete standalone FFmpeg dependency leaked into the package.'
+    }
+    if ($names -match '^mpv/win-x64/') { throw 'An obsolete private libmpv runtime leaked into the package.' }
+    if ($names -notcontains 'libmpv-2.dll' -and $names -notcontains 'runtimes/win-x64/native/libmpv-2.dll') {
+        throw 'The standard libmpv native runtime package is missing.'
+    }
+    if ($names -notcontains 'LibMpv.Managed.dll') { throw 'Independent managed libmpv wrapper is missing.' }
+    if ($names -notcontains 'licenses/LibMpv.Managed.LICENSE.txt' -or $names -notcontains 'licenses/LibMpv.Managed.NOTICES.txt') {
+        throw 'Independent managed libmpv license notices are missing.'
+    }
+    foreach ($notice in @('LICENSES.md', 'RUNTIME.md', 'runtime.sha256', 'corresponding-source.tar.xz', 'corresponding-source.tar.xz.sha256', 'sources.lock.tsv', 'build-environment.txt', 'toolchain-packages.tsv')) {
+        if ($names -notcontains "libmpv-notices/$notice") { throw "Native libmpv distribution notice is missing: $notice" }
+    }
+    foreach ($component in @('mpv', 'ffmpeg')) {
+        if (-not ($names -match "^libmpv-notices/licenses/$component/[^/]+")) {
+            throw "Native libmpv component licenses are missing: $component"
+        }
+    }
     if ($names -contains 'Koukei.Data.dll') { throw 'The library database assembly leaked into Koukei.' }
 } finally { $zip.Dispose() }
 $output = Join-Path $destination "Koukei-$Version-win-x64.msix"

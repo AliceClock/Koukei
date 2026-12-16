@@ -11,10 +11,11 @@ public sealed partial class PlaybackCoordinator
         IReadOnlyList<VideoTrackInfo> Tracks);
     private RecoverySnapshot? _recovery;
     private bool _suspended;
-    private (Guid? Media, Guid? Version, Guid? Part, string Path)? _synchronizationKey;
+    private (Guid? Media, Guid? Version, Guid? Part, string Path, Guid? Request)? _synchronizationKey;
 
     public async Task SuspendAsync(CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         PlaybackSnapshot snapshot;
         PlaybackQueueEntry? item;
         lock (_queueLock)
@@ -22,7 +23,7 @@ public sealed partial class PlaybackCoordinator
             if (_suspended) return;
             _suspended = true;
             snapshot = Snapshot;
-            item = _currentIndex >= 0 && _currentIndex < _queue.Count ? _queue[_currentIndex] : null;
+            item = _queue.Current;
         }
         (_audioPlaybackService as IAudioPlaybackLifecycle)?.SetOutputRecoverySuspended(true);
         CancelActivation();
@@ -52,8 +53,9 @@ public sealed partial class PlaybackCoordinator
 
     public async Task ResumeAsync(CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         RecoverySnapshot? recovery;
-        CancellationTokenSource activation;
+        ActivationRequest activation;
         lock (_queueLock)
         {
             if (!_suspended) return;
@@ -70,7 +72,7 @@ public sealed partial class PlaybackCoordinator
             {
                 await _playbackGate.WaitAsync(activation.Token);
                 entered = true;
-                if (_currentIndex < 0 || _currentIndex >= _queue.Count || _queue[_currentIndex].QueueEntryId != recovery.Item.QueueEntryId) return;
+                if (_queue.Current?.QueueEntryId != recovery.Item.QueueEntryId) return;
                 await ActivateItemAsync(recovery.Item, PlayerActivationIntent.BackgroundContinuation, activation.Token, recovery);
             }
             finally

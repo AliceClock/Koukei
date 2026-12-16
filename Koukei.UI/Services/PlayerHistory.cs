@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Koukei.UI.Helpers;
+using Koukei.Application.Playback;
 using KoukeiSonar.Exchange;
 
 namespace Koukei.UI.Services;
@@ -16,12 +16,14 @@ internal sealed record RecentFile(string Path, long? PositionTicks, DateTimeOffs
     public string Name => System.IO.Path.GetFileName(Path);
 }
 
-internal sealed class PlayerHistory(PlaybackExchange exchange) : IPlaybackHistory
+internal sealed class PlayerHistory(PlaybackExchange exchange, IPlayerOptions options, string directory) : IPlaybackHistory
 {
     private sealed record Session(Guid Id, DateTimeOffset StartedAt, long Sequence, bool Completed);
     private readonly Dictionary<Guid, Session> _sessions = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private static string HistoryPath => Path.Combine(DataLocationHelper.UserDataLocation, "recent-files.json");
+    private string HistoryPath => Path.Combine(directory, "recent-files.json");
+    private Guid? _recording;
+    private string? _recordingPath;
 
     public IReadOnlyList<RecentFile> ReadRecent()
     {
@@ -36,6 +38,50 @@ internal sealed class PlayerHistory(PlaybackExchange exchange) : IPlaybackHistor
             Debug.WriteLine(ex);
             return [];
         }
+    }
+
+    public Task ClearRecentAsync() => RemoveAsync(_ => true);
+    public Task ForgetAsync(string path) => RemoveAsync(item => PathEquals(path, item.Path));
+
+    public async Task RemoveUnavailableAsync()
+    {
+        // A disconnected share or removable disk must not wipe its history.
+        var files = ReadRecent();
+        var missing = await Task.Run(() => files.Where(item => IsMissing(item.Path)).ToHashSet());
+        await RemoveAsync(missing.Contains);
+    }
+
+    private static bool IsMissing(string path)
+    {
+        try { File.GetAttributes(path); return false; }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return Directory.Exists(Path.GetPathRoot(path)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+    }
+
+    private async Task RemoveAsync(Func<RecentFile, bool> remove)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var before = ReadRecent();
+            var after = before.Where(item => !remove(item)).ToArray();
+            if (after.Length != before.Count) await PlaybackExchange.WriteAsync(HistoryPath, after);
+            if (_recordingPath is { } path && !after.Any(item => PathEquals(path, item.Path)))
+                _recording = null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task ChangeTrackingAsync(Action update)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            update();
+            if (!options.Current.RecordHistory) _recording = null;
+        }
+        finally { _gate.Release(); }
     }
 
     public Task StartedAsync(PlaybackQueueEntry entry, TimeSpan? position) => SaveAsync(entry, position, UpdateKind.Started);
@@ -64,6 +110,14 @@ internal sealed class PlayerHistory(PlaybackExchange exchange) : IPlaybackHistor
             }
             else if (entry.RequestId is null)
             {
+                if (!options.Current.RecordHistory) return;
+                if (kind == UpdateKind.Started)
+                {
+                    _recording = entry.QueueEntryId;
+                    _recordingPath = entry.FilePath;
+                }
+                // A late timer, EOF or shutdown save cannot resurrect a deleted entry.
+                if (_recording != entry.QueueEntryId) return;
                 var ticks = position?.Ticks;
                 var records = ReadRecent();
                 var previous = records.FirstOrDefault(item => PathEquals(item.Path, entry.FilePath));

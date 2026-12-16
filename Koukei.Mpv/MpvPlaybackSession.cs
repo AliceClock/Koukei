@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Koukei.Mpv.Interop;
+using LibMpv.Managed.Interop;
 
 namespace Koukei.Mpv;
 
@@ -32,7 +33,7 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
         SessionId = sessionId;
         _observedProperties = observedProperties.ToArray();
         MpvNativeLibraryResolver.EnsureRegistered();
-        MpvNativeLibraryResolver.ValidateKoukeiRuntime();
+        MpvNativeLibraryResolver.ValidateRuntime();
         _handle = MpvNative.MpvCreate();
         if (_handle.Handle == IntPtr.Zero) throw new InvalidOperationException("mpv_create failed.");
         try
@@ -73,6 +74,21 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
         }
     }
 
+    internal void RefreshProperties(ReadOnlySpan<string> names)
+    {
+        lock (_nativeGate)
+        {
+            if (_closing) return;
+            foreach (var name in names)
+            {
+                var pointer = MpvNative.MpvGetPropertyStringPointer(_handle, name);
+                if (pointer == IntPtr.Zero) _properties.TryRemove(name, out _);
+                else try { _properties[name] = Marshal.PtrToStringUTF8(pointer) ?? ""; }
+                    finally { MpvNative.MpvFree(pointer); }
+            }
+        }
+    }
+
     private void RunEvents()
     {
         try
@@ -86,17 +102,7 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
                 if (native.EventId == MpvEventId.LogMessage) { _diagnostics.Record(native.Data); continue; }
                 if (native.EventId == MpvEventId.QueueOverflow)
                 {
-                    lock (_nativeGate)
-                    {
-                        if (_closing) break;
-                        foreach (var name in _observedProperties)
-                        {
-                            var pointerValue = MpvNative.MpvGetPropertyStringPointer(_handle, name);
-                            if (pointerValue == IntPtr.Zero) _properties.TryRemove(name, out _);
-                            else try { _properties[name] = Marshal.PtrToStringUTF8(pointerValue) ?? ""; }
-                                finally { MpvNative.MpvFree(pointerValue); }
-                        }
-                    }
+                    RefreshProperties(_observedProperties);
                     foreach (var completion in _commands.Values) completion.TrySetException(new MpvException("The native event queue overflowed; command outcome is unknown."));
                     _commands.Clear();
                 }

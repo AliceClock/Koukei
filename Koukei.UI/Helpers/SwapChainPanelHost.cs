@@ -26,7 +26,7 @@ internal static class SwapChainPanelHost
         panel.As<ISwapChainPanelNative>().SetSwapChain(swapChain);
     }
 
-    private static void TrySetSwapChainScaleTransform(
+    internal static void TrySetSwapChainScaleTransform(
         IntPtr swapChain,
         double compositionScaleX,
         double compositionScaleY)
@@ -34,8 +34,7 @@ internal static class SwapChainPanelHost
         var swapChain2 = IntPtr.Zero;
         try
         {
-            var interfaceId = SwapChain2InterfaceId;
-            if (Marshal.QueryInterface(swapChain, ref interfaceId, out swapChain2) != 0 ||
+            if (Marshal.QueryInterface(swapChain, in SwapChain2InterfaceId, out swapChain2) != 0 ||
                 swapChain2 == IntPtr.Zero)
             {
                 return;

@@ -4,9 +4,10 @@
   </Configurations>
   <Project Path="Koukei.Application/Koukei.Application.csproj" />
   <Project Path="Koukei.Audio/Koukei.Audio.csproj" />
-  <Project Path="Koukei.Ffmpeg/Koukei.Ffmpeg.csproj" />
   <Project Path="Koukei.Mpv/Koukei.Mpv.csproj" />
   <Project Path="Koukei.Video/Koukei.Video.csproj" />
-  <Project Path="Koukei.UI/Koukei.UI.csproj" />
+  <Project Path="Koukei.UI/Koukei.UI.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="tests/Koukei.Application.Tests/Koukei.Application.Tests.csproj" />
 </Solution>

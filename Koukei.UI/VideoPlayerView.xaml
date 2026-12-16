@@ -1,0 +1,1161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Koukei.UI.VideoPlayerView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Koukei.UI.Controls"
+    xmlns:helpers="using:Koukei.UI.Helpers"
+    xmlns:local="using:Koukei.UI"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <!--
+        In-window video player: hosted by the main window, covering it title bar included while it plays.
+        Video stays on a dark stage in every app theme; high contrast still applies its system colours.
+    -->
+    <Grid
+        x:Name="RootPanel"
+        x:Uid="PlayerWindow_Surface"
+        RequestedTheme="Dark"
+        Background="Transparent"
+        GotFocus="RootPanel_GotFocus"
+        IsTabStop="True"
+        LostFocus="RootPanel_LostFocus"
+        SizeChanged="RootPanel_SizeChanged">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <!-- Suppress tool reflections over video while retaining the optical playback rim. -->
+                <Visibility x:Key="KoukeiToolGlassVisibility">Collapsed</Visibility>
+                <SolidColorBrush x:Key="SliderTrackFill" Color="{ThemeResource SystemColorGrayTextColor}" />
+                <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="{ThemeResource SystemColorWindowTextColor}" />
+                <SolidColorBrush x:Key="SliderTrackValueFill" Color="{ThemeResource SystemAccentColor}" />
+                <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="{ThemeResource SystemAccentColor}" />
+                <SolidColorBrush x:Key="SliderThumbFill" Color="{ThemeResource SystemColorWindowTextColor}" />
+                <SolidColorBrush x:Key="SliderThumbFillPointerOver" Color="{ThemeResource SystemColorWindowTextColor}" />
+                <SolidColorBrush x:Key="SliderThumbBackground" Color="{ThemeResource SystemColorWindowTextColor}" />
+                <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="{ThemeResource SystemColorWindowTextColor}" />
+                <Style x:Key="PlayerIconButtonStyle" TargetType="Button" BasedOn="{StaticResource KoukeiIconButtonStyle}">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusRound}" />
+                    <Setter Property="Foreground" Value="{ThemeResource KoukeiOnImageTextBrush}" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="FontSize" Value="{StaticResource KoukeiTransportGlyphSize}" />
+                </Style>
+                <Style x:Key="PlayerTextButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerIconButtonStyle}">
+                    <Setter Property="Width" Value="Auto" />
+                    <Setter Property="MinWidth" Value="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+                    <Setter Property="Padding" Value="{StaticResource KoukeiControlPadding}" />
+                </Style>
+                <Style x:Key="PlayerVolumeSliderStyle" TargetType="Slider">
+                    <Setter Property="MinWidth" Value="{StaticResource KoukeiControlTargetSize}" />
+                    <Setter Property="Height" Value="{StaticResource KoukeiVideoVolumeTrackHeight}" />
+                    <Setter Property="Background" Value="{StaticResource SliderTrackFill}" />
+                    <Setter Property="Foreground" Value="{ThemeResource KoukeiTimelineProgressBrush}" />
+                </Style>
+                <!-- A tinted surface keeps moving frames readable without blurring the swap chain. -->
+                <Style x:Key="PlayerSurfaceStyle" TargetType="Grid" BasedOn="{StaticResource KoukeiFrostedPanelStyle}">
+                    <Setter Property="Background" Value="{ThemeResource KoukeiVideoControlBarBrush}" />
+                </Style>
+                <Style x:Key="PlayerFlyoutStyle" TargetType="FlyoutPresenter" BasedOn="{StaticResource KoukeiFloatingPresenterStyle}">
+                    <Setter Property="RequestedTheme" Value="Dark" />
+                    <Setter Property="Padding" Value="{StaticResource KoukeiControlPadding}" />
+                    <Setter Property="CornerRadius" Value="{ThemeResource KoukeiGroupRadius}" />
+                </Style>
+                <Style x:Key="PlayerMenuStyle" TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource KoukeiFloatingPresenterStyle}">
+                    <Setter Property="RequestedTheme" Value="Dark" />
+                    <Setter Property="FontFamily" Value="{StaticResource KoukeiFontFamily}" />
+                    <Setter Property="CornerRadius" Value="{ThemeResource KoukeiGroupRadius}" />
+                </Style>
+                <Style x:Key="SkipArcStyle" TargetType="Path">
+                    <Setter Property="Width" Value="{StaticResource KoukeiVideoSkipIconSize}" />
+                    <Setter Property="Height" Value="{StaticResource KoukeiVideoSkipIconSize}" />
+                    <Setter Property="StrokeThickness" Value="1.5" />
+                    <Setter Property="StrokeLineJoin" Value="Round" />
+                    <Setter Property="StrokeStartLineCap" Value="Round" />
+                    <Setter Property="StrokeEndLineCap" Value="Round" />
+                    <Setter Property="IsHitTestVisible" Value="False" />
+                </Style>
+                <Style x:Key="SkipSecondsStyle" TargetType="TextBlock">
+                    <Setter Property="FontFamily" Value="{StaticResource KoukeiSemiboldFontFamily}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="FontSize" Value="{StaticResource KoukeiCaptionFontSize}" />
+                    <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+                    <Setter Property="HorizontalAlignment" Value="Center" />
+                </Style>
+            </ResourceDictionary>
+        </Grid.Resources>
+
+        <Grid
+            Background="{ThemeResource KoukeiVideoCanvasBrush}"
+            IsHitTestVisible="False" />
+
+        <SwapChainPanel
+            x:Name="VideoPanel"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch" />
+        <Grid x:Name="MiniVideoSurface" Visibility="Collapsed" IsHitTestVisible="False" />
+
+        <Grid
+            x:Name="AudioFallbackPanel"
+            Background="{ThemeResource KoukeiVideoCanvasBrush}">
+            <StackPanel
+                Margin="{StaticResource KoukeiPlayerStageMargin}"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="{StaticResource KoukeiSpace12}">
+                <Image
+                    Width="{StaticResource KoukeiTransportPlayButtonSize}"
+                    Height="{StaticResource KoukeiTransportPlayButtonSize}"
+                    HorizontalAlignment="Center"
+                    AutomationProperties.AccessibilityView="Raw"
+                    Source="ms-appx:///Assets/Koukei-icon.svg" />
+                <TextBlock
+                    x:Uid="PlayerWindow_Brand"
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource KoukeiSectionTitleTextStyle}"
+                    Foreground="{ThemeResource KoukeiOnImageTextBrush}" />
+                <TextBlock
+                    x:Name="AudioTitleText"
+                    x:Uid="PlayerWindow_Ready"
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource KoukeiListTitleTextStyle}"
+                    Foreground="{ThemeResource KoukeiVideoMutedBrush}"
+                    MaxLines="2"
+                    TextAlignment="Center"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
+
+        <Grid
+            x:Name="OverlayRoot"
+            Background="Transparent">
+            <TextBlock
+                x:Name="TitleText"
+                Visibility="Collapsed" />
+
+            <Grid
+                x:Name="PauseOverlay"
+                IsHitTestVisible="False">
+                <Grid
+                    x:Name="PauseOverlayVisual"
+                    x:Uid="PlayerWindow_PauseOverlay"
+                    Width="{StaticResource KoukeiPlayerPauseBadgeSize}"
+                    Height="{StaticResource KoukeiPlayerPauseBadgeSize}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource PlayerSurfaceStyle}"
+                    CornerRadius="{StaticResource KoukeiRadiusRound}"
+                    Visibility="Collapsed">
+                    <FontIcon
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontFamily="Segoe Fluent Icons"
+                        FontSize="{StaticResource KoukeiPlayerPauseGlyphSize}"
+                        Foreground="{ThemeResource KoukeiOnImageTextBrush}"
+                        Glyph="&#xF8AE;" />
+                </Grid>
+            </Grid>
+
+            <Border
+                x:Name="ChromeTopFade"
+                Height="{StaticResource KoukeiVideoTopFadeHeight}"
+                VerticalAlignment="Top"
+                Background="{ThemeResource KoukeiVideoTopFadeBrush}"
+                IsHitTestVisible="False" />
+            <Border
+                x:Name="ChromeBottomFade"
+                Height="{StaticResource KoukeiVideoBottomFadeHeight}"
+                VerticalAlignment="Bottom"
+                Background="{ThemeResource KoukeiVideoBottomFadeBrush}"
+                IsHitTestVisible="False" />
+
+            <Grid
+                x:Name="ControlBar"
+                MinHeight="{StaticResource KoukeiVideoControlBarMinHeight}"
+                MaxWidth="{StaticResource KoukeiVideoControlBarMaxWidth}"
+                Margin="{StaticResource KoukeiVideoControlBarMargin}"
+                Padding="{StaticResource KoukeiCardPadding}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Bottom"
+                Style="{StaticResource PlayerSurfaceStyle}"
+                CornerRadius="{ThemeResource KoukeiPanelRadius}"
+                PointerEntered="ControlBar_PointerEntered"
+                PointerExited="ControlBar_PointerExited">
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="SeekRow" Height="Auto" MinHeight="{StaticResource KoukeiControlTargetSize}" />
+                    <RowDefinition x:Name="ControlsRow" Height="Auto" MinHeight="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
+                </Grid.RowDefinitions>
+
+                <Grid
+                    Grid.Row="0"
+                    MinHeight="{StaticResource KoukeiControlTargetSize}"
+                    ColumnSpacing="{StaticResource KoukeiSpace12}"
+                    VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="CurrentTimeText"
+                        MinWidth="44"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource KoukeiTransportTimeTextStyle}"
+                        Foreground="{ThemeResource KoukeiTextSecondaryBrush}"
+                        Text="0:00"
+                        TextAlignment="Left" />
+                    <controls:PlayerSeekBar
+                        x:Name="PlaybackSeekBar"
+                        x:Uid="PlayerWindow_SeekBar"
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        IsEnabled="False"
+                        ChapterInvoked="PlaybackSeekBar_ChapterInvoked"
+                        PreviewDismissed="PlaybackSeekBar_PreviewDismissed"
+                        PreviewRequested="PlaybackSeekBar_PreviewRequested"
+                        SeekCanceled="PlaybackSeekBar_SeekCanceled"
+                        SeekCompleted="PlaybackSeekBar_SeekCompleted"
+                        SeekStarted="PlaybackSeekBar_SeekStarted"
+                        ValueChanged="PlaybackSeekBar_ValueChanged" />
+                    <TextBlock
+                        x:Name="DurationText"
+                        SizeChanged="DurationText_SizeChanged"
+                        Grid.Column="2"
+                        MinWidth="44"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource KoukeiTransportTimeTextStyle}"
+                        Foreground="{ThemeResource KoukeiTextSecondaryBrush}"
+                        Text="0:00"
+                        TextAlignment="Right" />
+                </Grid>
+
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel
+                        Grid.Column="0"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="{StaticResource KoukeiSpace4}">
+                        <Button
+                            x:Name="PlaylistButton"
+                            x:Uid="PlayerWindow_PlaylistButton"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="PlaylistButton_Click">
+                            <FlyoutBase.AttachedFlyout>
+                                <Flyout
+                                    x:Name="VideoPlaylistFlyout"
+                                    FlyoutPresenterStyle="{StaticResource PlayerFlyoutStyle}"
+                                    Placement="TopEdgeAlignedLeft"
+                                    Closed="PlayerFlyout_Closed"
+                                    Opened="PlayerFlyout_Opened">
+                                    <Grid x:Name="PlaylistFlyoutContent" RequestedTheme="Dark"
+                                          Width="{StaticResource KoukeiVideoQueueWidth}"
+                                          MaxHeight="{StaticResource KoukeiVideoQueueMaxHeight}"
+                                          RowSpacing="{StaticResource KoukeiSpace12}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Grid ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="2" x:Uid="LocalQueueOptions" Click="QueueCommands_Click" Style="{StaticResource KoukeiIconButtonStyle}">
+                                                <FontIcon Glyph="&#xE712;"/>
+                                            </Button>
+                                            <TextBlock
+                                                x:Uid="PlayerWindow_PlaylistTitle"
+                                                Style="{StaticResource KoukeiSectionTitleTextStyle}"
+                                                AutomationProperties.HeadingLevel="Level2" />
+                                            <TextBlock
+                                                x:Name="VideoPlaylistCountText"
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource KoukeiTimeCodeTextStyle}"
+                                                AutomationProperties.LiveSetting="Polite" />
+                                        </Grid>
+                                        <ListView
+                                            x:Name="VideoPlaylistList"
+                                            x:Uid="PlayerWindow_PlaylistList"
+                                            Grid.Row="1"
+                                            ContainerContentChanging="VideoPlaylistList_ContainerContentChanging"
+                                            IsItemClickEnabled="True"
+                                            ItemClick="VideoPlaylistList_ItemClick"
+                                            ItemsSource="{x:Bind PlaybackQueue}"
+                                            ItemContainerStyle="{StaticResource KoukeiQueueRowStyle}"
+                                            PreviewKeyDown="VideoPlaylistList_PreviewKeyDown"
+                                            Padding="0"
+                                            SelectionMode="None">
+                                            <ListView.ItemContainerTransitions>
+                                                <TransitionCollection>
+                                                    <RepositionThemeTransition IsStaggeringEnabled="False" />
+                                                </TransitionCollection>
+                                            </ListView.ItemContainerTransitions>
+                                            <ListView.ItemTemplate>
+                                                <DataTemplate x:DataType="local:PlayerQueueItem">
+                                                    <Grid MinHeight="{StaticResource KoukeiVideoQueueItemMinHeight}" ColumnSpacing="{StaticResource KoukeiSpace8}" AutomationProperties.Name="{x:Bind Title, Mode=OneWay}">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border
+                                                            Grid.ColumnSpan="4"
+                                                            Background="{ThemeResource KoukeiQueueCurrentBrush}"
+                                                            CornerRadius="{StaticResource KoukeiRadiusControl}"
+                                                            Visibility="{x:Bind CurrentIndicatorVisibility, Mode=OneWay}" />
+                                                        <Border
+                                                            x:Uid="PlayerWindow_CurrentQueueItemIndicator"
+                                                            Width="3"
+                                                            HorizontalAlignment="Left"
+                                                            Background="{ThemeResource KoukeiAccentBrush}"
+                                                            CornerRadius="2"
+                                                            Visibility="{x:Bind CurrentIndicatorVisibility, Mode=OneWay}" />
+                                                        <Grid Width="{StaticResource KoukeiSpace24}">
+                                                            <FontIcon
+                                                                Foreground="{ThemeResource KoukeiAccentBrush}" FontSize="{StaticResource KoukeiStatusGlyphSize}"
+                                                                Glyph="&#xE768;"
+                                                                Visibility="{x:Bind CurrentIndicatorVisibility, Mode=OneWay}" />
+                                                        </Grid>
+                                                        <Border Grid.Column="1"
+                                                                Width="{StaticResource KoukeiVideoQueueThumbnailWidth}"
+                                                                Height="{StaticResource KoukeiVideoQueueThumbnailHeight}"
+                                                                Background="{ThemeResource KoukeiVideoSubtleBrush}"
+                                                                CornerRadius="{StaticResource KoukeiRadiusSmall}">
+                                                            <controls:ArtworkPlaceholder
+                                                                CornerRadius="{StaticResource KoukeiRadiusSmall}"
+                                                                IsVideo="{x:Bind IsVideo}" ImageStretch="Uniform"
+                                                                Source="{x:Bind ThumbnailSource, Mode=OneWay}"
+                                                                PlaceholderOpacity="{ThemeResource KoukeiListPlaceholderOpacity}"
+                                                                AutomationProperties.AccessibilityView="Raw" />
+                                                        </Border>
+                                                        <TextBlock
+                                                            x:Name="VideoQueueTitle" Grid.Column="2"
+                                                            VerticalAlignment="Center"
+                                                            Style="{x:Bind helpers:QueueRowActions.TitleStyle(CurrentIndicatorVisibility), Mode=OneWay}"
+                                                            Text="{x:Bind Title, Mode=OneWay}"
+                                                            helpers:LongTextToolTip.FullText="{x:Bind TitleToolTipText, Mode=OneWay}" />
+                                                        <Button
+                                                            x:Name="VideoQueueMoreButton"
+                                                            x:Uid="QueueItem_More"
+                                                            Grid.Column="3"
+                                                            VerticalAlignment="Center"
+                                                            Style="{StaticResource KoukeiQueueIconButtonStyle}"
+                                                            Click="VideoQueueMoreButton_Click">
+                                                            <FontIcon Glyph="&#xE712;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                                                        </Button>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ListView.ItemTemplate>
+                                        </ListView>
+                                    </Grid>
+                                </Flyout>
+                            </FlyoutBase.AttachedFlyout>
+                            <FontIcon Glyph="&#xE8FD;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                        </Button>
+                        <Button
+                            x:Name="AudioTrackButton"
+                            x:Uid="PlayerWindow_AudioTrackButton"
+                            Visibility="Collapsed"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="AudioTrackButton_Click">
+                            <SymbolIcon Symbol="Audio" />
+                        </Button>
+                        <Button
+                            x:Name="MediaInfoButton"
+                            x:Uid="PlayerWindow_MediaInfoButton"
+                            Visibility="Collapsed"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="MediaInfoButton_Click">
+                            <FontIcon
+                                FontFamily="Segoe Fluent Icons"
+                                Glyph="&#xE946;" />
+                        </Button>
+                        <Button
+                            x:Name="MuteButton"
+                            x:Uid="PlayerWindow_MuteButton"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="MuteButton_Click">
+                            <FlyoutBase.AttachedFlyout>
+                                <Flyout
+                                    x:Name="VolumeFlyout"
+                                    Placement="Top"
+                                    ShowMode="Transient"
+                                    Closed="PlayerFlyout_Closed"
+                                    Opened="PlayerFlyout_Opened">
+                                    <Flyout.FlyoutPresenterStyle>
+                                        <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource PlayerFlyoutStyle}">
+                                            <Setter Property="MinWidth" Value="{StaticResource KoukeiTransportPlayButtonSize}" />
+                                            <Setter Property="CornerRadius" Value="{ThemeResource KoukeiPanelRadius}" />
+                                        </Style>
+                                    </Flyout.FlyoutPresenterStyle>
+                                    <Grid RowSpacing="{StaticResource KoukeiSpace4}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock
+                                            x:Name="VolumeValueText"
+                                            HorizontalAlignment="Center"
+                                            Style="{StaticResource KoukeiTransportTimeTextStyle}"
+                                            Foreground="{ThemeResource KoukeiVideoMutedBrush}"
+                                            Text="100%" />
+                                        <Slider
+                                            x:Name="VolumeSlider"
+                                            x:Uid="PlayerWindow_VolumeSlider"
+                                            Grid.Row="1"
+                                            HorizontalAlignment="Center"
+                                            Maximum="100"
+                                            Minimum="0"
+                                            Orientation="Vertical"
+                                            Style="{StaticResource PlayerVolumeSliderStyle}"
+                                            ValueChanged="VolumeSlider_ValueChanged" />
+                                    </Grid>
+                                </Flyout>
+                            </FlyoutBase.AttachedFlyout>
+                            <FontIcon x:Name="VolumeIcon" Glyph="&#xE767;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel
+                        x:Name="CenterPlaybackControls"
+                        Grid.Column="1"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="{StaticResource KoukeiSpace8}">
+                        <Button
+                            x:Name="ShuffleButton"
+                            x:Uid="PlayerWindow_ShuffleButton"
+                            Visibility="Collapsed"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="ShuffleButton_Click">
+                            <Grid Width="22" Height="24">
+                                <FontIcon
+                                    x:Name="ShuffleInactiveIcon"
+                                    Height="20"
+                                    VerticalAlignment="Top"
+                                    FontSize="{StaticResource KoukeiTransportGlyphSize}"
+                                    Foreground="{ThemeResource KoukeiOnImageTextBrush}"
+                                    Glyph="&#xE8B1;" />
+                                <Grid
+                                    x:Name="ShuffleActiveIcon"
+                                    Visibility="Collapsed">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="20" />
+                                        <RowDefinition Height="4" />
+                                    </Grid.RowDefinitions>
+                                    <FontIcon
+                                        Height="20"
+                                        FontSize="{StaticResource KoukeiTransportGlyphSize}"
+                                        Foreground="{ThemeResource KoukeiAccentBrush}"
+                                        Glyph="&#xE8B1;" />
+                                    <Ellipse
+                                        Grid.Row="1"
+                                        Width="4"
+                                        Height="4"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Fill="{ThemeResource KoukeiAccentBrush}" />
+                                </Grid>
+                            </Grid>
+                        </Button>
+                        <Button
+                            x:Name="PreviousButton"
+                            x:Uid="PlayerWindow_PreviousButton"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="PreviousButton_Click">
+                            <FontIcon FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xF8AC;" />
+                        </Button>
+                        <Button
+                            x:Name="RewindButton"
+                            x:Uid="PlayerWindow_RewindButton"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="RewindButton_Click">
+                            <Grid>
+                                <Path Style="{StaticResource SkipArcStyle}" Stroke="{Binding Foreground, ElementName=RewindStepText}"
+                                      Data="M 13,3.5 A 10.5,10.5 0 1 1 5.4,6.8 M 16.5,0.8 L 13,3.5 L 16.5,6.2" AutomationProperties.AccessibilityView="Raw" />
+                                <Viewbox MaxWidth="{StaticResource KoukeiSpace16}" MaxHeight="{StaticResource KoukeiSpace16}"
+                                         Margin="0,2,0,0" StretchDirection="DownOnly">
+                                    <TextBlock x:Name="RewindStepText" Text="10" Style="{StaticResource SkipSecondsStyle}" />
+                                </Viewbox>
+                            </Grid>
+                        </Button>
+                        <Button
+                            x:Name="PlayPauseButton"
+                            x:Uid="PlayerWindow_PlayPauseButton"
+                            Style="{StaticResource KoukeiPrimaryPlaybackButtonStyle}"
+                            Click="PlayPauseButton_Click">
+                            <FontIcon
+                                x:Name="PlayPauseIcon"
+                                FontSize="{StaticResource KoukeiTransportPlayGlyphSize}"
+                                Glyph="&#xF8AE;" />
+                        </Button>
+                        <Button
+                            x:Name="ForwardButton"
+                            x:Uid="PlayerWindow_ForwardButton"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="ForwardButton_Click">
+                            <Grid>
+                                <Path Style="{StaticResource SkipArcStyle}" Stroke="{Binding Foreground, ElementName=ForwardStepText}"
+                                      Data="M 13,3.5 A 10.5,10.5 0 1 0 20.6,6.8 M 9.5,0.8 L 13,3.5 L 9.5,6.2" AutomationProperties.AccessibilityView="Raw" />
+                                <Viewbox MaxWidth="{StaticResource KoukeiSpace16}" MaxHeight="{StaticResource KoukeiSpace16}"
+                                         Margin="0,2,0,0" StretchDirection="DownOnly">
+                                    <TextBlock x:Name="ForwardStepText" Text="10" Style="{StaticResource SkipSecondsStyle}" />
+                                </Viewbox>
+                            </Grid>
+                        </Button>
+                        <Button
+                            x:Name="NextButton"
+                            x:Uid="PlayerWindow_NextButton"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="NextButton_Click">
+                            <FontIcon FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xF8AD;" />
+                        </Button>
+                        <Button
+                            x:Name="RepeatButton"
+                            x:Uid="PlayerWindow_RepeatButton"
+                            Visibility="Collapsed"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="RepeatButton_Click">
+                            <Grid Width="22" Height="24">
+                                <FontIcon
+                                    x:Name="RepeatInactiveIcon"
+                                    Height="20"
+                                    VerticalAlignment="Top"
+                                    FontSize="{StaticResource KoukeiTransportGlyphSize}"
+                                    Foreground="{ThemeResource KoukeiOnImageTextBrush}"
+                                    Glyph="&#xE8EE;" />
+                                <Grid
+                                    x:Name="RepeatActiveIcon"
+                                    Visibility="Collapsed">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="20" />
+                                        <RowDefinition Height="4" />
+                                    </Grid.RowDefinitions>
+                                    <FontIcon
+                                        x:Name="RepeatActiveGlyph"
+                                        Height="20"
+                                        FontSize="{StaticResource KoukeiTransportGlyphSize}"
+                                        Foreground="{ThemeResource KoukeiAccentBrush}"
+                                        Glyph="&#xE8EE;" />
+                                    <Ellipse
+                                        Grid.Row="1"
+                                        Width="4"
+                                        Height="4"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Fill="{ThemeResource KoukeiAccentBrush}" />
+                                </Grid>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel
+                        Grid.Column="2"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="{StaticResource KoukeiSpace4}">
+                        <Button
+                            x:Name="SubtitleTrackButton"
+                            x:Uid="PlayerWindow_SubtitleTrackButton"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="SubtitleTrackButton_Click">
+                            <FontIcon
+                                FontSize="{StaticResource KoukeiTransportGlyphSize}"
+                                Glyph="&#xED1E;" />
+                        </Button>
+                        <Button
+                            x:Name="SpeedButton"
+                            x:Uid="PlayerWindow_SpeedButton"
+                            Visibility="Collapsed"
+                            Style="{StaticResource PlayerTextButtonStyle}"
+                            Click="SpeedButton_Click">
+                            <TextBlock
+                                x:Name="SpeedText"
+                                FontSize="{StaticResource KoukeiReadingFontSize}"
+                                FontWeight="SemiBold"
+                                Text="1×" />
+                        </Button>
+                        <Button
+                            x:Name="ScreenshotButton"
+                            x:Uid="PlayerWindow_ScreenshotButton"
+                            Visibility="Collapsed"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="ScreenshotButton_Click">
+                            <SymbolIcon Symbol="Camera" />
+                        </Button>
+                        <Button
+                            x:Name="PictureInPictureButton"
+                            x:Uid="PlayerWindow_PictureInPictureButton"
+                            Visibility="Collapsed"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="PictureInPictureButton_Click">
+                            <FontIcon
+                                x:Name="PictureInPictureIcon"
+                                FontFamily="Segoe Fluent Icons"
+                                Glyph="&#xEE49;" />
+                        </Button>
+                        <Button
+                            x:Name="PlayerMoreButton"
+                            x:Uid="PlayerWindow_MoreButton"
+                            Style="{StaticResource PlayerIconButtonStyle}">
+                            <Button.Flyout>
+                                <MenuFlyout
+                                    x:Name="PlayerMoreFlyout"
+                                    MenuFlyoutPresenterStyle="{StaticResource PlayerMenuStyle}"
+                                    Closed="PlayerFlyout_Closed"
+                                    Opened="PlayerFlyout_Opened">
+                                    <MenuFlyoutItem
+                                        x:Name="ContextPlayPauseItem"
+                                        x:Uid="PlayerWindow_ContextPlayPause"
+                                        Click="PlayPauseMenuItem_Click" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutSubItem x:Name="MoreTracksGroup" x:Uid="PlayerWindow_TracksGroup">
+                                        <MenuFlyoutItem
+                                            x:Name="MoreAudioTrackItem"
+                                            x:Uid="PlayerWindow_MoreAudioTrack"
+                                            Click="MoreAudioTrackItem_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MoreSubtitleTrackItem"
+                                            x:Uid="PlayerWindow_MoreSubtitleTrack"
+                                            Click="MoreSubtitleTrackItem_Click" />
+                                        <MenuFlyoutItem x:Uid="VideoOptions_Menu" Click="VideoOptions_Click" />
+                                    </MenuFlyoutSubItem>
+                                    <MenuFlyoutSubItem x:Name="MorePlaybackGroup" x:Uid="PlayerWindow_PlaybackGroup">
+                                        <MenuFlyoutItem
+                                            x:Name="MoreSpeedItem"
+                                            x:Uid="PlayerWindow_MoreSpeed"
+                                            Click="MoreSpeedItem_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MorePlaylistItem"
+                                            x:Uid="PlayerWindow_MorePlaylist"
+                                            Click="MorePlaylistItem_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MoreShuffleItem"
+                                            x:Uid="PlayerWindow_MoreShuffle"
+                                            Click="ShuffleButton_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE8B1;" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem
+                                            x:Name="MoreRepeatItem"
+                                            x:Uid="PlayerWindow_MoreRepeat"
+                                            Click="RepeatButton_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon
+                                                    x:Name="MoreRepeatIcon"
+                                                    Glyph="&#xE8EE;" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem
+                                            x:Name="MorePreviousItem"
+                                            x:Uid="PlayerWindow_MorePrevious"
+                                            Click="PreviousButton_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MoreNextItem"
+                                            x:Uid="PlayerWindow_MoreNext"
+                                            Click="NextButton_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MoreRewindItem"
+                                            x:Uid="PlayerWindow_MoreRewind"
+                                            Click="RewindButton_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MoreForwardItem"
+                                            x:Uid="PlayerWindow_MoreForward"
+                                            Click="ForwardButton_Click" />
+                                    </MenuFlyoutSubItem>
+                                    <MenuFlyoutSubItem x:Uid="VideoNavigate">
+                                        <MenuFlyoutItem x:Name="JumpTimeItem" x:Uid="VideoJump" Click="JumpTime_Click"/>
+                                        <MenuFlyoutSubItem x:Name="ChapterMenu" x:Uid="VideoChapters"/>
+                                        <MenuFlyoutItem x:Name="FrameBackItem" x:Uid="VideoPreviousFrame" Click="Frame_Click"/>
+                                        <MenuFlyoutItem x:Name="FrameForwardItem" x:Uid="VideoNextFrame" Click="Frame_Click"/>
+                                        <MenuFlyoutSeparator/>
+                                        <MenuFlyoutItem x:Name="LoopStartItem" x:Uid="VideoStartLoop" Click="Loop_Click"/>
+                                        <MenuFlyoutItem x:Name="LoopEndItem" x:Uid="VideoEndLoop" Click="Loop_Click"/>
+                                        <MenuFlyoutItem x:Name="LoopCancelItem" x:Uid="VideoCancelLoop" Click="Loop_Click"/>
+                                    </MenuFlyoutSubItem>
+                                    <MenuFlyoutSubItem x:Name="MoreWindowGroup" x:Uid="PlayerWindow_WindowGroup">
+                                        <MenuFlyoutSubItem x:Name="AspectMenu" x:Uid="VideoAspect"/>
+                                        <MenuFlyoutItem x:Uid="VideoPicture" Click="Picture_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MoreScreenshotItem"
+                                            x:Uid="PlayerWindow_MoreScreenshot"
+                                            Click="ScreenshotButton_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MoreMediaInfoItem"
+                                            x:Uid="PlayerWindow_MoreMediaInfo"
+                                            Click="MediaInfoButton_Click" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem
+                                            x:Name="MorePictureInPictureItem"
+                                            x:Uid="PlayerWindow_MorePictureInPicture"
+                                            Click="PictureInPictureButton_Click" />
+                                        <MenuFlyoutItem
+                                            x:Name="MoreFullScreenItem"
+                                            x:Uid="PlayerWindow_MoreFullScreen"
+                                            Click="FullScreenButton_Click" />
+                                    </MenuFlyoutSubItem>
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem
+                                        x:Uid="PlayerWindow_ContextClose"
+                                        Click="CloseMenuItem_Click" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                            <FontIcon FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xE712;" />
+                        </Button>
+                        <Button
+                            x:Name="FullScreenButton"
+                            x:Uid="PlayerWindow_FullScreenButton"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="FullScreenButton_Click">
+                            <FontIcon x:Name="FullScreenIcon" Glyph="&#xE740;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <Canvas
+                x:Name="SeekPreviewLayer"
+                IsHitTestVisible="False">
+                <!-- 200 x 144: a 192 x 108 (16:9) frame inside a 4 px inset, with the time below. -->
+                <Grid
+                    x:Name="SeekPreviewPopup"
+                    Width="200"
+                    Height="144"
+                    Padding="{StaticResource KoukeiSeekPreviewPadding}"
+                    Style="{StaticResource PlayerSurfaceStyle}"
+                    CornerRadius="{StaticResource KoukeiRadiusCard}"
+                    Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="108" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Border
+                        Background="{ThemeResource KoukeiVideoCanvasBrush}"
+                        CornerRadius="{StaticResource KoukeiRadiusSmall}"
+                        helpers:RoundedClip.CornerRadius="{StaticResource KoukeiRadiusSmall}">
+                        <Grid>
+                            <FontIcon
+                                x:Name="SeekPreviewPlaceholderIcon"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontFamily="Segoe Fluent Icons"
+                                FontSize="24"
+                                Foreground="{ThemeResource KoukeiVideoMutedBrush}"
+                                Glyph="&#xE714;" />
+                            <Image
+                                x:Name="SeekPreviewImage"
+                                Stretch="UniformToFill" />
+                            <ProgressRing
+                                x:Name="SeekPreviewLoadingIndicator"
+                                Width="24"
+                                Height="24"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource KoukeiAccentBrush}"
+                                IsActive="False"
+                                Visibility="Collapsed" />
+                        </Grid>
+                    </Border>
+                    <TextBlock
+                        x:Name="SeekPreviewTimeText"
+                        Grid.Row="1"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource KoukeiTransportTimeTextStyle}"
+                        Foreground="{ThemeResource KoukeiOnImageTextBrush}"
+                        Text="0:00" />
+                </Grid>
+            </Canvas>
+        </Grid>
+
+        <Grid
+            x:Name="TitleBarRoot"
+            Margin="{StaticResource KoukeiVideoTitleBarMargin}"
+            ColumnSpacing="{StaticResource KoukeiSpace12}"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Top">
+            <FlyoutBase.AttachedFlyout>
+                <Flyout
+                    x:Name="VideoOptionsFlyout"
+                    FlyoutPresenterStyle="{StaticResource PlayerFlyoutStyle}"
+                    Placement="BottomEdgeAlignedRight"
+                    Opened="PlayerFlyout_Opened"
+                    Closed="PlayerFlyout_Closed">
+                    <Grid
+                        x:Name="VideoOptionsContent" RequestedTheme="Dark"
+                        Width="{StaticResource KoukeiVideoOptionsWidth}"
+                        MaxHeight="{StaticResource KoukeiVideoOptionsMaxHeight}"
+                        RowSpacing="{StaticResource KoukeiSpace8}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid ColumnSpacing="{StaticResource KoukeiSpace8}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="VideoOptionsHeading"
+                                Style="{StaticResource KoukeiSectionTitleTextStyle}"
+                                VerticalAlignment="Center"
+                                TextTrimming="CharacterEllipsis"
+                                AutomationProperties.HeadingLevel="Level2" />
+                            <Button
+                                x:Name="VideoOptionsCloseButton"
+                                Grid.Column="1"
+                                Style="{StaticResource KoukeiQueueIconButtonStyle}"
+                                Click="VideoOptionsCloseButton_Click">
+                                <FontIcon FontSize="{StaticResource KoukeiSpace16}" Glyph="&#xE711;" />
+                            </Button>
+                        </Grid>
+                        <ScrollViewer
+                            x:Name="VideoOptionsScroll"
+                            Grid.Row="1"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                            <controls:VideoPlaybackOptionsControl x:Name="VideoOptions" ShowSynchronization="True" />
+                        </ScrollViewer>
+                    </Grid>
+                </Flyout>
+            </FlyoutBase.AttachedFlyout>
+            <!-- Back and the drag region fade together with the rest of the player chrome. -->
+            <Grid
+                x:Name="TitleBarChrome"
+                Background="{ThemeResource KoukeiVideoTitleSurfaceBrush}"
+                PointerEntered="TitleBar_PointerEntered"
+                PointerExited="TitleBar_PointerExited">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <!-- Back keeps the video in the fixed in-app player. Close ends playback. -->
+                <Button
+                    x:Name="CloseVideoButton"
+                    x:Uid="PlayerWindow_BackButton"
+                    Margin="{StaticResource KoukeiVideoBackButtonMargin}"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource PlayerIconButtonStyle}"
+                    Click="CloseVideoButton_Click">
+                    <FontIcon FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xE72B;" />
+                </Button>
+                <Grid
+                    x:Name="TitleBarDragRegion"
+                    Grid.Column="1"
+                    Background="Transparent">
+                    <Border
+                        x:Name="TitleBarTitleSurface"
+                        MinHeight="{StaticResource KoukeiVideoTitleBarHeight}"
+                        MaxWidth="{StaticResource KoukeiVideoTitleMaxWidth}"
+                        HorizontalAlignment="Left"
+                        Padding="{StaticResource KoukeiControlPadding}">
+                        <TextBlock
+                            x:Name="TitleBarTitleText"
+                            x:Uid="PlayerWindow_Brand"
+                            IsHitTestVisible="False"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource KoukeiListTitleTextStyle}"
+                            Foreground="{ThemeResource KoukeiOnImageTextBrush}" />
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <ProgressRing
+            x:Name="LoadingRing"
+            x:Uid="PlayerWindow_LoadingRing"
+            Width="42"
+            Height="42"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            IsActive="False"
+            Visibility="Collapsed" />
+        <Grid x:Name="PlayerFeedback" Margin="{StaticResource KoukeiPagePadding}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" MinHeight="{StaticResource KoukeiVideoTitleBarHeight}" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <InfoBar
+                x:Name="PlaybackErrorBar"
+                x:Uid="PlayerWindow_PlaybackError"
+                Grid.RowSpan="2"
+                Style="{StaticResource KoukeiInfoBarStyle}"
+                controls:InfoBarFeedback.Kind="Condition"
+                AutomationProperties.LiveSetting="Assertive"
+                MaxWidth="{StaticResource KoukeiVideoControlBarMaxWidth}"
+                VerticalAlignment="Center"
+                Severity="Error">
+                <InfoBar.ActionButton>
+                    <Button x:Name="RetryPlaybackButton" x:Uid="PlayerWindow_RetryPlayback" Style="{StaticResource KoukeiPrimaryButtonStyle}" Click="RetryPlayback_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <InfoBar
+                x:Name="ScreenshotFeedbackBar"
+                Grid.Row="1"
+                Style="{StaticResource KoukeiInfoBarStyle}"
+                controls:InfoBarFeedback.Kind="TimedAction"
+                AutomationProperties.LiveSetting="Polite"
+                MaxWidth="{StaticResource KoukeiStateContentMaxWidth}"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Severity="Success">
+                <InfoBar.ActionButton>
+                    <Button x:Name="OpenScreenshotButton" Style="{StaticResource KoukeiSecondaryButtonStyle}" Click="OpenScreenshot_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </Grid>
+
+        <!-- The transport stays in one row at every size, preserving the focus order and the centre of the picture. -->
+        <Grid
+            x:Name="MiniChrome"
+            x:Uid="PlayerWindow_MiniPlayer"
+            Visibility="Collapsed"
+            Background="Transparent"
+            IsTabStop="True"
+            UseSystemFocusVisuals="True"
+            PointerEntered="MiniChrome_PointerEntered"
+            PointerExited="MiniChrome_PointerExited"
+            PointerPressed="MiniChrome_PointerPressed"
+            PointerMoved="MiniChrome_PointerMoved"
+            PointerReleased="MiniChrome_PointerReleased"
+            PointerCanceled="MiniChrome_PointerCanceled"
+            PointerCaptureLost="MiniChrome_PointerCanceled"
+            Tapped="MiniChrome_Tapped"
+            DoubleTapped="MiniChrome_DoubleTapped">
+            <Grid.Resources>
+                <ResourceDictionary>
+                    <ResourceDictionary.ThemeDictionaries>
+                        <ResourceDictionary x:Key="HighContrast">
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}" />
+                            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                        </ResourceDictionary>
+                    </ResourceDictionary.ThemeDictionaries>
+                </ResourceDictionary>
+            </Grid.Resources>
+            <Border x:Name="MiniStripBackground" Background="{ThemeResource KoukeiMiniVideoControlBarBrush}"
+                    Visibility="Collapsed" IsHitTestVisible="False" />
+            <Grid
+                x:Name="MiniControls"
+                Opacity="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border x:Name="MiniTopFade" Grid.RowSpan="3" VerticalAlignment="Top"
+                        Height="{StaticResource KoukeiMiniVideoTopFadeHeight}"
+                        Background="{ThemeResource KoukeiVideoTopFadeBrush}" IsHitTestVisible="False" />
+                <Border x:Name="MiniBottomFade" Grid.RowSpan="3" VerticalAlignment="Bottom"
+                        Height="{StaticResource KoukeiMiniVideoBottomFadeHeight}"
+                        Background="{ThemeResource KoukeiMiniVideoBottomFadeBrush}"
+                        AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False" />
+                <Grid
+                    x:Name="MiniTopChrome"
+                    Padding="{StaticResource KoukeiMiniVideoButtonMargin}"
+                    Background="{ThemeResource KoukeiVideoTitleSurfaceBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="MiniTitleText"
+                        FontFamily="{StaticResource KoukeiMediumFontFamily}"
+                        x:Uid="PlayerWindow_MiniTitle"
+                        Margin="{StaticResource KoukeiMiniVideoTitleMargin}"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource KoukeiReadingTextStyle}"
+                        Foreground="{ThemeResource KoukeiOnImageTextBrush}"
+                        FontWeight="Medium"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
+                    <TextBlock
+                        x:Name="MiniStatusText"
+                        Visibility="Collapsed"
+                        Margin="{StaticResource KoukeiMiniVideoTitleMargin}"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource KoukeiReadingTextStyle}"
+                        Foreground="{ThemeResource KoukeiOnImageTextBrush}"
+                        TextWrapping="NoWrap"
+                        TextTrimming="CharacterEllipsis"
+                        AutomationProperties.LiveSetting="Assertive" />
+                    <Button
+                        x:Name="MiniExpandButton"
+                        x:Uid="PlayerWindow_MiniExpand"
+                        Grid.Column="1"
+                        Style="{StaticResource PlayerIconButtonStyle}"
+                        Click="MiniExpand_Click">
+                        <FontIcon FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xE740;" />
+                    </Button>
+                    <Button
+                        x:Name="MiniCloseButton"
+                        x:Uid="PlayerWindow_MiniClose"
+                        Grid.Column="2"
+                        Style="{StaticResource PlayerIconButtonStyle}"
+                        Click="MiniClose_Click">
+                        <FontIcon FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xE711;" />
+                    </Button>
+                </Grid>
+                <Grid x:Name="MiniBottomChrome" Grid.Row="2" VerticalAlignment="Bottom"
+                      Background="{ThemeResource KoukeiVideoTitleSurfaceBrush}">
+                    <Grid x:Name="MiniBottomActions" SizeChanged="MiniBottomActions_SizeChanged">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button
+                            x:Name="MiniPlayPauseButton"
+                            x:Uid="PlayerWindow_MiniPlayPause"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource KoukeiPrimaryPlaybackButtonStyle}"
+                            Width="{StaticResource KoukeiControlTargetSize}" Height="{StaticResource KoukeiControlTargetSize}"
+                            MinWidth="{StaticResource KoukeiControlTargetSize}" MinHeight="{StaticResource KoukeiControlTargetSize}"
+                            Click="MiniPlayPause_Click">
+                            <FontIcon
+                                x:Name="MiniPlayPauseIcon"
+                                FontSize="{StaticResource KoukeiWorkspaceGlyphSize}"
+                                Glyph="&#xF8AE;" />
+                        </Button>
+                        <TextBlock x:Name="MiniTimeText" x:Uid="PlayerWindow_MiniTime" Grid.Column="1"
+                                   Margin="{StaticResource KoukeiMiniVideoElapsedMargin}"
+                                   TextAlignment="Right" IsHitTestVisible="False"
+                                   Style="{StaticResource KoukeiTimeCodeTextStyle}" />
+                        <controls:PlayerSeekBar
+                            x:Name="MiniSeekBar"
+                            x:Uid="PlayerWindow_MiniSeekBar"
+                            Grid.Column="2"
+                            VerticalAlignment="Center"
+                            MinHeight="{StaticResource KoukeiControlTargetSize}"
+                            ProgressBrush="{ThemeResource KoukeiTimelineProgressBrush}"
+                            IsEnabled="False"
+                            SeekStarted="MiniSeekBar_SeekStarted"
+                            SeekCanceled="MiniSeekBar_SeekCanceled"
+                            SeekCompleted="MiniSeekBar_SeekCompleted"
+                            ValueChanged="MiniSeekBar_ValueChanged" />
+                        <TextBlock x:Name="MiniDurationText" Grid.Column="3" AutomationProperties.AccessibilityView="Raw"
+                                   Margin="{StaticResource KoukeiMiniVideoDurationMargin}"
+                                   SizeChanged="MiniDurationText_SizeChanged" IsHitTestVisible="False"
+                                   Style="{StaticResource KoukeiTimeCodeTextStyle}" />
+                        <Button
+                            x:Name="MiniVolumeButton"
+                            x:Uid="PlayerWindow_MiniVolume"
+                            Grid.Column="4"
+                            Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="MiniVolumeButton_Click">
+                            <FlyoutBase.AttachedFlyout>
+                                <Flyout
+                                    x:Name="MiniVolumeFlyout"
+                                    FlyoutPresenterStyle="{StaticResource PlayerFlyoutStyle}"
+                                    Placement="Top"
+                                    Opened="MiniFlyout_Opened"
+                                    Closed="MiniFlyout_Closed">
+                                    <Grid
+                                        Width="{StaticResource KoukeiMiniVideoVolumeFlyoutWidth}"
+                                        ColumnSpacing="{StaticResource KoukeiSpace8}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button
+                                            x:Name="MiniMuteButton"
+                                            x:Uid="PlayerWindow_MiniMute"
+                                            Style="{StaticResource PlayerIconButtonStyle}"
+                                            Foreground="{ThemeResource KoukeiTextPrimaryBrush}"
+                                            Click="MiniMute_Click">
+                                            <FontIcon x:Name="MiniMuteIcon" FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xE767;" />
+                                        </Button>
+                                        <Slider
+                                            x:Name="MiniVolumeSlider"
+                                            x:Uid="PlayerWindow_MiniVolumeSlider"
+                                            Grid.Column="1"
+                                            MinHeight="{StaticResource KoukeiControlTargetSize}"
+                                            VerticalAlignment="Center"
+                                            Minimum="0"
+                                            Maximum="100"
+                                            SmallChange="1"
+                                            LargeChange="10"
+                                            StepFrequency="1"
+                                            ValueChanged="MiniVolumeSlider_ValueChanged" />
+                                    </Grid>
+                                </Flyout>
+                            </FlyoutBase.AttachedFlyout>
+                            <FontIcon x:Name="MiniVolumeIcon" FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xE767;" />
+                        </Button>
+                        <Button
+                            x:Name="MiniMoreButton"
+                            x:Uid="PlayerWindow_MiniMore"
+                            Grid.Column="5" HorizontalAlignment="Center"
+                            Style="{StaticResource PlayerIconButtonStyle}">
+                            <Button.Flyout>
+                                <MenuFlyout
+                                    x:Name="MiniMoreFlyout"
+                                    MenuFlyoutPresenterStyle="{StaticResource PlayerMenuStyle}"
+                                    Placement="Top"
+                                    Opened="MiniFlyout_Opened"
+                                    Closed="MiniFlyout_Closed">
+                                    <MenuFlyoutItem x:Name="MiniMenuTitle" x:Uid="PlayerWindow_MiniMenuTitle" IsEnabled="False" />
+                                    <MenuFlyoutItem x:Name="MiniMenuTime" x:Uid="PlayerWindow_MiniMenuTime" IsEnabled="False" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem x:Name="MiniMenuPlayPause" x:Uid="PlayerWindow_MiniMenuPlayPause" Click="MiniPlayPause_Click" />
+                                    <MenuFlyoutItem x:Name="MiniMenuRetry" x:Uid="PlayerWindow_MiniMenuRetry" Click="MiniPlayPause_Click" Visibility="Collapsed" />
+                                    <MenuFlyoutItem x:Uid="PlayerWindow_MiniMenuExpand" Click="MiniExpand_Click" />
+                                    <MenuFlyoutItem x:Uid="PlayerWindow_MiniMenuVolume" Click="MiniVolumeButton_Click" />
+                                    <MenuFlyoutSubItem x:Uid="PlayerWindow_MiniMenuPosition">
+                                        <MenuFlyoutItem x:Uid="PlayerWindow_MiniCornerTopLeft" Tag="TopLeft" Click="MiniCorner_Click" />
+                                        <MenuFlyoutItem x:Uid="PlayerWindow_MiniCornerTopRight" Tag="TopRight" Click="MiniCorner_Click" />
+                                        <MenuFlyoutItem x:Uid="PlayerWindow_MiniCornerBottomLeft" Tag="BottomLeft" Click="MiniCorner_Click" />
+                                        <MenuFlyoutItem x:Uid="PlayerWindow_MiniCornerBottomRight" Tag="BottomRight" Click="MiniCorner_Click" />
+                                    </MenuFlyoutSubItem>
+                                    <MenuFlyoutSubItem x:Uid="PlayerWindow_MiniMenuSize">
+                                        <MenuFlyoutItem x:Uid="PlayerWindow_MiniSizeSmall" Tag="{StaticResource KoukeiMiniVideoWidthCompact}" Click="MiniSize_Click" />
+                                        <MenuFlyoutItem x:Uid="PlayerWindow_MiniSizeStandard" Tag="{StaticResource KoukeiMiniVideoWidth}" Click="MiniSize_Click" />
+                                        <MenuFlyoutItem x:Uid="PlayerWindow_MiniSizeLarge" Tag="{StaticResource KoukeiMiniVideoWidthLarge}" Click="MiniSize_Click" />
+                                    </MenuFlyoutSubItem>
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem x:Uid="PlayerWindow_MiniMenuClose" Click="MiniClose_Click" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                            <FontIcon x:Name="MiniMoreIcon" FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xE712;" />
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Grid>
+            <!-- The idle line is read-only; scaling avoids relayout on every position update. -->
+            <Grid
+                x:Name="MiniIdleProgress"
+                Height="{StaticResource KoukeiMiniVideoIdleProgressHeight}"
+                VerticalAlignment="Bottom"
+                Background="{ThemeResource KoukeiOnImageScrimBrush}"
+                AutomationProperties.AccessibilityView="Raw"
+                IsHitTestVisible="False">
+                <Border Background="{ThemeResource KoukeiTimelineProgressBrush}" RenderTransformOrigin="0,0.5">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="MiniIdleProgressScale" ScaleX="0" />
+                    </Border.RenderTransform>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

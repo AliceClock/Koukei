@@ -7,11 +7,15 @@
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
   </PropertyGroup>
 
-  <Import Project="NativeAssets.props" />
+  <ItemGroup>
+    <PackageReference Include="LibMpv.Managed" Version="[0.1.0-preview.3]" GeneratePathProperty="true" />
+    <PackageReference Include="LibMpv.Managed.Native.WinX64" Version="[0.42.0-preview.2]" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\NativeRuntimeLocator.cs"
              Link="Native\NativeRuntimeLocator.cs" />
-    <None Include="@(KoukeiMpvAsset)" Link="mpv\win-x64\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgLibMpv_Managed)\LICENSE" Link="licenses\LibMpv.Managed.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgLibMpv_Managed)\THIRD-PARTY-NOTICES.txt" Link="licenses\LibMpv.Managed.NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

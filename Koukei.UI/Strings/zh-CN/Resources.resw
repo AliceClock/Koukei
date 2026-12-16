@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -1492,7 +1492,7 @@
     <value>全屏</value>
   </data>
   <data name="PlayerWindow_ContextClose.Text" xml:space="preserve">
-    <value>关闭</value>
+    <value>关闭视频</value>
   </data>
   <data name="PlayerWindow_SeekBar.AutomationProperties.Name" xml:space="preserve">
     <value>播放位置</value>
@@ -1511,15 +1511,6 @@
   </data>
   <data name="PlayerWindow_CurrentQueueItemIndicator.AutomationProperties.Name" xml:space="preserve">
     <value>正在播放</value>
-  </data>
-  <data name="PlayerWindow_RemoveQueueItemButton.Content" xml:space="preserve">
-    <value>移除所选项</value>
-  </data>
-  <data name="PlayerWindow_RemoveQueueItemButton.ToolTipService.ToolTip" xml:space="preserve">
-    <value>从播放队列中移除所选项</value>
-  </data>
-  <data name="PlayerWindow_RemoveQueueItemButton.AutomationProperties.Name" xml:space="preserve">
-    <value>移除所选队列项目</value>
   </data>
   <data name="PlayerWindow_AudioTrackButton.ToolTipService.ToolTip" xml:space="preserve">
     <value>音轨</value>
@@ -1600,10 +1591,10 @@
     <value>截图</value>
   </data>
   <data name="PlayerWindow_PictureInPictureButton.ToolTipService.ToolTip" xml:space="preserve">
-    <value>画中画</value>
+    <value>桌面画中画</value>
   </data>
   <data name="PlayerWindow_PictureInPictureButton.AutomationProperties.Name" xml:space="preserve">
-    <value>画中画</value>
+    <value>桌面画中画</value>
   </data>
   <data name="PlayerWindow_FullScreenButton.ToolTipService.ToolTip" xml:space="preserve">
     <value>全屏</value>
@@ -1616,6 +1607,15 @@
   </data>
   <data name="PlayerWindow_MoreButton.AutomationProperties.Name" xml:space="preserve">
     <value>更多播放选项</value>
+  </data>
+  <data name="PlayerWindow_TracksGroup.Text" xml:space="preserve">
+    <value>音轨与字幕</value>
+  </data>
+  <data name="PlayerWindow_PlaybackGroup.Text" xml:space="preserve">
+    <value>播放方式</value>
+  </data>
+  <data name="PlayerWindow_WindowGroup.Text" xml:space="preserve">
+    <value>画面与窗口</value>
   </data>
   <data name="PlayerWindow_MorePlaylist.Text" xml:space="preserve">
     <value>播放队列</value>
@@ -1654,7 +1654,7 @@
     <value>截图</value>
   </data>
   <data name="PlayerWindow_MorePictureInPicture.Text" xml:space="preserve">
-    <value>画中画</value>
+    <value>桌面画中画</value>
   </data>
   <data name="PlayerWindow_MoreFullScreen.Text" xml:space="preserve">
     <value>全屏</value>
@@ -1672,10 +1672,10 @@
     <value>最大化窗口</value>
   </data>
   <data name="PlayerWindow_CloseButton.ToolTipService.ToolTip" xml:space="preserve">
-    <value>关闭</value>
+    <value>关闭视频</value>
   </data>
   <data name="PlayerWindow_CloseButton.AutomationProperties.Name" xml:space="preserve">
-    <value>关闭播放器窗口</value>
+    <value>关闭视频</value>
   </data>
   <data name="PlayerWindow_LoadingRing.AutomationProperties.Name" xml:space="preserve">
     <value>正在加载媒体</value>
@@ -1750,7 +1750,7 @@
     <value>取消静音</value>
   </data>
   <data name="PlayerWindow_SpeedFormat" xml:space="preserve">
-    <value>播放速度（{0:0.0}x）</value>
+    <value>播放速度（{0}）</value>
   </data>
   <data name="PlayerWindow_RewindFormat" xml:space="preserve">
     <value>后退 {0:0} 秒</value>
@@ -1765,10 +1765,10 @@
     <value>退出全屏</value>
   </data>
   <data name="PlayerWindow_EnterPictureInPicture" xml:space="preserve">
-    <value>进入画中画</value>
+    <value>进入桌面画中画</value>
   </data>
   <data name="PlayerWindow_ExitPictureInPicture" xml:space="preserve">
-    <value>退出画中画</value>
+    <value>退出桌面画中画</value>
   </data>
   <data name="PlayerWindow_Restore" xml:space="preserve">
     <value>还原</value>
@@ -4825,6 +4825,11 @@
   <data name="AudioPage_Lyrics" xml:space="preserve"><value>歌词</value></data>
   <data name="AudioPage_Back" xml:space="preserve"><value>返回</value></data>
   <data name="AudioPage_Queue" xml:space="preserve"><value>播放队列</value></data>
+  <data name="AudioPage_QueueCurrent" xml:space="preserve"><value>当前曲目</value></data>
+  <data name="AudioPage_QueueInOrder" xml:space="preserve"><value>顺序播放</value></data>
+  <data name="AudioPage_QueueShuffle" xml:space="preserve"><value>随机播放 · 播放顺序未定</value></data>
+  <data name="AudioPage_QueueRepeatAll" xml:space="preserve"><value>列表循环 · 播完末曲后从头开始</value></data>
+  <data name="AudioPage_QueueShuffleRepeat" xml:space="preserve"><value>随机播放 · 播完列表后重新打乱顺序</value></data>
   <data name="AudioPage_More" xml:space="preserve"><value>更多操作</value></data>
   <data name="AudioPage_Previous" xml:space="preserve"><value>上一首</value></data>
   <data name="AudioPage_Next" xml:space="preserve"><value>下一首</value></data>
@@ -4835,7 +4840,7 @@
   <data name="AudioPage_Unmute" xml:space="preserve"><value>取消静音</value></data>
   <data name="AudioPage_LyricsSettings" xml:space="preserve"><value>歌词设置</value></data>
   <data name="AudioPage_Shuffle" xml:space="preserve"><value>随机播放</value></data>
-  <data name="AudioPage_RepeatOff" xml:space="preserve"><value>顺序播放</value></data>
+  <data name="AudioPage_RepeatOff" xml:space="preserve"><value>不循环</value></data>
   <data name="AudioPage_RepeatAll" xml:space="preserve"><value>列表循环</value></data>
   <data name="AudioPage_RepeatOne" xml:space="preserve"><value>单曲循环</value></data>
   <data name="AudioPage_Seek" xml:space="preserve"><value>播放进度</value></data>
@@ -4844,12 +4849,14 @@
   <data name="AudioPage_Replay" xml:space="preserve"><value>重新播放</value></data>
   <data name="AudioPage_Playing" xml:space="preserve"><value>正在播放</value></data>
   <data name="AudioPage_Paused" xml:space="preserve"><value>已暂停</value></data>
-  <data name="AudioPage_Ended" xml:space="preserve"><value>播放结束，可重新播放</value></data>
+  <data name="AudioPage_Ended" xml:space="preserve"><value>播放结束</value></data>
   <data name="AudioPage_Loading" xml:space="preserve"><value>正在加载音频…</value></data>
   <data name="AudioPage_PlaybackFailed" xml:space="preserve"><value>音频播放失败</value></data>
   <data name="AudioPage_Retry" xml:space="preserve"><value>重试</value></data>
   <data name="AudioPage_EmptyTitle" xml:space="preserve"><value>还没有正在播放的音频</value></data>
-  <data name="AudioPage_EmptyBody" xml:space="preserve"><value>从媒体库选择音乐、有声书或其他音频开始播放。</value></data>
+  <data name="AudioPage_EmptyBody" xml:space="preserve">
+    <value>从本地文件打开音乐、有声书或其他音频开始播放。</value>
+  </data>
   <data name="AudioPage_Library" xml:space="preserve"><value>前往音乐库</value></data>
   <data name="AudioPage_Follow" xml:space="preserve"><value>回到当前歌词</value></data>
   <data name="AudioPage_ChooseLyrics" xml:space="preserve"><value>选择本地歌词…</value></data>
@@ -5429,14 +5436,27 @@
   <data name="AudioOutput_Device.Description" xml:space="preserve"><value>系统默认跟随多媒体默认设备。</value></data>
   <data name="AudioOutput_DeviceSelector.AutomationProperties.Name" xml:space="preserve"><value>输出设备</value></data>
   <data name="AudioOutput_Mode.Header" xml:space="preserve"><value>输出模式</value></data>
-  <data name="AudioOutput_Mode.Description" xml:space="preserve"><value>独占播放无法保持源采样率时停止播放。</value></data>
+  <data name="AudioOutput_Mode.Description" xml:space="preserve"><value>独占模式默认保持源采样率。可在音乐设置中允许无缝播放时转换采样率。</value></data>
   <data name="AudioOutput_ModeSelector.AutomationProperties.Name" xml:space="preserve"><value>输出模式</value></data>
   <data name="AudioOutput_Shared.Content" xml:space="preserve"><value>共享</value></data>
   <data name="AudioOutput_Exclusive.Content" xml:space="preserve"><value>独占</value></data>
   <data name="AudioOutput_Failure.Title" xml:space="preserve"><value>音频输出已停止</value></data>
+  <data name="AudioOutput_DeviceDisconnected" xml:space="preserve"><value>所选音频设备已断开或不可用</value></data>
+  <data name="AudioOutput_SampleRateMismatch" xml:space="preserve"><value>设备不支持音源的采样率</value></data>
+  <data name="AudioOutput_ExclusiveUnavailable" xml:space="preserve"><value>独占模式无法使用当前音频格式</value></data>
+  <data name="AudioOutput_FormatUnavailable" xml:space="preserve"><value>当前设备无法输出此音频格式</value></data>
+  <data name="AudioOutput_TimedOut" xml:space="preserve"><value>等待音频设备响应超时</value></data>
+  <data name="AudioOutput_OpenFailed" xml:space="preserve"><value>无法启动音频输出</value></data>
+  <data name="AudioOutput_DevicesFailed" xml:space="preserve"><value>无法获取音频设备列表</value></data>
+  <data name="AudioOutput_ChooseDevice" xml:space="preserve"><value>重新选择设备</value></data>
+  <data name="AudioOutput_More.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>更多音频输出恢复选项</value></data>
+  <data name="AudioOutput_More.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>更多恢复选项</value></data>
+  <data name="AudioOutput_PreferenceFailure.Title" xml:space="preserve"><value>音频输出偏好未保存</value></data>
+  <data name="AudioOutput_PreferenceFailure.Message" xml:space="preserve"><value>仍使用原来的设备和模式。请检查数据文件夹的写入权限。</value></data>
+  <data name="AudioOutput_RetrySave.Content" xml:space="preserve"><value>重新保存</value></data>
   <data name="AudioOutput_Retry.Content" xml:space="preserve"><value>重试</value></data>
   <data name="AudioOutput_UseShared.Content" xml:space="preserve"><value>本次共享播放</value></data>
-  <data name="AudioOutput_AllowConversion.Content" xml:space="preserve"><value>本次允许转换</value></data>
+  <data name="AudioOutput_AllowConversion.Content" xml:space="preserve"><value>本次允许转换采样率</value></data>
   <data name="AudioOutput_DefaultDevice" xml:space="preserve"><value>系统默认</value></data>
   <data name="AudioOutput_Details" xml:space="preserve"><value>设备：{0} · {7}
 源：{1} Hz · {2} 有效位 · {3} 声道
@@ -5573,8 +5593,8 @@
   <data name="MediaAttention_GroupCountFormat" xml:space="preserve">
     <value>{0} 项</value>
   </data>
-  <data name="AudioPage_UpNext" xml:space="preserve">
-    <value>接下来</value>
+  <data name="AudioPage_QueueTab" xml:space="preserve">
+    <value>队列</value>
   </data>
   <data name="MediaDetail_Resume" xml:space="preserve">
     <value>继续播放</value>
@@ -5722,6 +5742,8 @@
   <data name="VideoOptions_Decoder.AutomationProperties.Name" xml:space="preserve"><value>硬件解码模式</value></data>
   <data name="VideoOptions_Auto.Content" xml:space="preserve"><value>自动</value></data>
   <data name="VideoOptions_Software.Content" xml:space="preserve"><value>软件</value></data>
+  <data name="VideoOptions_GlobalDecoder" xml:space="preserve"><value>全局硬件解码偏好</value></data>
+  <data name="VideoOptions_NoVideo" xml:space="preserve"><value>播放视频后显示实际解码器</value></data>
   <data name="VideoOptions_ActualDecoder" xml:space="preserve"><value>实际硬件解码器：{0}</value></data>
   <data name="VideoOptions_UnknownDecoder" xml:space="preserve"><value>无 / 尚未启用</value></data>
   <data name="VideoOptions_AudioDelay.Header" xml:space="preserve"><value>音频延迟（秒）</value></data>
@@ -5733,6 +5755,7 @@
   <data name="VideoOptions_Title" xml:space="preserve"><value>解码与同步</value></data>
   <data name="VideoOptions_Close" xml:space="preserve"><value>关闭</value></data>
   <data name="VideoOptions_OpenLocation" xml:space="preserve"><value>打开文件位置</value></data>
+  <data name="PlayerWindow_ScreenshotSaved" xml:space="preserve"><value>截图已保存</value></data>
   <data name="Playback_PowerReason" xml:space="preserve"><value>Koukei 媒体播放</value></data>
   <data name="Playback_RuntimeHelp.Content" xml:space="preserve"><value>运行库恢复说明</value></data>
   <data name="Playback_RuntimeFailure.Title" xml:space="preserve"><value>播放运行库不兼容</value></data>
@@ -5807,4 +5830,504 @@
   <data name="LibraryPage_SortField_Rating.Text" xml:space="preserve"><value>评分</value></data>
   <data name="LibraryPage_SortCurrent_Rating" xml:space="preserve"><value>评分</value></data>
   <data name="Workspace_empty_title" xml:space="preserve"><value>这里还没有内容</value></data>
+  <data name="PlayerHome_Description.Text" xml:space="preserve">
+    <value>本地媒体播放器</value>
+  </data>
+  <data name="PlayerHome_NowPlaying.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>当前播放</value>
+  </data>
+  <data name="PlayerHome_NowPlaying.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>返回当前播放</value>
+  </data>
+  <data name="PlayerHome_NowPlayingLabel.Text" xml:space="preserve">
+    <value>当前播放</value>
+  </data>
+  <data name="PlayerHome_Settings.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="PlayerHome_Settings.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="QueueItem_More.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>媒体项目的更多操作</value></data>
+  <data name="QueueItem_More.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>更多操作</value></data>
+  <data name="QueueItem_Remove" xml:space="preserve"><value>从队列移除</value></data>
+  <data name="PlayerHome_InvalidRequest" xml:space="preserve"><value>无法识别播放请求，请重新打开文件。</value></data>
+  <data name="PlayerHome_FilesUnavailable" xml:space="preserve"><value>找不到可播放的视频或音乐，请检查文件位置和格式。</value></data>
+  <data name="PlayerHome_FilesSkipped" xml:space="preserve"><value>已跳过 {0} 个不可用的文件。</value></data>
+  <data name="PlayerHome_RecentlyWatched" xml:space="preserve"><value>最近观看</value></data>
+  <data name="PlayerHome_RecentlyListened" xml:space="preserve"><value>最近收听</value></data>
+  <data name="PlayerHome_Loading" xml:space="preserve"><value>正在加载</value></data>
+  <data name="PlayerHome_Ended" xml:space="preserve"><value>播放已结束</value></data>
+  <data name="PlayerHome_Failed" xml:space="preserve"><value>播放失败</value></data>
+  <data name="PlayerHome_Retry" xml:space="preserve"><value>重试</value></data>
+  <data name="PlayerHome_Title.Text" xml:space="preserve">
+    <value>播放</value>
+  </data>
+  <data name="PlayerHome_Introduction.Text" xml:space="preserve">
+    <value>打开喜欢的视频与音乐，或从上次停下的地方继续。</value>
+  </data>
+  <data name="PlayerHome_Open.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>打开文件</value>
+  </data>
+  <data name="PlayerHome_Open.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>打开视频或音频（Ctrl+O）</value>
+  </data>
+  <data name="PlayerHome_OpenLabel.Text" xml:space="preserve">
+    <value>打开文件</value>
+  </data>
+  <data name="PlayerHome_Tabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>播放视图</value>
+  </data>
+  <data name="PlayerHome_RecentTab.Text" xml:space="preserve">
+    <value>最近播放</value>
+  </data>
+  <data name="PlayerHome_QueueTab.Text" xml:space="preserve">
+    <value>播放队列</value>
+  </data>
+  <data name="PlayerHome_RecentHeading.Text" xml:space="preserve">
+    <value>最近播放</value>
+  </data>
+  <data name="PlayerHome_RecentList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>最近播放</value>
+  </data>
+  <data name="PlayerHome_RecentEmpty.Text" xml:space="preserve">
+    <value>在此设备打开的文件会显示在这里。</value>
+  </data>
+  <data name="PlayerHome_QueueHeading.Text" xml:space="preserve">
+    <value>播放队列</value>
+  </data>
+  <data name="PlayerHome_QueueList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>播放队列</value>
+  </data>
+  <data name="PlayerHome_QueueEmptyTitle.Text" xml:space="preserve">
+    <value>队列还没有内容</value>
+  </data>
+  <data name="PlayerHome_QueueEmptyBody.Text" xml:space="preserve">
+    <value>一次打开多个文件，即可按顺序连续播放。</value>
+  </data>
+  <data name="PlayerHome_WelcomeTitle.Text" xml:space="preserve">
+    <value>从一段光景开始</value>
+  </data>
+  <data name="PlayerHome_WelcomeBody.Text" xml:space="preserve">
+    <value>选择一个视频或一首音乐。Koukei 会记住你上次播放的位置。</value>
+  </data>
+  <data name="PlayerHome_WelcomeOpen.Content" xml:space="preserve">
+    <value>打开文件</value>
+  </data>
+  <data name="PlayerHome_DropHint.Text" xml:space="preserve">
+    <value>也可以将视频或音频文件拖到窗口中 · Ctrl+O 打开文件</value>
+  </data>
+  <data name="PlayerHome_ResumeAt" xml:space="preserve">
+    <value>从 {0} 继续</value>
+  </data>
+  <data name="PlayerHome_PlayAgain" xml:space="preserve">
+    <value>再次播放</value>
+  </data>
+  <data name="PlayerHome_CurrentItem" xml:space="preserve">
+    <value>当前项目</value>
+  </data>
+  <data name="PlayerHome_QueuePosition" xml:space="preserve">
+    <value>队列第 {0} 项</value>
+  </data>
+  <data name="PlayerHome_SettingsTitle" xml:space="preserve">
+    <value>播放设置</value>
+  </data>
+  <data name="PlayerHome_Close" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="PlayerHome_Appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="PlayerHome_SystemTheme" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="PlayerHome_LightTheme" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="PlayerHome_DarkTheme" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="AudioPage_OpenFiles" xml:space="preserve">
+    <value>打开文件</value>
+  </data>
+  <data name="AudioPage_QueueEmpty" xml:space="preserve">
+    <value>队列为空</value>
+  </data>
+  <data name="AudioPage_QueueEmptyBody" xml:space="preserve">
+    <value>打开音频文件，开始新的播放队列。</value>
+  </data>
+  <data name="PlayerHome_NowPlayingOverline" xml:space="preserve">
+    <value>正在播放</value>
+  </data>
+  <data name="PlayerHome_ReturnToPlayback" xml:space="preserve">
+    <value>回到播放</value>
+  </data>
+  <data name="PlayerHome_AudioKind" xml:space="preserve">
+    <value>音频</value>
+  </data>
+  <data name="PlayerHome_VideoKind" xml:space="preserve">
+    <value>视频</value>
+  </data>
+  <data name="PlayerHome_JustNow" xml:space="preserve">
+    <value>刚刚</value>
+  </data>
+  <data name="PlayerHome_MinutesAgo" xml:space="preserve">
+    <value>{0} 分钟前</value>
+  </data>
+  <data name="PlayerHome_HoursAgo" xml:space="preserve">
+    <value>{0} 小时前</value>
+  </data>
+  <data name="PlayerHome_Yesterday" xml:space="preserve">
+    <value>昨天</value>
+  </data>
+  <data name="PlayerHome_WelcomeOpenLabel.Text" xml:space="preserve">
+    <value>打开文件</value>
+  </data>
+  <data name="PlayerHome_DropTitle.Text" xml:space="preserve">
+    <value>松开即可播放</value>
+  </data>
+  <data name="PlayerHome_DropBody.Text" xml:space="preserve">
+    <value>视频和音频将按顺序组成新的播放队列。</value>
+  </data>
+  <data name="VideoOptions_DecoderCard.Header" xml:space="preserve">
+    <value>硬件解码</value>
+  </data>
+  <data name="VideoOptions_DecoderSelector.AutomationProperties.Name" xml:space="preserve">
+    <value>硬件解码模式</value>
+  </data>
+  <data name="VideoOptions_SyncCard.Header" xml:space="preserve">
+    <value>当前视频同步</value>
+  </data>
+  <data name="VideoOptions_SyncCard.Description" xml:space="preserve">
+    <value>负值表示提前，正值表示延后。</value>
+  </data>
+  <data name="PlayerHome_WelcomeOpenButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>打开文件</value>
+  </data>
+  <data name="PlayerHome_WelcomeOpenButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>打开视频或音频（Ctrl+O）</value>
+  </data>
+  <data name="PlayerSettings_Title.Text" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="PlayerSettings_Back.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>返回</value>
+  </data>
+  <data name="PlayerSettings_Back.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>返回（Alt+←）</value>
+  </data>
+  <data name="PlayerSettings_AppearanceSection.Text" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="PlayerSettings_ThemeCard.Header" xml:space="preserve">
+    <value>应用主题</value>
+  </data>
+  <data name="PlayerSettings_ThemeCard.Description" xml:space="preserve">
+    <value>选择浅色、深色，或跟随 Windows 设置。</value>
+  </data>
+  <data name="PlayerSettings_ThemeChoices.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>应用主题</value>
+  </data>
+  <data name="PlayerSettings_PlaybackSection.Text" xml:space="preserve">
+    <value>播放</value>
+  </data>
+  <data name="PlayerSettings_AudioSection.Text" xml:space="preserve">
+    <value>音乐输出</value>
+  </data>
+  <data name="PlayerSettings_StorageSection.Text" xml:space="preserve">
+    <value>存储与隐私</value>
+  </data>
+  <data name="PlayerSettings_HistoryCard.Header" xml:space="preserve">
+    <value>最近播放</value>
+  </data>
+  <data name="PlayerSettings_ClearHistory.Content" xml:space="preserve">
+    <value>清除…</value>
+  </data>
+  <data name="PlayerSettings_CacheCard.Header" xml:space="preserve">
+    <value>缩略图缓存</value>
+  </data>
+  <data name="PlayerSettings_ClearCache.Content" xml:space="preserve">
+    <value>清除</value>
+  </data>
+  <data name="PlayerSettings_DataCard.Header" xml:space="preserve">
+    <value>数据文件夹</value>
+  </data>
+  <data name="PlayerSettings_OpenData.Content" xml:space="preserve">
+    <value>打开</value>
+  </data>
+  <data name="PlayerSettings_AboutSection.Text" xml:space="preserve">
+    <value>关于</value>
+  </data>
+  <data name="PlayerSettings_NoticesLabel.Text" xml:space="preserve">
+    <value>第三方声明</value>
+  </data>
+  <data name="PlayerSettings_HistoryEmpty" xml:space="preserve">
+    <value>还没有最近播放记录。</value>
+  </data>
+  <data name="PlayerSettings_HistoryOne" xml:space="preserve">
+    <value>1 个文件，包含续播位置。</value>
+  </data>
+  <data name="PlayerSettings_HistoryMany" xml:space="preserve">
+    <value>{0} 个文件，包含续播位置。</value>
+  </data>
+  <data name="PlayerSettings_HistoryConfirmTitle" xml:space="preserve">
+    <value>清除最近播放？</value>
+  </data>
+  <data name="PlayerSettings_HistoryConfirmBody" xml:space="preserve">
+    <value>将移除首页的最近播放列表和续播位置。当前播放队列不受影响。</value>
+  </data>
+  <data name="PlayerSettings_HistoryConfirmButton" xml:space="preserve">
+    <value>清除</value>
+  </data>
+  <data name="PlayerSettings_Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="PlayerSettings_CacheMeasuring" xml:space="preserve">
+    <value>正在计算占用空间…</value>
+  </data>
+  <data name="PlayerSettings_CacheSize" xml:space="preserve">
+    <value>视频画面和专辑封面的预览图，占用 {0}。需要时会重新生成。</value>
+  </data>
+  <data name="PlayerSettings_CacheEmpty" xml:space="preserve">
+    <value>视频画面和专辑封面的预览图保存在这里，目前为空。</value>
+  </data>
+  <data name="PlayerSettings_AboutTitle" xml:space="preserve">
+    <value>Koukei · 光景</value>
+  </data>
+  <data name="PlayerSettings_AboutDescription" xml:space="preserve">
+    <value>版本 {0} · 本地音频与视频播放器&#xA;中文界面使用鸿蒙黑体（HarmonyOS Sans SC）</value>
+  </data>
+  <data name="PlayerSettings_NoticesMissing" xml:space="preserve">
+    <value>找不到第三方声明文件。</value>
+  </data>
+  <data name="PlayerSettings_ActionFailed" xml:space="preserve">
+    <value>操作未完成</value>
+  </data>
+  <data name="PlayerSettings_ErrorDetails.Header" xml:space="preserve"><value>技术详情</value></data>
+  <data name="PlayerSettings_HistoryFailed" xml:space="preserve"><value>未能清除播放历史</value></data>
+  <data name="PlayerSettings_CacheFailed" xml:space="preserve"><value>部分缓存未能清除</value></data>
+  <data name="PlayerSettings_DataFailed" xml:space="preserve"><value>无法打开数据文件夹</value></data>
+  <data name="PlayerSettings_NoticesFailed" xml:space="preserve"><value>无法打开第三方声明</value></data>
+  <data name="AudioOutput_Status.Header" xml:space="preserve">
+    <value>当前输出</value>
+  </data>
+  <data name="AudioOutput_Idle" xml:space="preserve">
+    <value>播放音频时，这里会显示实际输出的格式。</value>
+  </data>
+  <data name="PlayerWindow_BackButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>返回并在应用内小窗播放</value>
+  </data>
+  <data name="PlayerWindow_BackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>返回并在应用内小窗播放</value>
+  </data>
+  <data name="PlayerWindow_MiniPlayer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>应用内视频小窗</value>
+  </data>
+  <data name="PlayerWindow_MiniExpand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>展开播放器</value>
+  </data>
+  <data name="PlayerWindow_MiniExpand.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>展开播放器</value>
+  </data>
+  <data name="PlayerWindow_MiniClose.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>关闭视频</value>
+  </data>
+  <data name="PlayerWindow_MiniClose.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>关闭视频</value>
+  </data>
+  <data name="PlayerWindow_MiniTitle.Text" xml:space="preserve">
+    <value>正在播放</value>
+  </data>
+  <data name="PlayerWindow_MiniTime.Text" xml:space="preserve">
+    <value>0:00 / 0:00</value>
+  </data>
+  <data name="PlayerWindow_MiniPlayPause.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>播放或暂停</value>
+  </data>
+  <data name="PlayerWindow_MiniPlayPause.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>播放或暂停（空格）</value>
+  </data>
+  <data name="PlayerWindow_MiniSeekBar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>小窗播放进度</value>
+  </data>
+  <data name="PlayerWindow_MiniSeekBar.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>跳转播放位置</value>
+  </data>
+  <data name="PlayerWindow_MiniVolume.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>调整小窗音量</value>
+  </data>
+  <data name="PlayerWindow_MiniVolume.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>音量</value>
+  </data>
+  <data name="PlayerWindow_MiniMute.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>静音或取消静音</value>
+  </data>
+  <data name="PlayerWindow_MiniMute.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>静音或取消静音（M）</value>
+  </data>
+  <data name="PlayerWindow_MiniVolumeSlider.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>小窗音量</value>
+  </data>
+  <data name="PlayerWindow_MiniMore.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>小窗更多操作</value>
+  </data>
+  <data name="PlayerWindow_MiniMore.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>更多操作</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuTitle.Text" xml:space="preserve">
+    <value>正在播放</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuTime.Text" xml:space="preserve">
+    <value>0:00 / 0:00</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuPlayPause.Text" xml:space="preserve">
+    <value>播放或暂停</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuRetry.Text" xml:space="preserve">
+    <value>重试播放</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuExpand.Text" xml:space="preserve">
+    <value>恢复完整播放器</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuVolume.Text" xml:space="preserve">
+    <value>音量…</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuPosition.Text" xml:space="preserve">
+    <value>小窗位置</value>
+  </data>
+  <data name="PlayerWindow_MiniCornerTopLeft.Text" xml:space="preserve">
+    <value>左上角</value>
+  </data>
+  <data name="PlayerWindow_MiniCornerTopRight.Text" xml:space="preserve">
+    <value>右上角</value>
+  </data>
+  <data name="PlayerWindow_MiniCornerBottomLeft.Text" xml:space="preserve">
+    <value>左下角</value>
+  </data>
+  <data name="PlayerWindow_MiniCornerBottomRight.Text" xml:space="preserve">
+    <value>右下角</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuSize.Text" xml:space="preserve">
+    <value>小窗大小</value>
+  </data>
+  <data name="PlayerWindow_MiniSizeSmall.Text" xml:space="preserve">
+    <value>小</value>
+  </data>
+  <data name="PlayerWindow_MiniSizeStandard.Text" xml:space="preserve">
+    <value>标准</value>
+  </data>
+  <data name="PlayerWindow_MiniSizeLarge.Text" xml:space="preserve">
+    <value>大</value>
+  </data>
+  <data name="PlayerWindow_MiniMenuClose.Text" xml:space="preserve">
+    <value>关闭视频</value>
+  </data>
+  <data name="PlayerMini_PlaybackFailed" xml:space="preserve">
+    <value>播放失败</value>
+  </data>
+  <data name="PlayerHome_WelcomeTitle.FontWeight" xml:space="preserve">
+    <value>SemiBold</value>
+  </data>
+  <data name="LocalQueueOptions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开文件夹和管理队列</value></data>
+  <data name="LocalQueueOptions.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>打开文件夹和管理队列</value></data>
+  <data name="WelcomeFolder.Content" xml:space="preserve"><value>打开文件夹</value></data>
+  <data name="PlayerHome_QueueAdd" xml:space="preserve"><value>添加到队列</value></data>
+  <data name="PlayerHome_Folder" xml:space="preserve"><value>打开文件夹</value></data>
+  <data name="PlayerHome_Forget" xml:space="preserve"><value>从最近播放移除</value></data>
+  <data name="PlayerHome_Trim" xml:space="preserve"><value>移除已播放项</value></data>
+  <data name="PlayerHome_Keep" xml:space="preserve"><value>只保留当前项</value></data>
+  <data name="PlayerHome_ClearQueue" xml:space="preserve"><value>清空队列</value></data>
+  <data name="PlayerHome_ClearQueueConfirm" xml:space="preserve"><value>停止播放并清空队列？原始文件将保留。</value></data>
+  <data name="AudioPage_ManageQueue" xml:space="preserve"><value>管理队列</value></data>
+  <data name="QueueMoveUp" xml:space="preserve"><value>上移</value></data>
+  <data name="QueueMoveDown" xml:space="preserve"><value>下移</value></data>
+  <data name="QueueAfterCurrent" xml:space="preserve"><value>移到当前项之后</value></data>
+  <data name="OptionsSubtitleStyle.Header" xml:space="preserve"><value>字幕样式</value></data>
+  <data name="OptionsReset.Content" xml:space="preserve"><value>恢复默认</value></data>
+  <data name="OptionsClean.Content" xml:space="preserve"><value>清理失效记录</value></data>
+  <data name="OptionsKeys.Header" xml:space="preserve"><value>快捷键</value></data>
+  <data name="OptionsKeyText.Text" xml:space="preserve"><value>Ctrl+O　打开文件
+空格　暂停或播放视频
+← / →　视频快退或快进
+F　全屏
+Esc　退出全屏
+Q　关闭视频
+Ctrl+L　取消 A-B 循环
+Enter　播放队列项或打开行尾菜单</value></data>
+  <data name="OptionsGeneral.Text" xml:space="preserve"><value>常规</value></data>
+  <data name="OptionsVideo.Text" xml:space="preserve"><value>视频</value></data>
+  <data name="OptionsTracks.Text" xml:space="preserve"><value>字幕与音轨</value></data>
+  <data name="OptionsMusic.Text" xml:space="preserve"><value>音乐与歌词</value></data>
+  <data name="OptCleanTitle.Header" xml:space="preserve"><value>移除已不存在的本地文件记录</value></data>
+  <data name="OptTimer.Header" xml:space="preserve"><value>定时停止</value></data>
+  <data name="OptLanguage.Header" xml:space="preserve"><value>界面语言（重启生效）</value></data>
+  <data name="OptionsLanguageValues" xml:space="preserve"><value>跟随系统|简体中文|English</value></data>
+  <data name="OptRestoreQueue.Text" xml:space="preserve"><value>启动时恢复本地队列</value></data>
+  <data name="OptRememberWindow.Text" xml:space="preserve"><value>记住窗口大小和位置</value></data>
+  <data name="OptMinimizeOnClose.Text" xml:space="preserve"><value>关闭窗口时最小化（Shift+关闭退出）</value></data>
+  <data name="OptResumeVideo.Text" xml:space="preserve"><value>自动续播视频</value></data>
+  <data name="OptResumeAudio.Text" xml:space="preserve"><value>自动续播音乐</value></data>
+  <data name="OptRememberVolume.Text" xml:space="preserve"><value>记住音量和静音状态</value></data>
+  <data name="OptRememberSpeed.Text" xml:space="preserve"><value>记住播放速度</value></data>
+  <data name="OptSeekSeconds.Header" xml:space="preserve"><value>快进快退步长</value></data>
+  <data name="OptionsSeekSecondsValues" xml:space="preserve"><value>自动|5 秒|10 秒|15 秒|30 秒|60 秒</value></data>
+  <data name="OptionsTimerValues" xml:space="preserve"><value>关闭|15 分钟|30 分钟|60 分钟|当前项结束</value></data>
+  <data name="OptAspect.Header" xml:space="preserve"><value>默认画面比例</value></data>
+  <data name="OptionsAspectValues" xml:space="preserve"><value>原始比例|适应|填充|16∶9|4∶3</value></data>
+  <data name="OptNextEpisode.Text" xml:space="preserve"><value>连播同目录的后续剧集</value></data>
+  <data name="OptMiniOnBack.Text" xml:space="preserve"><value>返回时显示视频小窗</value></data>
+  <data name="OptAudioLanguage.Header" xml:space="preserve"><value>首选音轨语言</value></data>
+  <data name="OptionsAudioLanguageValues" xml:space="preserve"><value>自动|中文|英语|日语|韩语|法语|德语|西班牙语</value></data>
+  <data name="OptSubtitleMode.Header" xml:space="preserve"><value>默认字幕模式</value></data>
+  <data name="OptionsSubtitleModeValues" xml:space="preserve"><value>自动|首选语言|关闭</value></data>
+  <data name="OptSubtitleLanguage.Header" xml:space="preserve"><value>首选字幕语言</value></data>
+  <data name="OptionsSubtitleLanguageValues" xml:space="preserve"><value>自动|中文|英语|日语|韩语|法语|德语|西班牙语</value></data>
+  <data name="OptAutoSubtitles.Text" xml:space="preserve"><value>自动加载外挂字幕</value></data>
+  <data name="OptSubtitleSize.Header" xml:space="preserve"><value>字幕字号</value></data>
+  <data name="OptionsSubtitleSizeValues" xml:space="preserve"><value>32|42|55|68|80</value></data>
+  <data name="OptSubtitlePosition.Header" xml:space="preserve"><value>字幕垂直位置</value></data>
+  <data name="OptionsSubtitlePositionValues" xml:space="preserve"><value>60|70|80|90|95|100</value></data>
+  <data name="OptSubtitleOutline.Header" xml:space="preserve"><value>字幕描边</value></data>
+  <data name="OptionsSubtitleOutlineValues" xml:space="preserve"><value>0|1|2|3|4|5</value></data>
+  <data name="OptSubtitleBackground.Header" xml:space="preserve"><value>字幕背景不透明度</value></data>
+  <data name="OptionsSubtitleBackgroundValues" xml:space="preserve"><value>0%|25%|50%|75%|100%</value></data>
+  <data name="OptLyricSize.Header" xml:space="preserve"><value>歌词字号</value></data>
+  <data name="OptionsLyricSizeValues" xml:space="preserve"><value>自动|18|20|22|24|28|32</value></data>
+  <data name="OptLyricAlignment.Header" xml:space="preserve"><value>歌词对齐</value></data>
+  <data name="OptionsLyricAlignmentValues" xml:space="preserve"><value>左对齐|居中|右对齐</value></data>
+  <data name="OptShowTranslation.Text" xml:space="preserve"><value>显示翻译歌词</value></data>
+  <data name="OptReplayGain.Header" xml:space="preserve"><value>音量均衡</value></data>
+  <data name="OptionsReplayGainValues" xml:space="preserve"><value>关闭|曲目|专辑</value></data>
+  <data name="OptRecordHistory.Text" xml:space="preserve"><value>记录最近播放和续播位置</value></data>
+  <data name="OptionsEqualizer" xml:space="preserve"><value>均衡器</value></data>
+  <data name="OptionsPreset" xml:space="preserve"><value>预设</value></data>
+  <data name="OptionsBands" xml:space="preserve"><value>低频 · 100 Hz|中频 · 1 kHz|高频 · 8 kHz</value></data>
+  <data name="OptionsPresets" xml:space="preserve"><value>平直|低音增强|人声|明亮</value></data>
+  <data name="OptionsConfirm" xml:space="preserve"><value>应用</value></data>
+  <data name="EqualizerOpen.Content" xml:space="preserve"><value>均衡器</value></data>
+  <data name="AudioPage_AudioInfo" xml:space="preserve"><value>音频信息</value></data>
+  <data name="AudioPage_ActualOutput" xml:space="preserve"><value>实际输出</value></data>
+  <data name="AudioPage_InfoClose" xml:space="preserve"><value>关闭</value></data>
+  <data name="AudioPage_FineEarlier" xml:space="preserve"><value>提前 0.1 秒</value></data>
+  <data name="AudioPage_FineLater" xml:space="preserve"><value>延后 0.1 秒</value></data>
+  <data name="AudioPage_AlignNow" xml:space="preserve"><value>将当前句对齐到播放位置</value></data>
+  <data name="PlayerHome_TrackUnavailable" xml:space="preserve"><value>指定的音轨或字幕不可用，请从播放菜单重新选择。</value></data>
+  <data name="VideoDeviceCard.Header" xml:space="preserve"><value>视频音频输出</value></data>
+  <data name="VideoDeviceChoice.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频音频输出设备</value></data>
+  <data name="VideoNavigate.Text" xml:space="preserve"><value>定位与循环</value></data>
+  <data name="VideoJump.Text" xml:space="preserve"><value>跳转到时间</value></data>
+  <data name="VideoChapters.Text" xml:space="preserve"><value>章节</value></data>
+  <data name="VideoPreviousFrame.Text" xml:space="preserve"><value>上一帧</value></data>
+  <data name="VideoNextFrame.Text" xml:space="preserve"><value>下一帧</value></data>
+  <data name="VideoStartLoop.Text" xml:space="preserve"><value>设置起点 A</value></data>
+  <data name="VideoEndLoop.Text" xml:space="preserve"><value>设置终点 B</value></data>
+  <data name="VideoCancelLoop.Text" xml:space="preserve"><value>取消 A-B 循环</value></data>
+  <data name="VideoAspect.Text" xml:space="preserve"><value>画面比例</value></data>
+  <data name="VideoPicture.Text" xml:space="preserve"><value>画面调整</value></data>
+  <data name="VideoTimeFormat" xml:space="preserve"><value>输入秒数、分:秒或时:分:秒</value></data>
+  <data name="VideoGo" xml:space="preserve"><value>跳转</value></data>
+  <data name="VideoPictureLabels" xml:space="preserve"><value>亮度|对比度|饱和度|色相</value></data>
+  <data name="OptGapless.Text" xml:space="preserve"><value>无缝播放（实验性）</value></data>
+  <data name="GaplessDetails.Text" xml:space="preserve"><value>顺序播放时预载下一首。随机播放或下一首需要续播时停用。</value></data>
+  <data name="OptFixedExclusiveRate.Text" xml:space="preserve"><value>独占无缝播放时，将后续曲目转换到首曲采样率</value></data>
 </root>

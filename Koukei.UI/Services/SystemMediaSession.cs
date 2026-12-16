@@ -94,7 +94,7 @@ internal sealed class SystemMediaSession : IDisposable
 
     private void Update(PlaybackSnapshot state)
     {
-        var item = state.Queue.FirstOrDefault(x => x.QueueEntryId == state.QueueEntryId);
+        var item = state.CurrentItem;
         var status = state.Audio?.Status switch
         {
             AudioPlaybackStatus.Playing => MediaPlaybackStatus.Playing,
@@ -186,6 +186,6 @@ internal sealed class SystemMediaSession : IDisposable
     }
     private void ReportError(Exception error)
     {
-        if (_playback.Snapshot.Video is null || !PlayerWindow.ReportPlaybackError(error)) _audio.ReportError(error);
+        if (_playback.Snapshot.Video is null || !VideoPlayerView.ReportPlaybackError(error)) _audio.ReportError(error);
     }
 }

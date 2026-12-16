@@ -1,14 +1,15 @@
 using System.Globalization;
 using Koukei.Mpv;
-using Koukei.Mpv.Interop;
+using LibMpv.Managed.Interop;
 
 namespace Koukei.Audio;
 
-public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutputService, IAudioPlaybackLifecycle, IAsyncDisposable
+public sealed partial class MpvAudioPlaybackService : IAudioContinuity, IAudioPlaybackService, IAudioOutputService, IAudioPlaybackLifecycle, IAsyncDisposable
 {
-    private static readonly string[] Properties = ["path", "idle-active", "eof-reached", "time-pos", "duration", "pause", "volume", "mute", "speed", "seekable",
-        "current-ao", "audio-params/samplerate", "audio-params/channel-count", "audio-params/format",
+    private static readonly string[] FormatProperties = ["audio-params/samplerate", "audio-params/channel-count", "audio-params/format",
         "audio-out-params/samplerate", "audio-out-params/channel-count", "audio-out-params/format"];
+    private static readonly string[] Properties = ["path", "idle-active", "eof-reached", "time-pos", "duration", "pause", "volume", "mute", "speed", "seekable",
+        "current-ao", .. FormatProperties];
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IAudioMetadataService _metadata;
     private readonly IAudioNativeSessionFactory _nativeFactory;
@@ -17,6 +18,28 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     private Session? _session;
     private AudioPlaybackRequest? _request;
     private AudioPlaybackState _state = AudioPlaybackState.Empty;
+    private AudioEffects _effects = new();
+
+    public async Task ApplyEffectsAsync(AudioEffects effects, CancellationToken token = default)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (effects == _effects) return;
+            if (_session is { Ended: 0 } session)
+            {
+                var filter = effects.Filter(session.Drain, session.StopAt, session.Timeline?.PackedFormat);
+                if (_effects.Filter(session.Drain, session.StopAt, session.Timeline?.PackedFormat) != filter)
+                    await session.Native.CommandAsync(token, "set", "af", filter).ConfigureAwait(false);
+                if (_effects.Gain != effects.Gain)
+                    await session.Native.CommandAsync(token, "set", "replaygain", effects.Gain).ConfigureAwait(false);
+                _effects = effects;
+                PublishOutput(Output with { HasSoftwareProcessing = HasProcessing(session.Native, Output.Source, Output.ApiOutput) });
+            }
+            _effects = effects;
+        }
+        finally { _gate.Release(); }
+    }
     private AudioOutputPreferences _preferences = new();
     private AudioOutputSnapshot _output = new(Guid.Empty, new(), null, AudioOutputMode.Shared, AudioOutputStatus.Idle);
     private volatile bool _disposed;
@@ -99,20 +122,30 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
             {
                 ["config"] = "no", ["load-scripts"] = "no", ["media-controls"] = "no", ["vid"] = "no", ["vo"] = "null",
                 ["audio-display"] = "no", ["input-default-bindings"] = "no", ["input-vo-keyboard"] = "no",
-                ["osc"] = "no", ["idle"] = "yes", ["pause"] = "yes", ["gapless-audio"] = "no",
+                ["osc"] = "no", ["idle"] = "yes", ["pause"] = "yes", ["gapless-audio"] = mode == AudioOutputMode.Shared || request.FixedExclusiveRate ? "yes" : "no",
                 ["ao"] = "wasapi", ["audio-device"] = device.Id,
                 ["audio-exclusive"] = mode == AudioOutputMode.Exclusive ? "yes" : "no",
-                ["audio-fallback-to-null"] = "no", ["replaygain"] = "no", ["replaygain-fallback"] = "0",
+                ["audio-fallback-to-null"] = "no", ["replaygain"] = _effects.Gain, ["replaygain-fallback"] = "0",
                 ["volume-gain"] = "0", ["audio-pitch-correction"] = "yes",
                 ["volume"] = Format(controls.Volume), ["mute"] = controls.IsMuted ? "yes" : "no",
                 ["speed"] = Format(controls.Speed), ["audio-channels"] = "auto"
             };
+            var timeline = _effects.ReplayGain == 0 && request.Following.Count > 0
+                ? await Task.Run(() => AudioTimeline.Create(request, token), token).ConfigureAwait(false)
+                : null;
+            // A short last segment can already be buffered by the time its
+            // logical activation arrives. Do not rebuild af at that point.
+            bool drain = NeedsDrain(mode, request, timeline);
+            options["af"] = _effects.Filter(drain, packedFormat: timeline?.PackedFormat);
             var native = await Task.Run(() => _nativeFactory.Create(id, options, Properties), token).ConfigureAwait(false);
-            session = new(native, _request, mode, retry?.AllowSampleRateConversion == true);
+            session = new(native, _request, mode, retry?.AllowSampleRateConversion == true)
+            {
+                Timeline = timeline, Next = timeline?.Next, Drain = drain
+            };
             lock (_stateGate) _session = session;
             native.EventReceived += (_, value) => OnNativeEvent(session, value);
             session.MetadataTask = ReadMetadataAsync(session);
-            await native.CommandAsync(token, "loadfile", Path.GetFullPath(request.FilePath), "replace").ConfigureAwait(false);
+            await native.CommandAsync(token, AudioTimeline.LoadCommand(request.FilePath, timeline, "replace")).ConfigureAwait(false);
             await session.Ready.Task.WaitAsync(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
             if (session.Failure is { } startupFailure) throw new OutputException(startupFailure);
             if (controls.Position > 0)
@@ -123,7 +156,7 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
                 if (session.Failure is { } failure) throw new OutputException(failure);
                 session.Started = true;
                 PublishState(Snapshot() with { Position = controls.Position,
-                    Duration = Number(native, "duration", 0), IsSeekable = native.Read("seekable") == "yes",
+                    Duration = timeline?.Duration ?? Number(native, "duration", 0), IsSeekable = native.Read("seekable") == "yes",
                     Status = controls.Status == AudioPlaybackStatus.Paused ? AudioPlaybackStatus.Paused : AudioPlaybackStatus.Playing });
                 if (session.PendingEof) CompleteEof(session);
             }
@@ -131,12 +164,20 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         catch (Exception ex)
         {
             await ReleaseSessionAsync().ConfigureAwait(false);
-            var failure = ex is OutputException outputException ? outputException.Failure
-                : new AudioOutputFailure(ex is TimeoutException ? session is { Loaded: true } ? AudioOutputFailureCode.FormatUnavailable : AudioOutputFailureCode.TimedOut :
-                    device is null ? AudioOutputFailureCode.DeviceUnavailable : AudioOutputFailureCode.OpenFailed, ex.Message);
-            PublishOutput(new(id, OutputPreferences, device, mode, AudioOutputStatus.Failed, Failure: failure));
+            // A missing source fails playback before an output device is even requested.
+            AudioOutputFailure? failure = ex switch
+            {
+                FileNotFoundException missing when missing.FileName == request.FilePath => null,
+                OutputException output => output.Failure,
+                TimeoutException when session is { Loaded: true } => new(AudioOutputFailureCode.FormatUnavailable, ex.Message),
+                TimeoutException => new(AudioOutputFailureCode.TimedOut, ex.Message),
+                _ when device is null => new(AudioOutputFailureCode.DeviceUnavailable, ex.Message),
+                _ => new(AudioOutputFailureCode.OpenFailed, ex.Message)
+            };
+            PublishOutput(new(id, OutputPreferences, device, mode,
+                failure is null ? AudioOutputStatus.Idle : AudioOutputStatus.Failed, Failure: failure));
             PublishState(controls with { SessionId = id, Backend = AudioPlaybackBackend.Mpv,
-                Status = AudioPlaybackStatus.Failed, ErrorMessage = failure.Detail });
+                Status = AudioPlaybackStatus.Failed, ErrorMessage = failure?.Detail ?? ex.Message });
             throw;
         }
         finally { lock (_stateGate) { if (ReferenceEquals(_loading, loading)) _loading = null; } }
@@ -145,11 +186,12 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     {
         try
         {
-            var metadata = await _metadata.GetMetadataAsync(session.Request.FilePath, session.Lifetime.Token).ConfigureAwait(false);
-            if (!IsCurrent(session)) return;
-            PublishMedia(new(metadata.FilePath, session.Request.Title ?? metadata.Title,
-                metadata.Artist, metadata.Album, metadata.AlbumArt, metadata.Lyrics), session.Native.SessionId);
-            PublishOutput(Output with { SessionId = session.Native.SessionId, SourceBitsPerSample = metadata.BitsPerSample });
+            var request = session.Request;
+            var metadata = await _metadata.GetMetadataAsync(request.FilePath, session.Lifetime.Token).ConfigureAwait(false);
+            if (!IsCurrent(session) || request != session.Request) return;
+            PublishMedia(new(metadata.FilePath, request.Title ?? metadata.Title,
+                metadata.Artist, metadata.Album, metadata.AlbumArt, metadata.Lyrics), request.SessionId);
+            PublishOutput(Output with { SessionId = request.SessionId, SourceBitsPerSample = metadata.BitsPerSample });
         }
         catch (OperationCanceledException) when (session.Lifetime.IsCancellationRequested) { }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -160,7 +202,21 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     }
     private void OnCurrentNativeEvent(Session session, MpvPlaybackEvent value)
     {
-        if (!IsCurrent(session) || Volatile.Read(ref session.Ended) != 0) return;
+        if (!IsCurrent(session)) return;
+        if (session.Ended != 0)
+        {
+            // The native playlist may already be playing the preloaded track
+            // while the coordinator commits EOF and validates the next entry.
+            if (session.Next is not null)
+            {
+                if (value.Id == MpvEventId.FileLoaded) session.NextLoaded = true;
+                if (value.Id == MpvEventId.EndFile && value.EndReason == MpvEndFileReason.Eof &&
+                    session.Timeline?.Next is not null && !session.TimelineEnded)
+                    session.TimelineEnded = true;
+                else if (value.Id is MpvEventId.EndFile or MpvEventId.Shutdown) session.NextEnded = true;
+            }
+            return;
+        }
         if (value.Id == MpvEventId.Shutdown)
         {
             var failure = new AudioOutputFailure(AudioOutputFailureCode.OpenFailed, "The native audio event loop stopped.");
@@ -172,7 +228,7 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         {
             if (session.Native.Read("eof-reached") == "yes")
             { OnCurrentNativeEvent(session, value with { Id = MpvEventId.EndFile, EndReason = MpvEndFileReason.Eof }); return; }
-            if (session.Native.Read("path") == session.Request.FilePath) session.Loaded = true;
+            if (session.Native.Read("path") == (session.Timeline?.Source ?? session.Request.FilePath)) session.Loaded = true;
             value = value with { Id = MpvEventId.AudioReconfig };
         }
         if (value.Id == MpvEventId.FileLoaded) session.Loaded = true;
@@ -187,6 +243,7 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
             }
             else if (value.EndReason == MpvEndFileReason.Eof)
             {
+                if (session.Timeline?.Next is not null) session.TimelineEnded = true;
                 session.PendingEof = true;
                 if (session.Started) CompleteEof(session);
                 else if (!session.Ready.Task.IsCompleted)
@@ -208,25 +265,46 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         else if (session.Started && Output.Status == AudioOutputStatus.Ready)
             PublishOutput(Output with { HasSoftwareProcessing = HasProcessing(session.Native, Output.Source, Output.ApiOutput) });
         if (!session.Started) return;
-        PublishState(Snapshot() with
+        // mpv may temporarily expose no transport flags while WASAPI is
+        // being reconfigured. Unknown does not mean unmuted or playing.
+        var previous = Snapshot();
+        var start = session.Timeline?.Start ?? 0;
+        var position = Number(session.Native, "time-pos", start + previous.Position);
+        var duration = session.Timeline?.Duration ?? Number(session.Native, "duration", previous.Duration);
+        if (session.Loaded && session.Timeline is { Next: not null } timeline &&
+            session.Next is not null && position >= timeline.End)
         {
-            SessionId = session.Native.SessionId,
-            Position = Number(session.Native, "time-pos", Snapshot().Position),
-            Duration = Number(session.Native, "duration", Snapshot().Duration),
-            Volume = Number(session.Native, "volume", Snapshot().Volume),
-            Speed = Number(session.Native, "speed", Snapshot().Speed),
-            IsMuted = session.Native.Read("mute") == "yes",
+            session.PendingEof = true;
+            CompleteEof(session);
+            return;
+        }
+        PublishState(previous with
+        {
+            SessionId = session.Request.SessionId,
+            Position = Math.Clamp(position - start, 0, duration > 0 ? duration : double.MaxValue),
+            Duration = duration,
+            Volume = Number(session.Native, "volume", previous.Volume),
+            Speed = Number(session.Native, "speed", previous.Speed),
+            IsMuted = session.Native.Read("mute") switch { "yes" => true, "no" => false, _ => previous.IsMuted },
             IsSeekable = session.Native.Read("seekable") == "yes",
-            Status = session.Native.Read("pause") == "yes" ? AudioPlaybackStatus.Paused : AudioPlaybackStatus.Playing
+            Status = session.Native.Read("pause") switch
+            {
+                "yes" => AudioPlaybackStatus.Paused,
+                "no" => AudioPlaybackStatus.Playing,
+                _ => previous.Status
+            }
         });
     }
     private void CompleteEof(Session session)
     {
         if (Interlocked.Exchange(ref session.Ended, 1) != 0) return;
-        PublishState(Snapshot() with { SessionId = session.Native.SessionId, Status = AudioPlaybackStatus.Stopped });
+        var state = Snapshot();
+        PublishState(state with { SessionId = session.Request.SessionId, Status = AudioPlaybackStatus.Stopped,
+            Position = session.Timeline?.Duration ?? state.Position });
         Raise(PlaybackEnded, new AudioPlaybackEndedEventArgs(session.Request));
     }
-    private static bool HasProcessing(IMpvPlaybackSession native, AudioOutputFormat? source, AudioOutputFormat? output) =>
+    private bool HasProcessing(IMpvPlaybackSession native, AudioOutputFormat? source, AudioOutputFormat? output) =>
+        _effects.Enabled ||
         Number(native, "volume", 100) != 100 || Number(native, "speed", 1) != 1 || native.Read("mute") == "yes" ||
         source?.SampleRate != output?.SampleRate || source?.Channels != output?.Channels;
 
@@ -244,20 +322,35 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
                 await Task.Delay(FormatSettleInterval, token).ConfigureAwait(false);
                 lock (session.Events)
                 {
-                    if (!IsCurrent(session) || session.Ended != 0) return;
+                    if (!IsCurrent(session) || session.Ended != 0)
+                    {
+                        session.CheckingFormat = false;
+                        return;
+                    }
                     if (version != session.FormatVersion) continue;
+                    // When the AO stays open, mpv can clear audio-params at
+                    // EOF without sending new properties for the next decoder.
+                    if (session.Loaded && session.FormatDeadline > 0 && session.Native is MpvPlaybackSession native)
+                        native.RefreshProperties(FormatProperties);
                     var source = ReadFormat(session.Native, "audio-params");
                     var output = ReadFormat(session.Native, "audio-out-params");
                     AudioOutputFailure? failure = null;
                     if (!session.Loaded || source is null || output is null || session.Native.Read("current-ao") != "wasapi")
                     {
+                        // During gapless handoff mpv publishes FileLoaded while
+                        // the last buffers of the preceding track are draining.
+                        // Wait for the new source format, but never mask loss of WASAPI.
+                        if (source is null && output is not null && session.Native.Read("current-ao") == "wasapi" &&
+                            Environment.TickCount64 < session.FormatDeadline) continue;
                         if (session.Started) failure = new(AudioOutputFailureCode.FormatUnavailable, "The audio output format is unavailable.");
                     }
-                    else if (session.Mode == AudioOutputMode.Exclusive && !session.AllowConversion && source.SampleRate != output.SampleRate)
-                        failure = new(AudioOutputFailureCode.SampleRateMismatch, $"Source {source.SampleRate} Hz; output {output.SampleRate} Hz.");
+                    else if (session.Mode == AudioOutputMode.Exclusive && !session.AllowConversion &&
+                        (session.FixedRate ?? source.SampleRate) != output.SampleRate)
+                        failure = new(AudioOutputFailureCode.SampleRateMismatch, $"Requested {session.FixedRate ?? source.SampleRate} Hz; output {output.SampleRate} Hz.");
                     else
                     {
-                        PublishOutput(Output with { SessionId = session.Native.SessionId, Status = AudioOutputStatus.Ready,
+                        session.FormatDeadline = 0;
+                        PublishOutput(Output with { SessionId = session.Request.SessionId, Status = AudioOutputStatus.Ready,
                             Source = source, ApiOutput = output, HasSoftwareProcessing = HasProcessing(session.Native, source, output), Failure = null });
                         session.Ready.TrySetResult();
                     }
@@ -301,7 +394,8 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     public Task SeekAbsoluteAsync(double seconds, CancellationToken cancellationToken = default)
     {
         if (!double.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException(nameof(seconds));
-        return ControlAsync(["seek", Format(seconds), "absolute+exact"], state => state with { Position = seconds }, cancellationToken);
+        return ControlAsync(["seek", "", "absolute+exact"], state =>
+            state with { Position = state.Duration > 0 ? Math.Min(seconds, state.Duration) : seconds }, cancellationToken);
     }
     public Task SetVolumeAsync(double volume, CancellationToken cancellationToken = default)
     {
@@ -323,6 +417,8 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
             ObjectDisposedException.ThrowIf(_disposed, this);
             var preference = command.Length > 1 && command[1] is "volume" or "mute" or "speed";
             if (_session is { Ended: 0 } session) {
+                if (command[0] == "seek")
+                    command[1] = Format((session.Timeline?.Start ?? 0) + update(Snapshot()).Position);
                 await session.Native.CommandAsync(token, command).ConfigureAwait(false);
                 PublishState(update(Snapshot()));
             } else if (preference) PublishState(update(Snapshot()));
@@ -341,7 +437,12 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         {
             await ReleaseSessionAsync().ConfigureAwait(false);
             if (clear) { _request = null; _retryControls = null; _activeRetry = null; }
-            PublishState(clear ? AudioPlaybackState.Empty : Snapshot() with { Status = AudioPlaybackStatus.Stopped });
+            // Closing releases the file and device. Keep transport controls for
+            // the next audio load, including after an intervening video.
+            var last = Snapshot();
+            PublishState(clear
+                ? AudioPlaybackState.Empty with { Volume = last.Volume, IsMuted = last.IsMuted, Speed = last.Speed }
+                : last with { Status = AudioPlaybackStatus.Stopped });
             PublishOutput(Output with { Status = AudioOutputStatus.Idle, Failure = null });
         }
         finally { _gate.Release(); }
@@ -356,7 +457,8 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             lock (_stateGate) _preferences = preferences;
-            if (_request is { } request && Snapshot().Status is not (AudioPlaybackStatus.None or AudioPlaybackStatus.Stopped))
+            if (_request is { } request && Output.Status != AudioOutputStatus.Idle &&
+                Snapshot().Status is not (AudioPlaybackStatus.None or AudioPlaybackStatus.Stopped))
                 await LoadCoreAsync(request with { SessionId = Guid.NewGuid() }, CaptureControls(), null, cancellationToken).ConfigureAwait(false);
             else PublishOutput(new(Guid.Empty, preferences, null, preferences.Mode, AudioOutputStatus.Idle));
         }
@@ -413,7 +515,8 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
             try
             {
                 if (generation != Volatile.Read(ref _requestGeneration) || preferences != OutputPreferences) return;
-                if (_disposed || _outputRecoverySuspended || _request is null || Snapshot().Status is AudioPlaybackStatus.None or AudioPlaybackStatus.Stopped) return;
+                if (_disposed || _outputRecoverySuspended || _request is null || Output.Status == AudioOutputStatus.Idle ||
+                    Snapshot().Status is AudioPlaybackStatus.None or AudioPlaybackStatus.Stopped) return;
                 AudioOutputDevice device;
                 try { device = await Task.Run(() => _devices.Resolve(OutputPreferences.DeviceId)).ConfigureAwait(false); }
                 catch (Exception ex)
@@ -494,14 +597,25 @@ public sealed class MpvAudioPlaybackService : IAudioPlaybackService, IAudioOutpu
     private sealed class Session(IMpvPlaybackSession native, AudioPlaybackRequest request, AudioOutputMode mode, bool allowConversion)
     {
         public IMpvPlaybackSession Native { get; } = native;
-        public AudioPlaybackRequest Request { get; } = request;
+        public AudioPlaybackRequest Request { get; set; } = request;
+        public AudioTimeline? Timeline;
+        public AudioTimeline? NextTimeline;
+        public PreparedAudio? Queued;
+        public bool TimelineEnded;
+        public bool Drain = true;
+        public double? StopAt;
+        public PreparedAudio? Next;
+        public bool NextLoaded;
+        public bool NextEnded;
         public AudioOutputMode Mode { get; } = mode;
         public bool AllowConversion { get; } = allowConversion;
+        public int? FixedRate;
         public CancellationTokenSource Lifetime { get; } = new();
         public Task MetadataTask { get; set; } = Task.CompletedTask;
         public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public object Events { get; } = new();
         public int FormatVersion;
+        public long FormatDeadline;
         public bool CheckingFormat;
         public bool PendingEof;
         public bool Loaded;

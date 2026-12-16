@@ -19,6 +19,18 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Compile Include="..\..\Shared\PlaybackExchange.cs" Link="PlaybackExchange.cs" />
+    <Compile Include="..\AudioDeviceLease.cs;AudioDeviceCollection.cs" />
+    <Compile Include="PlayerOptionsTests.cs" />
+    <Compile Include="ProcessLoopback.cs;GaplessOutputTests.cs;ExclusiveSpliceTests.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\PlayerOptionStore.cs;..\..\Koukei.UI\Services\PlayerHistory.cs" />
     <Compile Include="AudioSessionTests.cs;EventCompletion.cs;NativePlaybackTests.cs;NativeVideoPlaybackTests.cs;PlaybackCoordinatorTests.cs;PlaybackQueueIdentityTests.cs;TempDirectory.cs;VersionPlaybackQueueTests.cs;WasapiPlaybackTests.cs;PlaybackExchangeTests.cs" />
+    <Compile Include="MpvMediaServicesTests.cs" />
+    <Compile Include="ExternalMpvIntegrationTests.cs" />
+    <Compile Include="StandardD3D11RenderingTests.cs" />
+    <Compile Include="MiniVideoLayoutTests.cs" />
+    <Compile Include="PlayerShutdownTests.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\PlayerShutdown.cs" Link="PlayerShutdown.cs" />
+    <Compile Include="..\..\Koukei.UI\Helpers\MiniVideoLayout.cs" Link="MiniVideoLayout.cs" />
+    <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

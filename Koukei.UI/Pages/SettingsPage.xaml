@@ -1,0 +1,363 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Koukei.UI.Pages.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Koukei.UI.Controls"
+    xmlns:helpers="using:Koukei.UI.Helpers"
+    xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
+    Background="Transparent"
+    AutomationProperties.AutomationId="PageSettings"
+    Loaded="Page_Loaded"
+    Unloaded="Page_Unloaded">
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Modifiers="Menu" Key="Left" Invoked="Back_Invoked" />
+    </Page.KeyboardAccelerators>
+    <!--
+        Header and settings groups share the same responsive gutters.
+    -->
+    <Grid x:Name="LayoutRoot">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="WidthStates">
+                <VisualState x:Name="Wide">
+                    <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="1280" /></VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="HeaderHost.Padding" Value="{StaticResource KoukeiSettingsHeaderPadding}" />
+                        <Setter Target="ContentHost.Padding" Value="{StaticResource KoukeiSettingsContentPadding}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Standard">
+                    <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="640" /></VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="HeaderHost.Padding" Value="{StaticResource KoukeiSettingsHeaderPaddingMedium}" />
+                        <Setter Target="ContentHost.Padding" Value="{StaticResource KoukeiSettingsContentPaddingMedium}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Compact">
+                    <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="0" /></VisualState.StateTriggers>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="HeaderHost" Padding="{StaticResource KoukeiSettingsHeaderPaddingCompact}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid x:Name="TitleRow" MaxWidth="{StaticResource KoukeiSettingsContentMaxWidth}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Button x:Name="BackButton" x:Uid="PlayerSettings_Back" Click="Back_Click" Style="{StaticResource KoukeiIconButtonStyle}">
+                    <FontIcon Glyph="&#xE72B;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                </Button>
+                <TextBlock x:Uid="PlayerSettings_Title" Grid.Column="1" VerticalAlignment="Center"
+                           Style="{StaticResource KoukeiPageTitleTextStyle}" AutomationProperties.HeadingLevel="Level1" />
+            </Grid>
+            <!-- A long exception can scroll without pushing the settings out of view. -->
+            <ScrollViewer x:Name="NoticeViewport" Grid.Row="1" MaxWidth="{StaticResource KoukeiSettingsContentMaxWidth}"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                          HorizontalContentAlignment="Stretch" Visibility="Collapsed">
+                <InfoBar x:Name="Notice" IsClosable="True" Severity="Error" Style="{StaticResource KoukeiInfoBarStyle}"
+                         controls:InfoBarFeedback.Kind="Condition" AutomationProperties.LiveSetting="Assertive"
+                         Margin="{StaticResource KoukeiInfoBarLocalMargin}" Closed="Notice_Closed">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="NoticeRetryButton" x:Uid="Common_RetryButton" Click="NoticeRetry_Click"
+                                Style="{StaticResource KoukeiSecondaryButtonStyle}" />
+                    </InfoBar.ActionButton>
+                    <Expander x:Name="NoticeDetails" x:Uid="PlayerSettings_ErrorDetails" HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch">
+                        <TextBlock x:Name="NoticeErrorText" Style="{StaticResource KoukeiReadingTextStyle}"
+                                   TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                    </Expander>
+                </InfoBar>
+            </ScrollViewer>
+        </Grid>
+
+        <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <Grid x:Name="ContentHost" Padding="{StaticResource KoukeiSettingsContentPaddingCompact}">
+                <StackPanel MaxWidth="{StaticResource KoukeiSettingsContentMaxWidth}">
+                    <!-- Appearance -->
+                    <TextBlock x:Uid="PlayerSettings_AppearanceSection" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}"
+                               Margin="{StaticResource KoukeiSettingsFirstSectionMargin}" />
+                    <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
+                        <StackPanel>
+                            <ctk:SettingsCard x:Uid="PlayerSettings_ThemeCard" Style="{StaticResource KoukeiSettingsRowStyle}">
+                                <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE790;" /></ctk:SettingsCard.HeaderIcon>
+                            </ctk:SettingsCard>
+                            <Grid x:Name="ThemeChoices" x:Uid="PlayerSettings_ThemeChoices" Margin="{StaticResource KoukeiChoiceTilesMargin}"
+                                  ColumnSpacing="{StaticResource KoukeiSpace12}" KeyDown="ThemeChoices_KeyDown">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <RadioButton x:Name="SystemThemeChoice" GroupName="AppTheme" Style="{StaticResource KoukeiChoiceTileStyle}" Checked="ThemeChoice_Checked">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource KoukeiPreviewFrameStyle}"
+                                                 helpers:RoundedClip.CornerRadius="{StaticResource KoukeiRadiusControl}">
+                                            <controls:ThemePreview Mode="System" />
+                                        </Border>
+                                        <TextBlock x:Name="SystemThemeLabel" Margin="{StaticResource KoukeiChoiceTileLabelMargin}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton x:Name="LightThemeChoice" Grid.Column="1" GroupName="AppTheme" Style="{StaticResource KoukeiChoiceTileStyle}" Checked="ThemeChoice_Checked">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource KoukeiPreviewFrameStyle}"
+                                                 helpers:RoundedClip.CornerRadius="{StaticResource KoukeiRadiusControl}">
+                                            <controls:ThemePreview Mode="Light" />
+                                        </Border>
+                                        <TextBlock x:Name="LightThemeLabel" Margin="{StaticResource KoukeiChoiceTileLabelMargin}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton x:Name="DarkThemeChoice" Grid.Column="2" GroupName="AppTheme" Style="{StaticResource KoukeiChoiceTileStyle}" Checked="ThemeChoice_Checked">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource KoukeiPreviewFrameStyle}"
+                                                 helpers:RoundedClip.CornerRadius="{StaticResource KoukeiRadiusControl}">
+                                            <controls:ThemePreview Mode="Dark" />
+                                        </Border>
+                                        <TextBlock x:Name="DarkThemeLabel" Margin="{StaticResource KoukeiChoiceTileLabelMargin}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </RadioButton>
+                            </Grid>
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptLanguage">
+                                <ComboBox x:Name="PrefLanguage" AutomationProperties.AutomationId="PrefLanguage" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Button x:Uid="OptionsReset" Tag="Appearance" Click="ResetOptions_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock x:Uid="OptionsGeneral" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}" />
+                    <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
+                        <StackPanel>
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptRestoreQueue" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefRestoreQueue" AutomationProperties.AutomationId="PrefRestoreQueue" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptRememberWindow" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefRememberWindow" AutomationProperties.AutomationId="PrefRememberWindow" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptMinimizeOnClose" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefMinimizeOnClose" AutomationProperties.AutomationId="PrefMinimizeOnClose" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Button x:Uid="OptionsReset" Tag="General" Click="ResetOptions_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Uid="PlayerSettings_PlaybackSection" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}" />
+                    <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
+                        <StackPanel>
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptResumeVideo" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefResumeVideo" AutomationProperties.AutomationId="PrefResumeVideo" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptResumeAudio" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefResumeAudio" AutomationProperties.AutomationId="PrefResumeAudio" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptRememberVolume" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefRememberVolume" AutomationProperties.AutomationId="PrefRememberVolume" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptRememberSpeed" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefRememberSpeed" AutomationProperties.AutomationId="PrefRememberSpeed" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptSeekSeconds">
+                                <ComboBox x:Name="PrefSeekSeconds" AutomationProperties.AutomationId="PrefSeekSeconds" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptTimer">
+                                <ComboBox x:Name="PrefTimer" AutomationProperties.AutomationId="PrefTimer" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Button x:Uid="OptionsReset" Tag="Playback" Click="ResetOptions_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Uid="OptionsVideo" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}" />
+                    <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
+                        <StackPanel>
+                            <controls:VideoPlaybackOptionsControl x:Name="VideoOptions" />
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptAspect">
+                                <ComboBox x:Name="PrefAspect" AutomationProperties.AutomationId="PrefAspect" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptNextEpisode" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefNextEpisode" AutomationProperties.AutomationId="PrefNextEpisode" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptMiniOnBack" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefMiniOnBack" AutomationProperties.AutomationId="PrefMiniOnBack" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}"/>
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="VideoDeviceCard">
+                                <ComboBox x:Name="PrefVideoDevice" x:Uid="VideoDeviceChoice" Loaded="LoadVideoDevices" DisplayMemberPath="Name" MaxWidth="270" Style="{StaticResource KoukeiGlassComboBoxStyle}"/>
+                            </ctk:SettingsCard>
+                            <Button x:Uid="OptionsReset" Tag="Video" Click="ResetOptions_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Uid="OptionsTracks" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}" />
+                    <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
+                        <StackPanel>
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptAudioLanguage">
+                                <ComboBox x:Name="PrefAudioLanguage" AutomationProperties.AutomationId="PrefAudioLanguage" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptSubtitleMode">
+                                <ComboBox x:Name="PrefSubtitleMode" AutomationProperties.AutomationId="PrefSubtitleMode" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptSubtitleLanguage">
+                                <ComboBox x:Name="PrefSubtitleLanguage" AutomationProperties.AutomationId="PrefSubtitleLanguage" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptAutoSubtitles" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefAutoSubtitles" AutomationProperties.AutomationId="PrefAutoSubtitles" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Expander x:Uid="OptionsSubtitleStyle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel>
+                                <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptSubtitleSize">
+                                    <ComboBox x:Name="PrefSubtitleSize" AutomationProperties.AutomationId="PrefSubtitleSize" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                                </ctk:SettingsCard>
+                                <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                                <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptSubtitlePosition">
+                                    <ComboBox x:Name="PrefSubtitlePosition" AutomationProperties.AutomationId="PrefSubtitlePosition" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                                </ctk:SettingsCard>
+                                <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                                <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptSubtitleOutline">
+                                    <ComboBox x:Name="PrefSubtitleOutline" AutomationProperties.AutomationId="PrefSubtitleOutline" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                                </ctk:SettingsCard>
+                                <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                                <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptSubtitleBackground">
+                                    <ComboBox x:Name="PrefSubtitleBackground" AutomationProperties.AutomationId="PrefSubtitleBackground" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                                </ctk:SettingsCard>
+                            </StackPanel></Expander>
+                            <Button x:Uid="OptionsReset" Tag="Tracks" Click="ResetOptions_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Uid="OptionsMusic" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}" />
+                    <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
+                        <StackPanel>
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptLyricSize">
+                                <ComboBox x:Name="PrefLyricSize" AutomationProperties.AutomationId="PrefLyricSize" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptLyricAlignment">
+                                <ComboBox x:Name="PrefLyricAlignment" AutomationProperties.AutomationId="PrefLyricAlignment" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptShowTranslation" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefShowTranslation" AutomationProperties.AutomationId="PrefShowTranslation" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptReplayGain">
+                                <ComboBox x:Name="PrefReplayGain" AutomationProperties.AutomationId="PrefReplayGain" Style="{StaticResource KoukeiGlassComboBoxStyle}" MinWidth="112"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}"/>
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptGapless" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefGapless" AutomationProperties.AutomationId="PrefGapless" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <TextBlock x:Uid="GaplessDetails" Margin="{StaticResource KoukeiChoiceTilesMargin}" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap"/>
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptFixedExclusiveRate" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefFixedExclusiveRate" AutomationProperties.AutomationId="PrefFixedExclusiveRate" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Button x:Uid="EqualizerOpen" Click="Equalizer_Click" Style="{StaticResource KoukeiSecondaryButtonStyle}" Margin="{StaticResource KoukeiChoiceTilesMargin}"/>
+                            <Button x:Uid="OptionsReset" Tag="Music" Click="ResetOptions_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 音频输出: device, mode and the live output path. -->
+                    <TextBlock x:Uid="PlayerSettings_AudioSection" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}" />
+                    <controls:AudioOutputControl x:Name="MusicOutput" />
+                    <Button x:Uid="OptionsReset" Tag="Output" Click="ResetOptions_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Right"/>
+
+                    <Expander x:Uid="OptionsKeys" HorizontalAlignment="Stretch">
+                        <TextBlock x:Uid="OptionsKeyText" Style="{StaticResource KoukeiBodyTextStyle}" TextWrapping="Wrap"/>
+                    </Expander>
+                    <!-- 存储与隐私: what Koukei keeps on this device, and how to remove it. -->
+                    <TextBlock x:Uid="PlayerSettings_StorageSection" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}" />
+                    <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
+                        <StackPanel>
+                            <Grid Padding="{StaticResource KoukeiSettingsOptionPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="OptRecordHistory" Style="{StaticResource KoukeiBodyTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PrefRecordHistory" AutomationProperties.AutomationId="PrefRecordHistory" OnContent="" OffContent="" MinWidth="40"/>
+                            </Grid>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="PlayerSettings_HistoryCard">
+                                <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE81C;" /></ctk:SettingsCard.HeaderIcon>
+                                <ctk:SettingsCard.Description>
+                                    <TextBlock x:Name="HistoryDescription" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                </ctk:SettingsCard.Description>
+                                <Button x:Name="ClearHistoryButton" x:Uid="PlayerSettings_ClearHistory" Click="ClearHistory_Click" Style="{StaticResource KoukeiSecondaryButtonStyle}" />
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="OptCleanTitle">
+                                <Button x:Uid="OptionsClean" Click="CleanMissing_Click" Style="{StaticResource KoukeiSecondaryButtonStyle}"/>
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}"/>
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="PlayerSettings_CacheCard">
+                                <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE91B;" /></ctk:SettingsCard.HeaderIcon>
+                                <ctk:SettingsCard.Description>
+                                    <TextBlock x:Name="CacheDescription" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                </ctk:SettingsCard.Description>
+                                <Button x:Name="ClearCacheButton" x:Uid="PlayerSettings_ClearCache" Click="ClearCache_Click" Style="{StaticResource KoukeiSecondaryButtonStyle}" />
+                            </ctk:SettingsCard>
+                            <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+                            <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="PlayerSettings_DataCard">
+                                <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE838;" /></ctk:SettingsCard.HeaderIcon>
+                                <ctk:SettingsCard.Description>
+                                    <!-- Paths are technical metadata: selectable so they can be copied. -->
+                                    <TextBlock x:Name="DataLocationText" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                </ctk:SettingsCard.Description>
+                                <Button x:Uid="PlayerSettings_OpenData" Click="OpenData_Click" Style="{StaticResource KoukeiSecondaryButtonStyle}" />
+                            </ctk:SettingsCard>
+                        </StackPanel>
+                    </Border>
+
+                    <Button x:Uid="OptionsReset" Tag="Privacy" Click="ResetOptions_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Right" />
+
+                    <!-- 关于 -->
+                    <TextBlock x:Uid="PlayerSettings_AboutSection" Style="{StaticResource KoukeiSettingsSectionHeaderStyle}" />
+                    <ctk:SettingsCard x:Name="AboutCard">
+                        <ctk:SettingsCard.HeaderIcon><ImageIcon Source="ms-appx:///Assets/Koukei-icon-small.svg" /></ctk:SettingsCard.HeaderIcon>
+                        <Button x:Name="NoticesButton" Click="Notices_Click" Style="{StaticResource KoukeiSubtleButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                                <TextBlock x:Uid="PlayerSettings_NoticesLabel" Style="{StaticResource KoukeiButtonLabelTextStyle}" VerticalAlignment="Center" />
+                                <FontIcon Glyph="&#xE8A7;" FontSize="{StaticResource KoukeiStatusGlyphSize}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </ctk:SettingsCard>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</Page>

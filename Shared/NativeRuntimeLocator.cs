@@ -49,10 +49,7 @@ internal static class NativeRuntimeLocator
 
         var applicationBaseDirectory =
             Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        candidates.Add(Path.Combine(
-            applicationBaseDirectory,
-            normalizedComponentName,
-            runtimeIdentifier));
+        AddPackageDirectories(applicationBaseDirectory);
         if (string.Equals(
                 Path.GetFileName(applicationBaseDirectory),
                 "AppX",
@@ -62,19 +59,21 @@ internal static class NativeRuntimeLocator
                 Directory.GetParent(applicationBaseDirectory)?.FullName;
             if (!string.IsNullOrWhiteSpace(deploymentOutputDirectory))
             {
-                candidates.Add(Path.Combine(
-                    deploymentOutputDirectory,
-                    normalizedComponentName,
-                    runtimeIdentifier));
+                AddPackageDirectories(deploymentOutputDirectory);
             }
         }
 
         if (!string.IsNullOrWhiteSpace(assemblyDirectory))
         {
-            candidates.Add(Path.Combine(
-                assemblyDirectory,
-                normalizedComponentName,
-                runtimeIdentifier));
+            AddPackageDirectories(assemblyDirectory);
+        }
+
+        void AddPackageDirectories(string directory)
+        {
+            // RID-specific publish flattens NuGet native assets into the output root;
+            // framework-dependent builds can retain the standard runtimes layout.
+            candidates.Add(directory);
+            candidates.Add(Path.Combine(directory, "runtimes", runtimeIdentifier, "native"));
         }
 
         var attemptedDirectories = new List<string>();

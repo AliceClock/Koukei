@@ -7,7 +7,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Koukei.Ffmpeg\Koukei.Ffmpeg.csproj" />
     <ProjectReference Include="..\Koukei.Mpv\Koukei.Mpv.csproj" />
   </ItemGroup>
 

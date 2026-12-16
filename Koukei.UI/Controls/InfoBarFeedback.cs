@@ -15,7 +15,7 @@ using Microsoft.Windows.ApplicationModel.Resources;
 
 namespace Koukei.UI.Controls;
 
-public enum InfoBarDisplayKind { Feedback, Condition, Progress, Confirmation, Suggestion }
+public enum InfoBarDisplayKind { Feedback, Condition, Progress, Confirmation, Suggestion, TimedAction }
 
 /// <summary>Shared native InfoBar presentation. Business actions remain on the page.</summary>
 public static class InfoBarFeedback
@@ -60,8 +60,14 @@ public static class InfoBarFeedback
         var token = current?.Token ?? state.Policy.Observe(operation);
         var priority = severity == InfoBarSeverity.Error ? 2 : severity == InfoBarSeverity.Warning ? 1 : 0;
         title = string.IsNullOrWhiteSpace(title) ? DefaultTitle(severity) : title;
-        var feedback = new FeedbackMessage(token, messageId ?? operation, title, message ?? string.Empty, priority,
-            GetKind(bar) != InfoBarDisplayKind.Feedback || bar.ActionButton is not null || bar.Content is not null);
+        // Only optional actions such as revealing a saved file can expire with the notice.
+        var persistent = GetKind(bar) switch
+        {
+            InfoBarDisplayKind.TimedAction => false,
+            InfoBarDisplayKind.Feedback => bar.ActionButton is not null || bar.Content is not null,
+            _ => true
+        };
+        var feedback = new FeedbackMessage(token, messageId ?? operation, title, message ?? string.Empty, priority, persistent);
         if (!state.Policy.Show(feedback)) return;
         state.Render(feedback, severity);
     }
@@ -147,7 +153,7 @@ public static class InfoBarFeedback
             bar.Closing -= Closing;
             if (_timer is not null) { _timer.Stop(); _timer.Tick -= Tick; _timer = null; }
             Policy.Unload(); _returnFocus = null;
-            if (GetKind(bar) == InfoBarDisplayKind.Feedback) bar.IsOpen = false;
+            if (GetKind(bar) is InfoBarDisplayKind.Feedback or InfoBarDisplayKind.TimedAction) bar.IsOpen = false;
             SyncVisibility();
         }
         public void Render(FeedbackMessage message, InfoBarSeverity severity)
@@ -167,7 +173,7 @@ public static class InfoBarFeedback
         private void SyncVisibility() => bar.Visibility = bar.IsOpen ? Visibility.Visible : Visibility.Collapsed;
         private void Closing(InfoBar sender, InfoBarClosingEventArgs args)
         {
-            if (args.Reason == InfoBarCloseReason.CloseButton && GetKind(bar) != InfoBarDisplayKind.Feedback)
+            if (args.Reason == InfoBarCloseReason.CloseButton && GetKind(bar) is not (InfoBarDisplayKind.Feedback or InfoBarDisplayKind.TimedAction))
                 _dismissedCondition = ConditionSignature;
             if (bar.XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is not DependencyObject focused || !Inside(focused, bar)) return;
             bar.DispatcherQueue.TryEnqueue(() =>

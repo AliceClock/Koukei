@@ -2,18 +2,34 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:controls="using:Koukei.UI.Controls"
+ xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
  Loaded="Control_Loaded" Unloaded="Control_Unloaded">
- <StackPanel Spacing="{StaticResource KoukeiSpace12}">
-  <ComboBox x:Name="Decoder" x:Uid="VideoOptions_Decoder" HorizontalAlignment="Stretch" SelectionChanged="Decoder_Changed">
-   <ComboBoxItem x:Uid="VideoOptions_Auto" />
-   <ComboBoxItem x:Uid="VideoOptions_Software" />
-  </ComboBox>
-  <TextBlock x:Name="ActualDecoder" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-  <StackPanel x:Name="Synchronization" Spacing="{StaticResource KoukeiSpace12}">
-   <NumberBox x:Name="AudioDelay" x:Uid="VideoOptions_AudioDelay" SpinButtonPlacementMode="Inline" SmallChange="0.1" ValueChanged="AudioDelay_Changed" />
-   <NumberBox x:Name="SubtitleDelay" x:Uid="VideoOptions_SubtitleDelay" SpinButtonPlacementMode="Inline" SmallChange="0.1" ValueChanged="SubtitleDelay_Changed" />
-   <Button x:Uid="VideoOptions_Reset" Click="Reset_Click" />
-  </StackPanel>
+ <!-- Same settings-card language as the audio output section. -->
+ <StackPanel Spacing="{StaticResource KoukeiSpace4}">
+  <Border x:Name="Frame" Style="{StaticResource KoukeiGroupSurfaceStyle}">
+   <StackPanel>
+    <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Name="Synchronization" x:Uid="VideoOptions_SyncCard" Visibility="Collapsed" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+     <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE916;" /></ctk:SettingsCard.HeaderIcon>
+     <StackPanel Spacing="{StaticResource KoukeiSpace12}">
+      <NumberBox x:Name="AudioDelay" x:Uid="VideoOptions_AudioDelay" CornerRadius="{ThemeResource KoukeiInputRadius}" SpinButtonPlacementMode="Inline" SmallChange="0.1" ValueChanged="AudioDelay_Changed" />
+      <NumberBox x:Name="SubtitleDelay" x:Uid="VideoOptions_SubtitleDelay" CornerRadius="{ThemeResource KoukeiInputRadius}" SpinButtonPlacementMode="Inline" SmallChange="0.1" ValueChanged="SubtitleDelay_Changed" />
+      <Button x:Name="ResetDelaysButton" x:Uid="VideoOptions_Reset" Click="Reset_Click" Style="{StaticResource KoukeiSecondaryButtonStyle}" />
+     </StackPanel>
+    </ctk:SettingsCard>
+    <Border Style="{StaticResource KoukeiGroupDividerStyle}" Visibility="{Binding Visibility, ElementName=Synchronization}" />
+    <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Name="DecoderCard" x:Uid="VideoOptions_DecoderCard">
+     <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE714;" /></ctk:SettingsCard.HeaderIcon>
+     <ctk:SettingsCard.Description>
+      <TextBlock x:Name="ActualDecoder" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+     </ctk:SettingsCard.Description>
+     <ComboBox x:Name="Decoder" x:Uid="VideoOptions_DecoderSelector" MinWidth="{StaticResource KoukeiDetailCollectionArtworkSizeCompact}"
+               SelectionChanged="Decoder_Changed" Style="{StaticResource KoukeiGlassComboBoxStyle}">
+      <ComboBoxItem x:Uid="VideoOptions_Auto" />
+      <ComboBoxItem x:Uid="VideoOptions_Software" />
+     </ComboBox>
+    </ctk:SettingsCard>
+   </StackPanel>
+  </Border>
   <InfoBar x:Name="Failure" IsOpen="False" Severity="Error" controls:InfoBarFeedback.Kind="Feedback" Style="{StaticResource KoukeiInfoBarStyle}" />
  </StackPanel>
 </UserControl>

@@ -2,19 +2,22 @@
 
 Koukei uses the following third-party media components:
 
-- mpv / libmpv: the Koukei ABI v1 build based on mpv 3f1b23abd is configured with GPL/nonfree disabled and excludes GPL-only dependencies. The Windows-validated [v1.0.0 native pre-release](https://github.com/AliceClock/Koukei/releases/tag/libmpv-koukei-v1.0.0) includes corresponding source, patches, licenses, symbols and build provenance; its linked FFmpeg reports LGPL v3 or later. Full UI/device acceptance and a second clean build comparison remain pending. The original DLL's full dependency provenance is unknown. Upstream provides an LGPL v2.1 or later build mode; actual linked dependencies and corresponding source determine redistribution terms. See [upstream Copyright](https://github.com/mpv-player/mpv/blob/master/Copyright), [LGPL license](https://github.com/mpv-player/mpv/blob/master/LICENSE.LGPL), and [native build instructions](build/native-mpv/README.md).
-- FFmpeg.AutoGen 8.0.0.1, licensed under the MIT License, provides the managed FFmpeg bindings used by Koukei.Ffmpeg.
-- FFmpeg.LGPL 20251118.1.0 distributes the dynamically linked FFmpeg 8 native libraries used by Koukei.Ffmpeg under the LGPL v3 or later.
+- LibMpv.Managed 0.1.0-preview.3: the independent managed libmpv wrapper and D3D11 renderer, licensed under Apache-2.0. Native declarations follow upstream client/render headers under their ISC notices. The license and notice ship in `licenses/LibMpv.Managed.LICENSE.txt` and `licenses/LibMpv.Managed.NOTICES.txt`; the pinned package includes a matching source snapshot. See [LibMpv.Managed](https://github.com/AliceClock/LibMpv.Managed).
+- LibMpv.Managed.Native.WinX64 0.42.0-preview.2: unmodified upstream mpv 0.42.0, built in LGPL mode with LGPL v3 FFmpeg, libplacebo, FreeType, FriBidi, HarfBuzz, libass, zlib-ng, dav1d and MIT-licensed LuaJIT. D3D11 shader compilation uses shaderc, glslang, SPIRV-Cross, SPIRV-Headers and SPIRV-Tools. The matching source archive and build recipe are bundled at `libmpv-notices/corresponding-source.tar.xz`; individual component notices are under `libmpv-notices/licenses`. `runtime.sha256`, `corresponding-source.tar.xz.sha256` and `sources.lock.tsv` identify the distributed binary and source. Native build maintenance belongs to the independent library; there are no Koukei-specific native patches or exports. See [upstream Copyright](https://github.com/mpv-player/mpv/blob/v0.42.0/Copyright) and [independent runtime instructions](https://github.com/AliceClock/LibMpv.Managed/blob/main/native/README.md).
+
+Playback, metadata and artwork all use libmpv. Koukei does not separately bundle FFmpeg.AutoGen or the FFmpeg.LGPL NuGet runtime; FFmpeg remains a linked dependency of the libmpv build above, with its corresponding notices and source obligations.
 
 The corresponding license texts and source information are available from the package authors:
 
-- https://github.com/Ruslan-B/FFmpeg.AutoGen
-- https://github.com/BtbN/FFmpeg-Builds
 - https://ffmpeg.org/legal.html
 - https://github.com/mpv-player/mpv
 - https://mpv.io/installation/
 
-Koukei bundles the following fonts, both licensed under the SIL Open Font License 1.1. The license texts ship beside the fonts in `Assets/Fonts`:
+## Fonts
 
+Koukei uses **HarmonyOS Sans SC** for Chinese text. Copyright 2021–2025 Huawei Device Co., Ltd. All Rights Reserved. The unmodified Regular, Medium and Semibold files from [Huawei](https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/) are bundled under the HarmonyOS Sans Fonts License Agreement. The copyright notice and full agreement accompany the fonts in `Assets/Fonts/LICENSE-HarmonyOS-Sans.txt`.
+
+The following fonts use the SIL Open Font License 1.1. Their licenses ship alongside them in `Assets/Fonts`.
+
+- Nunito (variable, `Assets/Fonts/Nunito-VF.ttf`), Copyright 2014 The Nunito Project Authors — https://github.com/googlefonts/nunito
 - Inter (variable, `Assets/Fonts/Inter-VF.ttf`), Copyright 2020 The Inter Project Authors — https://github.com/rsms/inter
-- Noto Sans SC / 思源黑体 (variable, `Assets/Fonts/NotoSansSC-VF.ttf`), Copyright 2014-2021 Adobe — https://github.com/notofonts/noto-cjk

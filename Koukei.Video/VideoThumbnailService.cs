@@ -1,13 +1,13 @@
-using Koukei.Ffmpeg;
+using Koukei.Mpv;
 
 namespace Koukei.Video;
 
 public sealed class VideoThumbnailService(
-    IFfmpegVideoThumbnailGenerator thumbnailGenerator) : IVideoThumbnailService, IDisposable
+    MpvThumbnailGenerator thumbnailGenerator) : IVideoThumbnailService, IDisposable
 {
     private const int LibraryThumbnailMaximumDimension = 512;
 
-    private readonly IFfmpegVideoThumbnailGenerator _thumbnailGenerator =
+    private readonly MpvThumbnailGenerator _thumbnailGenerator =
         thumbnailGenerator ?? throw new ArgumentNullException(nameof(thumbnailGenerator));
     private readonly MpvSeekPreviewThumbnailGenerator _seekPreviewGenerator = new();
 

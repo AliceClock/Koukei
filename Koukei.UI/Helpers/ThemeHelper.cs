@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using System;
-using Windows.Storage;
+using System.IO;
+using System.Linq;
+using Windows.UI.ViewManagement;
 
 namespace Koukei.UI.Helpers;
 
@@ -11,8 +13,22 @@ internal static class ThemeHelper
 {
     private const string APP_THEME_KEY = "AppTheme";
     private static string _environmentTheme = "Default";
+    // Unpackaged runs keep the choice beside the other player preferences (audio output, decoding).
+    private static string ThemeFilePath => Path.Combine(DataLocationHelper.UserDataLocation, "app-theme.txt");
 
     public static event EventHandler<AppThemeChangedEventArgs>? ThemeChanged;
+
+    // Native caption and timeline colours must follow their own view, including
+    // a dark video surface inside a light window.
+    internal static ResourceDictionary Palette(ElementTheme theme)
+    {
+        var key = new AccessibilitySettings().HighContrast ? "HighContrast" : theme.ToString();
+        return Microsoft.UI.Xaml.Application.Current.Resources.MergedDictionaries
+            .Select(resources => resources.ThemeDictionaries)
+            .Where(themes => themes.ContainsKey(key))
+            .Select(themes => (ResourceDictionary)themes[key])
+            .First(resources => resources.ContainsKey("KoukeiAccentBrush"));
+    }
 
     /// <summary>
     /// Gets the actual resolved theme: the root element's RequestedTheme if it is not Default,
@@ -42,7 +58,8 @@ internal static class ThemeHelper
     }
 
     /// <summary>
-    /// Gets or sets the RequestedTheme of the root element, persisting the value to LocalSettings.
+    /// Gets or sets the RequestedTheme of the root element, persisting the value to LocalSettings
+    /// (packaged) or to the player data folder (unpackaged).
     /// </summary>
     public static ElementTheme RootTheme
     {
@@ -60,14 +77,10 @@ internal static class ThemeHelper
             if (App.MainWindow?.Content is FrameworkElement rootElement)
                 rootElement.RequestedTheme = value;
 
-            if (DataLocationHelper.HasEnvironmentOverride)
-            {
-                _environmentTheme = value.ToString();
-            }
+            if (DataLocationHelper.PackageSettings is { } settings)
+                settings.Values[APP_THEME_KEY] = value.ToString();
             else
-            {
-                ApplicationData.Current.LocalSettings.Values[APP_THEME_KEY] = value.ToString();
-            }
+                SaveThemeFile(value.ToString());
 
             if (previousTheme != value)
             {
@@ -88,15 +101,47 @@ internal static class ThemeHelper
     {
         get
         {
-            var saved = DataLocationHelper.HasEnvironmentOverride
-                ? _environmentTheme
-                : ApplicationData.Current.LocalSettings.Values[APP_THEME_KEY] as string ?? "Default";
+            var settings = DataLocationHelper.PackageSettings;
+            var saved = settings is null
+                ? ReadThemeFile()
+                : settings.Values[APP_THEME_KEY] as string ?? "Default";
             return saved switch
             {
                 "Light" => ElementTheme.Light,
                 "Dark"  => ElementTheme.Dark,
                 _       => ElementTheme.Default
             };
+        }
+    }
+
+    private static string ReadThemeFile()
+    {
+        try
+        {
+            if (File.Exists(ThemeFilePath)) _environmentTheme = File.ReadAllText(ThemeFilePath).Trim();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            App.WriteStartupDiagnostic("The app theme preference could not be read.", ex);
+        }
+
+        return _environmentTheme;
+    }
+
+    private static void SaveThemeFile(string value)
+    {
+        _environmentTheme = value;
+        try
+        {
+            var path = ThemeFilePath;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path + ".tmp", value);
+            File.Move(path + ".tmp", path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The choice still applies for this session.
+            App.WriteStartupDiagnostic("The app theme preference could not be saved.", ex);
         }
     }
 }

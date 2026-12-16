@@ -5,12 +5,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     IsTabStop="True"
     UseSystemFocusVisuals="True"
+    FocusVisualPrimaryBrush="{ThemeResource KoukeiFocusBrush}"
     KeyDown="PlayerSeekBar_KeyDown"
-    MinHeight="40">
+    MinHeight="{StaticResource KoukeiControlTargetSize}">
 
     <Grid
         x:Name="InputSurface"
-        MinHeight="40"
+        MinHeight="{StaticResource KoukeiControlTargetSize}"
         Background="Transparent"
         PointerCanceled="InputSurface_PointerCanceled"
         PointerCaptureLost="InputSurface_PointerCaptureLost"
@@ -23,15 +24,14 @@
         <Canvas x:Name="VisualCanvas">
             <Border
                 x:Name="TrackBackground"
-                Background="{ThemeResource KoukeiTextSecondaryBrush}"
-                Opacity="0.45"
+                Background="{ThemeResource KoukeiTimelineTrackBrush}"
                 CornerRadius="2"
                 IsHitTestVisible="False" />
 
             <Border
                 x:Name="ProgressTrack"
                 Width="0"
-                Background="{ThemeResource KoukeiBrandGradientBrush}"
+                Background="{ThemeResource KoukeiTimelineProgressBrush}"
                 CornerRadius="2"
                 IsHitTestVisible="False" />
 
@@ -39,9 +39,12 @@
                 x:Name="ChapterCanvas"
                 IsHitTestVisible="True" />
 
+            <!-- The ring separates the thumb from the progress fill in every theme. -->
             <Ellipse
                 x:Name="Thumb"
                 Fill="{ThemeResource KoukeiTextPrimaryBrush}"
+                Stroke="{ThemeResource KoukeiSurfaceRaisedBrush}"
+                StrokeThickness="2"
                 IsHitTestVisible="False" />
         </Canvas>
     </Grid>

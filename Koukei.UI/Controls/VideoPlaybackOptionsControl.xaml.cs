@@ -13,24 +13,53 @@ namespace Koukei.UI.Controls;
 
 public sealed partial class VideoPlaybackOptionsControl : UserControl
 {
-    private readonly IVideoPlaybackService _player = App.Services.GetRequiredService<IVideoPlaybackService>();
-    private readonly IPlaybackService _playback = App.Services.GetRequiredService<IPlaybackService>();
+    private readonly IVideoPlaybackService _player;
+    private readonly IPlaybackService _playback;
+    private readonly HardwareDecodingPreferenceStore _preferences;
     private readonly ResourceLoader _text = new();
     private CancellationTokenSource? _lifetime;
     private bool _updating;
     private Guid _sessionId;
     public bool ShowSynchronization { get; set; }
-    public VideoPlaybackOptionsControl() => InitializeComponent();
+    public VideoPlaybackOptionsControl() : this(App.Services.GetRequiredService<IVideoPlaybackService>(),
+        App.Services.GetRequiredService<IPlaybackService>(), App.Services.GetRequiredService<HardwareDecodingPreferenceStore>()) { }
+
+    internal VideoPlaybackOptionsControl(IVideoPlaybackService player, IPlaybackService playback,
+        HardwareDecodingPreferenceStore preferences)
+    {
+        _player = player;
+        _playback = playback;
+        _preferences = preferences;
+        InitializeComponent();
+    }
+
     private async void Control_Loaded(object sender, RoutedEventArgs e)
     {
-        _lifetime?.Cancel(); _lifetime?.Dispose(); _lifetime = new();
+        _lifetime = new();
+        if (!ShowSynchronization) Frame.Style = null;
         Synchronization.Visibility = ShowSynchronization ? Visibility.Visible : Visibility.Collapsed;
-        _player.PlaybackStateChanged -= StateChanged;
+        if (ShowSynchronization) DecoderCard.Header = _text.GetString("VideoOptions_GlobalDecoder");
         _player.PlaybackStateChanged += StateChanged;
+        _player.PlaybackClosed += PlaybackClosed;
         await RunAsync(async token => Render(await _player.GetPlaybackStateAsync(token)));
     }
+
     private void Control_Unloaded(object sender, RoutedEventArgs e)
-    { _player.PlaybackStateChanged -= StateChanged; _lifetime?.Cancel(); _lifetime?.Dispose(); _lifetime = null; }
+    {
+        _player.PlaybackStateChanged -= StateChanged;
+        _player.PlaybackClosed -= PlaybackClosed;
+        _lifetime?.Cancel();
+        _lifetime?.Dispose();
+        _lifetime = null;
+    }
+
+    private void PlaybackClosed(object? sender, VideoPlaybackClosedEventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    {
+        // Closing the mini-player may leave Settings open. The final event carries the old session.
+        if (_lifetime is not null && e.SessionId == _sessionId)
+            Render(VideoPlaybackState.Empty with { HardwareDecoding = e.State.HardwareDecoding });
+    });
+
     private void StateChanged(object? sender, VideoPlaybackStateChangedEventArgs e) => DispatcherQueue.TryEnqueue(() => { if (_lifetime is not null) Render(e.State); });
     private void Render(VideoPlaybackState state)
     {
@@ -39,7 +68,9 @@ public sealed partial class VideoPlaybackOptionsControl : UserControl
             var sessionChanged = _sessionId != state.SessionId;
             _sessionId = state.SessionId;
             Decoder.SelectedIndex = (int)state.HardwareDecoding;
-            ActualDecoder.Text = string.Format(_text.GetString("VideoOptions_ActualDecoder"), state.ActiveHardwareDecoder ?? _text.GetString("VideoOptions_UnknownDecoder"));
+            ActualDecoder.Text = state.Status == VideoPlaybackStatus.Idle || _sessionId == Guid.Empty
+                ? _text.GetString("VideoOptions_NoVideo")
+                : string.Format(_text.GetString("VideoOptions_ActualDecoder"), state.ActiveHardwareDecoder ?? _text.GetString("VideoOptions_UnknownDecoder"));
             if (sessionChanged || AudioDelay.FocusState == FocusState.Unfocused) AudioDelay.Value = state.AudioDelay;
             if (sessionChanged || SubtitleDelay.FocusState == FocusState.Unfocused) SubtitleDelay.Value = state.SubtitleDelay;
         } finally { _updating = false; }
@@ -55,8 +86,30 @@ public sealed partial class VideoPlaybackOptionsControl : UserControl
     {
         if (_updating || Decoder.SelectedIndex < 0) return;
         var mode = (HardwareDecodingMode)Decoder.SelectedIndex;
-        await RunAsync(async token => { await _player.SetHardwareDecodingAsync(mode, token); App.Services.GetRequiredService<HardwareDecodingPreferenceStore>().Save(mode); });
+        await SaveDecoderAsync(mode);
     }
+
+    internal Task ResetDecoderAsync() => SaveDecoderAsync(HardwareDecodingMode.Auto);
+
+    private Task SaveDecoderAsync(HardwareDecodingMode mode) => RunAsync(async token =>
+    {
+        var previous = _preferences.Load();
+        try
+        {
+            await _player.SetHardwareDecodingAsync(mode, token);
+            _preferences.Save(mode);
+        }
+        catch
+        {
+            await _player.SetHardwareDecodingAsync(previous, CancellationToken.None);
+            throw;
+        }
+        finally
+        {
+            Render(await _player.GetPlaybackStateAsync(CancellationToken.None));
+        }
+    });
+
     private async void AudioDelay_Changed(NumberBox sender, NumberBoxValueChangedEventArgs e)
     { if (!_updating && double.IsFinite(e.NewValue)) await SetDelaysAsync(e.NewValue, null); }
     private async void SubtitleDelay_Changed(NumberBox sender, NumberBoxValueChangedEventArgs e)

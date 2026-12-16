@@ -1,0 +1,77 @@
+<UserControl
+    x:Class="Koukei.UI.Controls.ThemePreview"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Koukei.UI.Controls"
+    IsTabStop="False" IsHitTestVisible="False"
+    AutomationProperties.AccessibilityView="Raw">
+    <!--
+        A miniature Koukei window drawn only from theme tokens. Each scene is forced to Light or
+        Dark, so the preview always matches the real palette; System shows both, split down the middle.
+    -->
+    <UserControl.Resources>
+        <DataTemplate x:Key="PreviewScene">
+            <Grid Background="{ThemeResource KoukeiCanvasFallbackBrush}">
+                <Grid Background="{ThemeResource KoukeiGlassSkyBrush}" Visibility="{ThemeResource KoukeiGlassVisibility}">
+                    <Border Background="{ThemeResource KoukeiGlassSunsetBrush}" />
+                </Grid>
+                <Grid Padding="{StaticResource KoukeiThemePreviewPadding}"
+                      RowSpacing="{StaticResource KoukeiSpace8}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
+                            <Image Source="ms-appx:///Assets/Koukei-icon-small.svg" Width="{StaticResource KoukeiSpace8}"
+                                   Height="{StaticResource KoukeiSpace8}" Visibility="{ThemeResource KoukeiTitleBarSvgVisibility}" />
+                            <Border Width="{StaticResource KoukeiSpace24}" Height="{StaticResource KoukeiSpace4}" VerticalAlignment="Center"
+                                    Background="{ThemeResource KoukeiTextPrimaryBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />
+                        </StackPanel>
+                        <Border Width="{StaticResource KoukeiSpace12}" Height="{StaticResource KoukeiSpace4}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Background="{ThemeResource KoukeiTextSecondaryBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />
+                    </Grid>
+                    <Grid Grid.Row="1" ColumnSpacing="{StaticResource KoukeiSpace4}" Padding="{StaticResource KoukeiThemePreviewInset}"
+                          Style="{StaticResource KoukeiFrostedPanelStyle}" CornerRadius="{StaticResource KoukeiRadiusSmall}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="{StaticResource KoukeiThemePreviewArtworkSize}" Height="{StaticResource KoukeiThemePreviewArtworkSize}"
+                                CornerRadius="{StaticResource KoukeiRadiusSmall}">
+                            <controls:ArtworkPlaceholder CornerRadius="{StaticResource KoukeiRadiusSmall}" AutomationProperties.AccessibilityView="Raw" />
+                        </Border>
+                        <Grid Grid.Column="1" VerticalAlignment="Center" RowSpacing="{StaticResource KoukeiSpace4}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Border Grid.ColumnSpan="2" Height="{StaticResource KoukeiSpace4}" Background="{ThemeResource KoukeiTextPrimaryBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />
+                            <Border Grid.Row="1" Height="{StaticResource KoukeiSpace4}" Background="{ThemeResource KoukeiStrokeStrongBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />
+                        </Grid>
+                        <Grid Grid.Column="2" Width="{StaticResource KoukeiSpace16}" Height="{StaticResource KoukeiSpace16}"
+                              BorderBrush="{ThemeResource KoukeiOpticalRimBrush}" BorderThickness="{StaticResource KoukeiGlassEdgeThickness}"
+                              Background="{ThemeResource KoukeiPlaybackFillBrush}" CornerRadius="{StaticResource KoukeiRadiusRound}">
+                            <FontIcon Glyph="&#xF5B0;" FontSize="{StaticResource KoukeiSpace8}" IsTextScaleFactorEnabled="False"
+                                      Foreground="{ThemeResource KoukeiPlaybackGlyphBrush}" />
+                        </Grid>
+                    </Grid>
+                    <Grid Grid.Row="2" ColumnSpacing="{StaticResource KoukeiSpace8}" RowSpacing="{StaticResource KoukeiSpace4}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <Border Height="{StaticResource KoukeiSpace4}" Background="{ThemeResource KoukeiStrokeStrongBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />
+                        <Border Grid.Column="1" Background="{ThemeResource KoukeiAccentBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />
+                        <Border Grid.Row="1" Height="{StaticResource KoukeiSpace4}" Background="{ThemeResource KoukeiStrokeBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />
+                        <Border Grid.Row="1" Grid.Column="1" Height="{StaticResource KoukeiSpace4}" Background="{ThemeResource KoukeiStrokeBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />
+                    </Grid>
+                </Grid>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid x:Name="Surface" SizeChanged="Surface_SizeChanged">
+        <ContentPresenter x:Name="LightScene" RequestedTheme="Light" Content="Light" ContentTemplate="{StaticResource PreviewScene}"
+                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <ContentPresenter x:Name="DarkScene" RequestedTheme="Dark" Content="Dark" ContentTemplate="{StaticResource PreviewScene}"
+                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    </Grid>
+</UserControl>

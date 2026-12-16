@@ -1,7 +1,6 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Koukei.Audio;
@@ -44,8 +43,9 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     public double Position { get; private set; }
     public double Volume => _requestedVolume ?? State.Volume;
     public long MediaVersion { get; private set; }
-    public PlaybackQueueItem? CurrentItem => queue.PlaybackQueue.FirstOrDefault(item => item.IsCurrent &&
-        item.Kind == MediaLibraryItemKind.Audio && string.Equals(item.FilePath, Metadata?.FilePath, StringComparison.OrdinalIgnoreCase));
+    public PlaybackQueueItem? CurrentItem =>
+        queue.Snapshot.CurrentItem is { Kind: MediaLibraryItemKind.Audio } item &&
+        string.Equals(item.FilePath, Metadata?.FilePath, StringComparison.OrdinalIgnoreCase) ? item : null;
     public bool CanPrevious => queue.CanPlayPrevious;
     public bool CanNext => queue.CanPlayNext;
     public bool Shuffle => queue.IsShuffleEnabled;

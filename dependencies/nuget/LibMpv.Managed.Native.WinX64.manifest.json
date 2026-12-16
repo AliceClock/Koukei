@@ -1,0 +1,10 @@
+{
+  "packageId": "LibMpv.Managed.Native.WinX64",
+  "version": "0.42.0-preview.2",
+  "repository": "https://github.com/AliceClock/LibMpv.Managed",
+  "baseCommit": "5d9e2a6089e0757d0cc386814e0cca1aa4e48c13",
+  "sourceHasUncommittedChanges": true,
+  "packageSha256": "4a6949494df3bffb3675a7d4892b4d5957327002d4862869fb6a574ec7c04fa2",
+  "runtimeSha256": "063bb300718a0684c641798f1804573e4a787251636a68974399ada8d350f2eb",
+  "sourceArchiveSha256": "5b542d6ff60b3bef9c2b39f15534240c11670ec81c717e8bf4fd92bd856391cc"
+}

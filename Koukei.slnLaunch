@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "Koukei (Unpackaged)",
+    "Projects": [
+      {
+        "Path": "Koukei.UI\\Koukei.UI.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

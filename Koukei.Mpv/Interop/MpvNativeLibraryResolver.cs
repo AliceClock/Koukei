@@ -1,6 +1,5 @@
 using Koukei.Native;
-using System.Reflection;
-using System.Runtime.InteropServices;
+using LibMpv.Managed.Interop;
 
 namespace Koukei.Mpv.Interop;
 
@@ -10,7 +9,7 @@ internal static class MpvNativeLibraryResolver
     private const string SupportedRuntimeIdentifier = "win-x64";
     private static readonly object InitializationLock = new();
     private static volatile bool _isRegistered;
-    private static string? _libraryPath;
+    private static volatile bool _isValidated;
     private static string? _configurationDirectory;
 
     public static void EnsureRegistered()
@@ -33,8 +32,9 @@ internal static class MpvNativeLibraryResolver
                 SupportedRuntimeIdentifier,
                 [LibraryName]);
             _configurationDirectory = location.DirectoryPath;
-            _libraryPath = Path.Combine(location.DirectoryPath, LibraryName);
-            NativeLibrary.SetDllImportResolver(typeof(MpvNative).Assembly, Resolve);
+            // Koukei selects its pinned runtime and configuration directory. The independent
+            // library owns loading, Client API validation and all upstream native bindings.
+            MpvNativeLibrary.Initialize(Path.Combine(location.DirectoryPath, LibraryName));
             _isRegistered = true;
         }
     }
@@ -51,38 +51,41 @@ internal static class MpvNativeLibraryResolver
             : null;
     }
 
-    public static void ValidateKoukeiRuntime()
+    public static void ValidateRuntime()
     {
         EnsureRegistered();
-        try
-        {
-            var version = MpvNative.MpvKoukeiRuntimeApiVersion();
-            if (version != 1) throw new MpvException($"Koukei native extension ABI mismatch: expected 1, found {version}. Restore the runtime matching this application version.");
-        }
-        catch (EntryPointNotFoundException ex)
-        {
-            throw new MpvException("This libmpv runtime does not provide the Koukei extension ABI v1. Restore the runtime matching this application version.", ex);
-        }
-    }
+        if (_isValidated) return;
 
-    private static IntPtr Resolve(
-        string libraryName,
-        Assembly assembly,
-        DllImportSearchPath? searchPath)
-    {
-        if (!string.Equals(libraryName, LibraryName, StringComparison.OrdinalIgnoreCase))
+        lock (InitializationLock)
         {
-            return IntPtr.Zero;
-        }
+            if (_isValidated) return;
+            var version = MpvNativeLibrary.ClientApiVersion;
+            if (version.Major != 2 || version.Minor < 6)
+            {
+                throw new MpvException($"Koukei requires libmpv Client API 2.6 or a compatible newer minor version; found {version}. Restore the pinned native runtime package.");
+            }
 
-        var libraryPath = _libraryPath;
-        if (!string.IsNullOrWhiteSpace(libraryPath) &&
-            NativeLibrary.TryLoad(libraryPath, assembly, searchPath, out var handle))
-        {
-            return handle;
-        }
+            try
+            {
+                foreach (var export in new[]
+                {
+                    "mpv_render_context_create",
+                    "mpv_render_context_set_update_callback",
+                    "mpv_render_context_update",
+                    "mpv_render_context_render",
+                    "mpv_render_context_report_swap",
+                    "mpv_render_context_free"
+                })
+                {
+                    _ = MpvNativeLibrary.GetExport(export);
+                }
+            }
+            catch (EntryPointNotFoundException ex)
+            {
+                throw new MpvException("The loaded libmpv runtime does not provide the standard render API. Restore the pinned native runtime package.", ex);
+            }
 
-        throw new DllNotFoundException(
-            $"MPV native library could not be loaded from '{libraryPath}'.");
+            _isValidated = true;
+        }
     }
 }

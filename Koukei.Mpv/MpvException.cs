@@ -1,4 +1,4 @@
-using Koukei.Mpv.Interop;
+using LibMpv.Managed.Interop;
 
 namespace Koukei.Mpv;
 

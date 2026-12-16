@@ -3,40 +3,327 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Koukei.UI"
+    xmlns:controls="using:Koukei.UI.Controls"
+    xmlns:helpers="using:Koukei.UI.Helpers"
     Title="Koukei">
+    <!-- Open lists share the Mica backdrop. -->
     <Window.SystemBackdrop><MicaBackdrop /></Window.SystemBackdrop>
+    <!--
+        Ctrl+O lives on the root so it works on every page. Its automatic tooltip would float over the
+        whole window, so it is hidden: 打开文件 and the drop hint already name the shortcut.
+    -->
     <Grid x:Name="Root" Background="{ThemeResource KoukeiCanvasBrush}" AllowDrop="True"
-          DragOver="Root_DragOver" Drop="Root_Drop">
+          KeyboardAcceleratorPlacementMode="Hidden"
+          DragEnter="Root_DragOver" DragOver="Root_DragOver" Drop="Root_Drop"
+          SizeChanged="Root_SizeChanged" ActualThemeChanged="Root_ActualThemeChanged">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="OpenFiles_Invoked"/>
+        </Grid.KeyboardAccelerators>
+        <Grid.Resources>
+            <!-- Audio keeps square covers. Video previews retain the wider frame. -->
+            <DataTemplate x:Key="FileRowTemplate" x:DataType="local:PlayerFileRow">
+                <Grid MinHeight="{StaticResource KoukeiHomeRowMinHeight}"
+                      AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Path}">
+                    <!-- Current item: soft accent plate plus an indicator line and a play glyph, never colour alone. -->
+                    <Border Background="{ThemeResource KoukeiQueueCurrentBrush}" CornerRadius="{StaticResource KoukeiRadiusControl}"
+                            Visibility="{x:Bind CurrentVisibility, Mode=OneWay}"/>
+                    <Border Width="{StaticResource KoukeiSpace4}" Height="{StaticResource KoukeiSpace24}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                            Background="{ThemeResource KoukeiAccentBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}"
+                            Visibility="{x:Bind CurrentVisibility, Mode=OneWay}"/>
+                    <Grid Padding="{StaticResource KoukeiHomeRowPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="RowArtwork" Width="{x:Bind ArtworkWidth}" Height="{StaticResource KoukeiHomeRowArtworkHeight}"
+                                VerticalAlignment="Center" Background="{ThemeResource KoukeiSurfaceSecondaryBrush}"
+                                CornerRadius="{StaticResource KoukeiRadiusSmall}" helpers:RoundedClip.CornerRadius="{StaticResource KoukeiRadiusSmall}">
+                            <controls:ArtworkPlaceholder PlaceholderOpacity="{ThemeResource KoukeiListPlaceholderOpacity}"
+                                    CornerRadius="{StaticResource KoukeiRadiusSmall}" IsVideo="{x:Bind IsVideo}" Source="{x:Bind Thumbnail, Mode=OneWay}" AutomationProperties.AccessibilityView="Raw">
+                                <controls:ArtworkPlaceholder.Badge>
+                                    <Border Style="{StaticResource KoukeiMediaBadgeStyle}">
+                                        <FontIcon Glyph="{x:Bind Glyph}" Style="{StaticResource KoukeiMediaBadgeGlyphStyle}"/>
+                                    </Border>
+                                </controls:ArtworkPlaceholder.Badge>
+                            </controls:ArtworkPlaceholder>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace4}">
+                            <TextBlock Text="{x:Bind Title}" Style="{x:Bind helpers:QueueRowActions.TitleStyle(CurrentVisibility), Mode=OneWay}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}" Margin="{StaticResource KoukeiInlineStatusMargin}" Visibility="{x:Bind StatusVisibility}">
+                                    <FontIcon Glyph="&#xE768;" Visibility="{x:Bind CurrentVisibility, Mode=OneWay}" FontSize="{StaticResource KoukeiStatusGlyphSize}"
+                                              Foreground="{ThemeResource KoukeiAccentBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{x:Bind Status, Mode=OneWay}" Style="{StaticResource KoukeiReadingTextStyle}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{x:Bind Detail}" Style="{StaticResource KoukeiReadingTextStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind Meta}" Visibility="{x:Bind MetaVisibility}" VerticalAlignment="Center"
+                                       Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextTertiaryBrush}"/>
+                            <Button x:Uid="QueueItem_More" Click="QueueMore_Click"
+                                    Style="{StaticResource KoukeiQueueIconButtonStyle}">
+                                <FontIcon Glyph="&#xE712;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </DataTemplate>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <CommandBar DefaultLabelPosition="Right" Background="Transparent">
-            <AppBarButton Icon="OpenFile" Label="Open files" Click="Open_Click" />
-            <AppBarButton Icon="Play" Label="Now playing" Click="NowPlaying_Click" />
-            <AppBarButton Icon="List" Label="Queue" Click="Queue_Click" />
-            <AppBarButton Icon="Setting" Label="Playback settings" Click="Settings_Click" />
-        </CommandBar>
-        <InfoBar x:Name="Notice" Grid.Row="1" IsClosable="True" />
+
+        <Border x:Name="CanvasFallback" Grid.RowSpan="3" IsHitTestVisible="False"
+                Background="{ThemeResource KoukeiCanvasFallbackBrush}" Visibility="Collapsed" />
+        <Grid x:Name="GlassAtmosphere" Grid.RowSpan="3" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+              Visibility="{ThemeResource KoukeiGlassVisibility}" Background="{ThemeResource KoukeiGlassSkyBrush}">
+            <Border Background="{ThemeResource KoukeiGlassSunsetBrush}" />
+        </Grid>
+        <!--
+            Title bar on Mica: brand mark and name form the drag region; playback shortcuts sit beside
+            the system caption buttons, whose inset is reserved by CaptionInsetColumn.
+        -->
+        <Grid x:Name="AppTitleBar" Height="{StaticResource KoukeiVideoTitleBarHeight}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition x:Name="CaptionInsetColumn" Width="0"/>
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="TitleBarDragRegion" Background="Transparent">
+                <StackPanel x:Name="TitleBarBrand" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}" Margin="{StaticResource KoukeiTitleBarBrandMargin}"
+                            VerticalAlignment="Center" IsHitTestVisible="False">
+                    <Image x:Name="TitleBarIcon" Source="ms-appx:///Assets/Koukei-icon-small.svg" Width="{StaticResource KoukeiWorkspaceGlyphSize}" Height="{StaticResource KoukeiWorkspaceGlyphSize}"
+                           VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                    <Image x:Name="TitleBarWordmark" Source="{ThemeResource KoukeiTitleBarWordmarkSource}"
+                           Width="{StaticResource KoukeiTitleBarWordmarkWidth}" Height="{StaticResource KoukeiTitleBarWordmarkHeight}"
+                           Visibility="{ThemeResource KoukeiTitleBarSvgVisibility}" AutomationProperties.Name="{StaticResource KoukeiBrandName}"/>
+                    <TextBlock x:Name="TitleBarBrandText" Text="{StaticResource KoukeiBrandName}" Style="{StaticResource KoukeiBodyStrongTextStyle}"
+                               Visibility="{ThemeResource KoukeiTitleBarTextVisibility}" Foreground="{ThemeResource KoukeiTextPrimaryBrush}"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+            </Grid>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}" VerticalAlignment="Center" Margin="{StaticResource KoukeiTitleBarActionsMargin}">
+                <Button x:Name="NowPlayingButton" x:Uid="PlayerHome_NowPlaying" Click="NowPlaying_Click"
+                        Style="{StaticResource KoukeiGlassCommandStyle}" CornerRadius="{ThemeResource KoukeiButtonRadius}" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                        <FontIcon Glyph="&#xE768;" FontSize="{StaticResource KoukeiStatusGlyphSize}" Foreground="{ThemeResource KoukeiAccentBrush}"/>
+                        <TextBlock x:Name="NowPlayingLabel" x:Uid="PlayerHome_NowPlayingLabel" Style="{StaticResource KoukeiCaptionTextStyle}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="SettingsButton" x:Uid="PlayerHome_Settings" Click="Settings_Click" Style="{StaticResource KoukeiIconButtonStyle}">
+                    <FontIcon Glyph="&#xE713;" FontSize="{StaticResource KoukeiTransportGlyphSize}"/>
+                </Button>
+            </StackPanel>
+        </Grid>
         <Grid Grid.Row="2">
-            <Grid x:Name="Dashboard" Margin="24" ColumnSpacing="24">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
+            <Grid x:Name="Dashboard" Padding="{StaticResource KoukeiHomePagePadding}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Text="Recent files" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,0,0,12" />
-                <TextBlock Grid.Column="1" Text="Queue" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,0,0,12" />
-                <ListView x:Name="Recent" Grid.Row="1" IsItemClickEnabled="True" SelectionMode="None" ItemClick="Recent_Click"
-                          DisplayMemberPath="Name" AutomationProperties.Name="Recent files" />
-                <ListView x:Name="Queue" Grid.Column="1" Grid.Row="1" IsItemClickEnabled="True" SelectionMode="None" ItemClick="QueueItem_Click"
-                          DisplayMemberPath="Title" AutomationProperties.Name="Queue" />
+                <Grid x:Name="DashboardHeader" ColumnSpacing="{StaticResource KoukeiSpace16}" Margin="{StaticResource KoukeiHomeSectionMargin}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Spacing="{StaticResource KoukeiSpace4}" VerticalAlignment="Center">
+                        <TextBlock x:Uid="PlayerHome_Title" Style="{StaticResource KoukeiPageTitleTextStyle}"/>
+                        <TextBlock x:Name="Introduction" x:Uid="PlayerHome_Introduction" Style="{StaticResource KoukeiBodyTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
+                    <Button x:Name="OpenFilesButton" x:Uid="PlayerHome_Open" Click="Open_Click" Style="{StaticResource KoukeiQuietActionButtonStyle}" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                            <FontIcon Glyph="&#xE710;" FontSize="{StaticResource KoukeiTransportGlyphSize}"/>
+                            <TextBlock x:Name="OpenFilesLabel" x:Uid="PlayerHome_OpenLabel" Style="{StaticResource KoukeiButtonLabelTextStyle}"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="QueueCommandsButton" x:Uid="LocalQueueOptions" Click="QueueCommands_Click" Style="{StaticResource KoukeiIconButtonStyle}">
+                        <FontIcon Glyph="&#xE712;"/>
+                    </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 继续播放 hero: the most recent (or current) media, its artwork leading. -->
+                <Grid x:Name="ContinueCard" Grid.Row="1" Style="{StaticResource KoukeiFrostedPanelStyle}"
+                      CornerRadius="{ThemeResource KoukeiPanelRadius}" Margin="{StaticResource KoukeiHomeSectionMargin}" Visibility="Collapsed">
+                    <Grid x:Name="ContinueContent" Padding="{StaticResource KoukeiHomeHeroPadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Button x:Name="ContinueIdentity" Click="ContinueIdentity_Click" HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch" Padding="0" Style="{StaticResource KoukeiSubtleButtonStyle}">
+                            <Grid x:Name="ContinueInfo" ColumnSpacing="{StaticResource KoukeiSpace16}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Border x:Name="ContinueArtwork" VerticalAlignment="Center" Background="{ThemeResource KoukeiSurfaceSecondaryBrush}"
+                                        CornerRadius="{StaticResource KoukeiRadiusControl}" helpers:RoundedClip.CornerRadius="{StaticResource KoukeiRadiusControl}">
+                                    <controls:ArtworkPlaceholder x:Name="ContinueImage" CornerRadius="{StaticResource KoukeiRadiusControl}" AutomationProperties.AccessibilityView="Raw">
+                                        <controls:ArtworkPlaceholder.Badge>
+                                            <Border Style="{StaticResource KoukeiMediaBadgeLabelStyle}">
+                                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
+                                                    <FontIcon x:Name="ContinueKindGlyph" Style="{StaticResource KoukeiMediaBadgeGlyphStyle}"/>
+                                                    <TextBlock x:Name="ContinueKindText" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiOnImageTextBrush}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </controls:ArtworkPlaceholder.Badge>
+                                    </controls:ArtworkPlaceholder>
+                                </Border>
+                                <Grid x:Name="ContinueLabels" Grid.Column="1" VerticalAlignment="Center" RowSpacing="{StaticResource KoukeiSpace4}">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <TextBlock x:Name="ContinueOverline" VerticalAlignment="Center" Style="{StaticResource KoukeiOverlineTextStyle}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="ContinueTitle" Grid.Row="1" TextWrapping="NoWrap" Style="{StaticResource KoukeiDisplayTextStyle}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="ContinueDetail" Grid.Row="2" Style="{StaticResource KoukeiReadingTextStyle}"
+                                               Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="ContinueButton" Grid.Column="1" VerticalAlignment="Center" Click="Continue_Click"
+                                Style="{StaticResource KoukeiPrimaryPlaybackButtonStyle}">
+                            <FontIcon x:Name="ContinueActionGlyph" Glyph="&#xF5B0;" FontSize="{StaticResource KoukeiTransportPlayGlyphSize}"/>
+                        </Button>
+                    </Grid>
+                </Grid>
+
+                <Grid x:Name="LibraryPanels" Grid.Row="2" RowSpacing="{StaticResource KoukeiSpace12}">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <SelectorBar x:Name="LibraryTabs" x:Uid="PlayerHome_Tabs" SelectionChanged="LibraryTabs_SelectionChanged" Visibility="Collapsed">
+                        <SelectorBarItem x:Name="RecentTab" x:Uid="PlayerHome_RecentTab" IsSelected="True"/>
+                        <SelectorBarItem x:Name="QueueTab" x:Uid="PlayerHome_QueueTab"/>
+                    </SelectorBar>
+                    <Grid x:Name="PanelLayout" Grid.Row="1" ColumnSpacing="{StaticResource KoukeiSpace24}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="QueueColumn" Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid x:Name="RecentPanel" RowSpacing="{StaticResource KoukeiSpace4}">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <Grid x:Name="RecentHeader" ColumnSpacing="{StaticResource KoukeiSpace8}" Padding="{StaticResource KoukeiHomePanelHeaderPadding}"
+                                  BorderThickness="{StaticResource KoukeiSectionRule}" BorderBrush="{ThemeResource KoukeiStrokeBrush}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="PlayerHome_RecentHeading" Style="{StaticResource KoukeiSectionTitleTextStyle}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" x:Name="RecentCount" Style="{StaticResource KoukeiTimeCodeTextStyle}"
+                                           VerticalAlignment="Center" Foreground="{ThemeResource KoukeiTextSecondaryBrush}"/>
+                            </Grid>
+                            <ListView x:Name="Recent" x:Uid="PlayerHome_RecentList" Grid.Row="1" IsItemClickEnabled="True" SelectionMode="None" ItemClick="Recent_Click" PreviewKeyDown="Queue_PreviewKeyDown"
+                                      ContainerContentChanging="FileList_ContainerContentChanging"
+                                      Style="{StaticResource KoukeiHomeListStyle}" ItemTemplate="{StaticResource FileRowTemplate}"/>
+                            <StackPanel x:Name="RecentEmpty" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="{StaticResource KoukeiSpace12}" Padding="{StaticResource KoukeiCardPadding}">
+                                <FontIcon Glyph="&#xE81C;" Style="{StaticResource KoukeiStateIconStyle}"/>
+                                <TextBlock x:Uid="PlayerHome_RecentEmpty" Style="{StaticResource KoukeiBodyTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid x:Name="QueuePanel" Grid.Column="1" RowSpacing="{StaticResource KoukeiSpace4}">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <Grid x:Name="QueueHeader" ColumnSpacing="{StaticResource KoukeiSpace8}" Padding="{StaticResource KoukeiHomePanelHeaderPadding}"
+                                  BorderThickness="{StaticResource KoukeiSectionRule}" BorderBrush="{ThemeResource KoukeiStrokeBrush}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Uid="PlayerHome_QueueHeading" Style="{StaticResource KoukeiSectionTitleTextStyle}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" x:Name="QueueCount" Style="{StaticResource KoukeiTimeCodeTextStyle}"
+                                           VerticalAlignment="Center" Foreground="{ThemeResource KoukeiTextSecondaryBrush}"/>
+                            </Grid>
+                            <ListView x:Name="Queue" x:Uid="PlayerHome_QueueList" Grid.Row="1" IsItemClickEnabled="True" SelectionMode="None" ItemClick="QueueItem_Click" PreviewKeyDown="Queue_PreviewKeyDown"
+                                      ContainerContentChanging="FileList_ContainerContentChanging"
+                                      Style="{StaticResource KoukeiHomeListStyle}" ItemTemplate="{StaticResource FileRowTemplate}"/>
+                            <StackPanel x:Name="QueueEmpty" Grid.Row="1" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace12}" Padding="{StaticResource KoukeiCardPadding}">
+                                <FontIcon Glyph="&#xE8FD;" Style="{StaticResource KoukeiStateIconStyle}"/>
+                                <TextBlock x:Uid="PlayerHome_QueueEmptyTitle" Style="{StaticResource KoukeiBodyStrongTextStyle}" TextAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock x:Uid="PlayerHome_QueueEmptyBody" Style="{StaticResource KoukeiCaptionTextStyle}" TextAlignment="Center" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- First run has one file action and one unrotated landscape. -->
+                <ScrollViewer x:Name="WelcomeState" Grid.Row="1" Grid.RowSpan="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="{StaticResource KoukeiStateContentMaxWidth}"
+                                Spacing="{StaticResource KoukeiSpace16}" Padding="{StaticResource KoukeiCardPadding}">
+                        <Grid x:Name="WelcomeArt" Width="{StaticResource KoukeiWelcomeArtworkWidth}" Height="{StaticResource KoukeiWelcomeArtworkHeight}"
+                              Margin="{StaticResource KoukeiWelcomeArtworkMargin}" HorizontalAlignment="Center"
+                              helpers:RoundedClip.CornerRadius="{StaticResource KoukeiRadiusHero}" AutomationProperties.AccessibilityView="Raw">
+                            <Viewbox Stretch="Uniform">
+                                <Grid Width="720" Height="405">
+                                    <Rectangle Fill="{ThemeResource KoukeiArtworkPlaceholderSkyBrush}" />
+                                    <Ellipse Width="280" Height="280" Margin="220,50,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                             Fill="{ThemeResource KoukeiArtworkPlaceholderSunBrush}" />
+                                    <Path Fill="{ThemeResource KoukeiArtworkPlaceholderHillBrush}"
+                                          Data="M0,240 C144,111 256,153 368,210 C495,275 602,313 720,196 L720,405 H0 Z" />
+                                    <Path Fill="{ThemeResource KoukeiArtworkPlaceholderGroundBrush}"
+                                          Data="M0,309 C124,185 258,223 374,284 C508,354 599,363 720,267 L720,405 H0 Z" />
+                                    <Path Fill="{ThemeResource KoukeiArtworkPlaceholderGlyphBrush}"
+                                          Data="M273,339 Q360,330 447,339 Q360,348 273,339 Z M315,360 Q360,354 405,360 Q360,366 315,360 Z" />
+                                </Grid>
+                            </Viewbox>
+                        </Grid>
+                        <TextBlock x:Uid="PlayerHome_WelcomeTitle" Style="{StaticResource KoukeiDisplayTextStyle}" TextWrapping="Wrap" TextAlignment="Center"/>
+                        <TextBlock x:Uid="PlayerHome_WelcomeBody" Style="{StaticResource KoukeiBodyTextStyle}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource KoukeiTextSecondaryBrush}"/>
+                        <Button x:Name="WelcomeOpenButton" x:Uid="PlayerHome_WelcomeOpenButton" Click="Open_Click" Style="{StaticResource KoukeiPrimaryButtonStyle}" HorizontalAlignment="Center" Margin="{StaticResource KoukeiStackActionMargin}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}">
+                                <FontIcon Glyph="&#xE710;" FontSize="{StaticResource KoukeiTransportGlyphSize}"/>
+                                <TextBlock x:Uid="PlayerHome_WelcomeOpenLabel" Style="{StaticResource KoukeiButtonLabelTextStyle}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Uid="WelcomeFolder" Click="OpenFolder_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </ScrollViewer>
+                <Grid x:Name="DropFootnote" Grid.Row="3" ColumnSpacing="{StaticResource KoukeiSpace8}" HorizontalAlignment="Center" Margin="{StaticResource KoukeiHomeFootnoteMargin}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE896;" FontSize="{StaticResource KoukeiStatusGlyphSize}" Foreground="{ThemeResource KoukeiTextTertiaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="DropHint" Grid.Column="1" x:Uid="PlayerHome_DropHint" Style="{StaticResource KoukeiCaptionTextStyle}" Foreground="{ThemeResource KoukeiTextTertiaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </Grid>
             </Grid>
             <Frame x:Name="AudioFrame" Visibility="Collapsed" />
+            <Frame x:Name="SettingsFrame" Visibility="Collapsed" />
+        </Grid>
+
+        <!--
+            In-window video: the player covers the whole window, title bar included, while it plays.
+            After Back it becomes a corner-anchored 小窗 tile in the content area, shaped like the picture.
+            MiniVideoLayer overlays the page without changing its layout. Only the player receives input.
+            Keep the shadow and frosted rim as siblings of VideoFrame. The swap chain stays outside
+            the shadow's 3D transform, with its own 12 DIP clip and no acrylic over the picture.
+        -->
+        <Grid x:Name="MiniVideoLayer" Grid.RowSpan="3" SizeChanged="MiniVideoLayer_SizeChanged">
+            <Grid x:Name="VideoHost" Visibility="Collapsed">
+                <Border x:Name="VideoShadow" Background="{ThemeResource KoukeiSurfaceRaisedBrush}" Visibility="Collapsed" />
+                <Border x:Name="VideoFrame" />
+                <Grid x:Name="VideoTileStroke" IsHitTestVisible="False" Visibility="Collapsed"
+                      AutomationProperties.AccessibilityView="Raw">
+                    <Grid x:Name="VideoTileRim" Margin="{StaticResource KoukeiVideoTileRimMargin}"
+                          Visibility="{ThemeResource KoukeiGlassVisibility}">
+                        <Border x:Name="VideoTileGlass" CornerRadius="{StaticResource KoukeiVideoTileRimRadius}"
+                                BorderBrush="{ThemeResource KoukeiOpticalRingBrush}"
+                                BorderThickness="{StaticResource KoukeiVideoTileRimThickness}" />
+                        <Border CornerRadius="{StaticResource KoukeiVideoTileRimRadius}" BorderThickness="{StaticResource KoukeiGlassEdgeThickness}"
+                                BorderBrush="{ThemeResource KoukeiOpticalRimBrush}" />
+                    </Grid>
+                    <Border CornerRadius="{StaticResource KoukeiRadiusCard}" BorderThickness="{StaticResource KoukeiGlassEdgeThickness}"
+                            BorderBrush="{ThemeResource KoukeiGlassEdgeBrush}" />
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- File-open feedback must also be visible above a playing video. -->
+        <InfoBar x:Name="Notice" Grid.Row="1" IsClosable="True" Style="{StaticResource KoukeiInfoBarStyle}"
+                 Margin="{StaticResource KoukeiShellNoticeMargin}" AutomationProperties.LiveSetting="Assertive">
+            <InfoBar.ActionButton>
+                <Button x:Name="NoticeOpenButton" x:Uid="PlayerHome_WelcomeOpen" Click="Open_Click" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+        <!--
+            Drop target shown while files are dragged over the window. Once visible it is the only
+            hit-test target beneath the title bar, so its own DragLeave reliably ends the feedback.
+        -->
+        <Grid x:Name="DropOverlay" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" IsHitTestVisible="False" AllowDrop="True"
+              DragOver="Root_DragOver" DragLeave="DropOverlay_DragLeave" Drop="Root_Drop"
+              Background="{ThemeResource KoukeiDropOverlayBrush}">
+            <Rectangle IsHitTestVisible="False" Margin="{StaticResource KoukeiDropOverlayMargin}" RadiusX="{StaticResource KoukeiRadiusHeroValue}" RadiusY="{StaticResource KoukeiRadiusHeroValue}"
+                       Stroke="{ThemeResource KoukeiAccentBrush}" StrokeThickness="{StaticResource KoukeiDropOverlayStrokeThickness}" StrokeDashArray="4,3"/>
+            <StackPanel IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="{StaticResource KoukeiSpace16}" Padding="{StaticResource KoukeiCardPadding}">
+                <Border Width="{StaticResource KoukeiDropOverlayBadgeSize}" Height="{StaticResource KoukeiDropOverlayBadgeSize}" HorizontalAlignment="Center"
+                        CornerRadius="{StaticResource KoukeiRadiusRound}" Background="{ThemeResource KoukeiAccentSoftBrush}">
+                    <FontIcon Glyph="&#xE896;" FontSize="{StaticResource KoukeiDropOverlayGlyphSize}" Foreground="{ThemeResource KoukeiAccentBrush}"/>
+                </Border>
+                <TextBlock x:Uid="PlayerHome_DropTitle" Style="{StaticResource KoukeiSectionTitleTextStyle}" TextAlignment="Center" TextWrapping="Wrap"/>
+                <TextBlock x:Uid="PlayerHome_DropBody" Style="{StaticResource KoukeiBodyTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap"/>
+            </StackPanel>
         </Grid>
     </Grid>
 </Window>

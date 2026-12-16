@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      configuration:
+        type: string
+        default: Debug
 
 permissions:
   contents: read
@@ -17,12 +22,28 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Restore the pinned native runtime
-        shell: pwsh
-        run: ./scripts/restore-mpv-runtime.ps1
-      - name: Build and test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify exported brand assets
         shell: pwsh
         run: |
-          dotnet build Koukei.slnx -p:Platform=x64 -p:GenerateAppxPackageOnBuild=false
+          npm ci --prefix scripts --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'Brand tools installation failed.' }
+          node scripts/export-brand-assets.cjs --check
+      - name: Verify the pinned libmpv packages
+        shell: pwsh
+        run: |
+          ./scripts/validate-managed-mpv-package.ps1
+          ./scripts/validate-native-mpv-package.ps1
+      - name: Build and test
+        shell: pwsh
+        env:
+          CONFIGURATION: ${{ inputs.configuration || 'Debug' }}
+        run: |
+          dotnet build Koukei.slnx -c $env:CONFIGURATION -p:Platform=x64 -p:GenerateAppxPackageOnBuild=false
           if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
-          ./scripts/test.ps1
+          ./scripts/test.ps1 -Configuration $env:CONFIGURATION
+      - name: Compile WinUI regression entry point
+        shell: pwsh
+        run: ./tests/Koukei.UI.Tests/Run-WinUIRegression.ps1 -BuildOnly

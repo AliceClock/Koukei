@@ -15,6 +15,7 @@ internal enum MotionPreset
 {
     Fast,
     Standard,
+    Page,
     Panel
 }
 
@@ -101,6 +102,7 @@ internal static class MotionHelper
         {
             MotionPreset.Fast => 120d,
             MotionPreset.Standard => 180d,
+            MotionPreset.Page => 240d,
             MotionPreset.Panel when isExit => 120d,
             MotionPreset.Panel => 220d,
             _ => 180d
@@ -110,6 +112,7 @@ internal static class MotionHelper
         {
             MotionPreset.Fast => "KoukeiMotionFastMilliseconds",
             MotionPreset.Standard => "KoukeiMotionStandardMilliseconds",
+            MotionPreset.Page => "KoukeiMotionPageMilliseconds",
             MotionPreset.Panel when isExit => "KoukeiMotionPanelExitMilliseconds",
             MotionPreset.Panel => "KoukeiMotionPanelMilliseconds",
             _ => "KoukeiMotionStandardMilliseconds"
@@ -135,7 +138,7 @@ internal static class MotionHelper
         var fallbackDistance = preset switch
         {
             MotionPreset.Fast => 8d,
-            MotionPreset.Standard => 12d,
+            MotionPreset.Standard or MotionPreset.Page => 12d,
             MotionPreset.Panel => 16d,
             _ => 8d
         };
@@ -143,7 +146,7 @@ internal static class MotionHelper
         var resourceKey = preset switch
         {
             MotionPreset.Fast => "KoukeiMotionDistanceSmall",
-            MotionPreset.Standard => "KoukeiMotionDistancePlayer",
+            MotionPreset.Standard or MotionPreset.Page => "KoukeiMotionDistancePlayer",
             MotionPreset.Panel => "KoukeiMotionDistancePanel",
             _ => "KoukeiMotionDistanceSmall"
         };

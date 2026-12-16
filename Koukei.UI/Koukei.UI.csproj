@@ -9,6 +9,7 @@
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>Koukei.UI</RootNamespace>
+    <ApplicationIcon>Assets\Koukei.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>
     <!-- Direct CLI builds default to the architecture of the bundled native runtimes. -->
@@ -16,55 +17,47 @@
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <UseWinUI>true</UseWinUI>
+    <WindowsPackageType Condition="'$(WindowsPackageType)' == '' and '$(GenerateAppxPackageOnBuild)' != 'true'">None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <WinUISDKReferences>false</WinUISDKReferences>
     <EnableMsixTooling>true</EnableMsixTooling>
     <Nullable>enable</Nullable>
-    <KoukeiValidateFfmpegAssets>true</KoukeiValidateFfmpegAssets>
   </PropertyGroup>
-  <Import Project="..\Koukei.Mpv\NativeAssets.props" />
   <ItemGroup>
-    <None Remove="App.xaml;MainWindow.xaml;PlayerWindow.xaml;Pages\AudioPlayerPage.xaml;Controls\*.xaml;Resources\*.xaml;Themes\*.xaml" />
-    <Compile Include="App.xaml.cs;MainWindow.xaml.cs;PlayerWindow.xaml.cs;ApplicationImports.cs;Pages\AudioPlayerPage.xaml.cs" />
-    <Compile Include="Services\AudioPlayerSession.cs;Services\AudioPlayerPageModel.cs;Services\PlayerHistory.cs;Services\AudioLyricsPreferenceStore.cs;Services\PlaybackPresentation.cs;Services\AudioOutputPreferenceStore.cs;Services\HardwareDecodingPreferenceStore.cs;Services\PlaybackPowerSession.cs;Services\SystemMediaSession.cs;Services\InfoBarFeedbackState.cs" />
-    <Compile Include="Controls\PlayerSeekBar.xaml.cs;Controls\PageScaffold.xaml.cs;Controls\KoukeiPageHeader.xaml.cs;Controls\KoukeiDetailBanner.xaml.cs;Controls\PageStatusBar.cs;Controls\InfoBarFeedback.cs;Controls\ArtworkPlaceholder.xaml.cs;Controls\AudioOutputControl.xaml.cs;Controls\VideoPlaybackOptionsControl.xaml.cs" />
-    <Compile Include="Helpers\AudioLyricLineViewModel.cs;Helpers\DataLocationHelper.cs;Helpers\ThemeHelper.cs;Helpers\TitleBarHelper.cs;Helpers\WindowOwnership.cs;Helpers\MotionHelper.cs;Helpers\RoundedClip.cs;Helpers\ResponsiveLayout.cs;Helpers\PlayerThemePalette.cs;Helpers\LongTextToolTip.cs;Helpers\NativeMpvHostWindow.cs;Helpers\NativeWindowEffects.cs;Helpers\SwapChainPanelHost.cs" />
+    <None Remove="App.xaml;MainWindow.xaml;VideoPlayerView.xaml;Pages\AudioPlayerPage.xaml;Pages\SettingsPage.xaml;Controls\*.xaml;Resources\*.xaml;Themes\*.xaml" />
+    <Compile Include="App.xaml.cs;MainWindow*.cs;VideoPlayerView*.cs;ApplicationImports.cs;Pages\*.xaml.cs" />
+    <Compile Include="Services\*.cs;Controls\*.cs;Helpers\*.cs" />
     <Compile Include="..\Shared\PlaybackExchange.cs" Link="PlaybackExchange.cs" />
-    <Page Include="MainWindow.xaml;PlayerWindow.xaml;Pages\AudioPlayerPage.xaml;Resources\ControlStyles.xaml;Themes\*.xaml" />
-    <Page Include="Controls\PageScaffold.xaml;Controls\KoukeiPageHeader.xaml;Controls\KoukeiDetailBanner.xaml;Controls\PlayerSeekBar.xaml;Controls\ArtworkPlaceholder.xaml;Controls\AudioOutputControl.xaml;Controls\VideoPlaybackOptionsControl.xaml" />
+    <Page Include="MainWindow.xaml;VideoPlayerView.xaml;Pages\AudioPlayerPage.xaml;Pages\SettingsPage.xaml;Resources\ControlStyles.xaml;Themes\*.xaml" />
+    <Page Include="Controls\PageScaffold.xaml;Controls\KoukeiPageHeader.xaml;Controls\KoukeiDetailBanner.xaml;Controls\PlayerSeekBar.xaml;Controls\ArtworkPlaceholder.xaml;Controls\AudioOutputControl.xaml;Controls\VideoPlaybackOptionsControl.xaml;Controls\ThemePreview.xaml" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="Assets\Koukei-icon.svg" />
+    <Content Include="Assets\Koukei-icon-small.svg" />
+    <Content Include="Assets\Koukei-wordmark-mono.svg" />
     <Content Include="Assets\Koukei-wordmark.svg" />
     <Content Include="Assets\Koukei-wordmark-dark.svg" />
     <Content Include="Assets\SplashScreen.scale-200.png" />
     <Content Include="Assets\LockScreenLogo.scale-200.png" />
     <Content Include="Assets\Square150x150Logo.scale-200.png" />
     <Content Include="Assets\Square44x44Logo.scale-200.png" />
-    <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
+    <Content Include="Assets\Square44x44Logo.targetsize-*_altform-unplated.png" />
     <Content Include="Assets\StoreLogo.png" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+    <Content Include="Assets\Fonts\Nunito-VF.ttf" />
+    <Content Include="Assets\Fonts\OFL-Nunito.txt" />
     <Content Include="Assets\Fonts\Inter-VF.ttf" />
-    <Content Include="Assets\Fonts\NotoSansSC-VF.ttf" />
+    <Content Include="Assets\Fonts\HarmonyOS_SansSC_Regular.ttf" />
+    <Content Include="Assets\Fonts\HarmonyOS_SansSC_Medium.ttf" />
+    <Content Include="Assets\Fonts\HarmonyOS_SansSC_Semibold.ttf" />
     <Content Include="Assets\Fonts\OFL-Inter.txt" />
-    <Content Include="Assets\Fonts\OFL-NotoSansSC.txt" />
+    <Content Include="Assets\Fonts\LICENSE-HarmonyOS-Sans.txt" />
     <Content Include="..\THIRD-PARTY-NOTICES.md"
              Link="THIRD-PARTY-NOTICES.md"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
 
-    <Content Include="$(NuGetPackageRoot)ffmpeg.lgpl\20251118.1.0\build\native\LICENSE.txt"
-             Link="FFMPEG-LICENSE.txt"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest"
-             Condition="Exists('$(NuGetPackageRoot)ffmpeg.lgpl\20251118.1.0\build\native\LICENSE.txt')" />
-    <Content Include="$(NuGetPackageRoot)ffmpeg.autogen.bindings.dynamicallyloaded\8.0.0.1\LICENSE.txt"
-             Link="FFMPEG-AUTOGEN-LICENSE.txt"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest"
-             Condition="Exists('$(NuGetPackageRoot)ffmpeg.autogen.bindings.dynamicallyloaded\8.0.0.1\LICENSE.txt')" />
-    <Content Include="@(KoukeiFfmpegAsset)" Link="ffmpeg\win-x64\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="@(KoukeiMpvAsset)" Link="mpv\win-x64\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -80,27 +73,14 @@
     <ProjectCapability Include="Msix" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="CommunityToolkit.WinUI.Animations" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Behaviors" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Collections" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.HeaderedControls" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" Version="8.2.251219" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.Sizers" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Converters" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.DeveloperTools" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Extensions" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Helpers" Version="8.2.251219" />
-    <PackageReference Include="CommunityToolkit.WinUI.Triggers" Version="8.2.251219" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
   </ItemGroup>
   <ItemGroup>
-<ProjectReference Include="..\Koukei.Audio\Koukei.Audio.csproj" />
+    <ProjectReference Include="..\Koukei.Audio\Koukei.Audio.csproj" />
     <ProjectReference Include="..\Koukei.Application\Koukei.Application.csproj" />
-    <ProjectReference Include="..\Koukei.Ffmpeg\Koukei.Ffmpeg.csproj" />
     <ProjectReference Include="..\Koukei.Video\Koukei.Video.csproj" />
   </ItemGroup>
 

@@ -6,8 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-<ItemGroup>
-    <ProjectReference Include="..\Koukei.Ffmpeg\Koukei.Ffmpeg.csproj" />
+  <ItemGroup>
+    <InternalsVisibleTo Include="Koukei.Application" />
+    <InternalsVisibleTo Include="Koukei.Application.Tests" />
     <ProjectReference Include="..\Koukei.Mpv\Koukei.Mpv.csproj" />
   </ItemGroup>
 

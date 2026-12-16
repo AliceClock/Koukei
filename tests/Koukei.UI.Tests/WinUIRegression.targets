@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Koukei.UI'">
+    <StartupObject>Koukei.UI.WinUIRegression</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Koukei.UI'">
+    <PRIResource Remove="Strings\zh-CN\Resources.resw" Condition="'$(KoukeiEnglishTest)' == 'True'" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\AudioDeviceLease.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)WinUIRegression.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BrandChecks.cs" />
+  </ItemGroup>
+</Project>

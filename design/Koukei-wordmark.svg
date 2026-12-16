@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 358 94" width="358" height="94">
+  <title>Koukei</title>
+  <g fill="none" stroke="#2B2420" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 12V81M61 12 11 59M31 40 64 81"/>
+    <circle cx="103" cy="56" r="25.5"/>
+    <path d="M148 31V60C148 74 156 82 169 82S192 72 192 57M192 31V81"/>
+    <path d="M215 11V81M253 31 215 63M230 50 256 81"/>
+    <path d="M274 54H323C323 40 313 30 299 30C284 30 274 41 274 56S285 82 301 82C309 82 315 79 320 75"/>
+    <path d="M345 32V81"/>
+  </g>
+  <circle cx="345" cy="11" r="8" fill="#AE5364"/>
+</svg>

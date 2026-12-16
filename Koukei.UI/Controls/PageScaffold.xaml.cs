@@ -159,9 +159,7 @@ public sealed partial class PageScaffold : UserControl
         {
             breakpoint = hostBreakpoint;
         }
-        var pagePadding = breakpoint != UiBreakpoint.Compact && LayoutProfile is PageLayoutProfile.Workspace or PageLayoutProfile.Detail
-            ? ResourceThickness("KoukeiPagePadding")
-            : ResponsiveLayout.GetPagePadding(breakpoint);
+        var pagePadding = ResponsiveLayout.GetPagePadding(breakpoint);
         Header.SetPaddingOverride(pagePadding);
         // Detail banners occupy the full content width, outside the normal header gutters.
         Header.BannerContent = LayoutProfile == PageLayoutProfile.Detail ? BannerContent : null;

@@ -46,6 +46,12 @@ public interface IVideoPlaybackService
         int pixelHeight,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Fills the output by cropping whatever of the picture overhangs it, instead of letterboxing
+    /// (mpv panscan). Off by default.
+    /// </summary>
+    Task SetFillOutputAsync(bool fill, CancellationToken cancellationToken = default);
+
     Task StopAsync(CancellationToken cancellationToken = default);
 
     Task<VideoPlaybackState> GetPlaybackStateAsync(CancellationToken cancellationToken = default);

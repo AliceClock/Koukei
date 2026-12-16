@@ -1,6 +1,6 @@
 using Koukei.Audio;
 using Koukei.Mpv;
-using Koukei.Mpv.Interop;
+using LibMpv.Managed.Interop;
 using Xunit;
 
 namespace Koukei.Application.Tests;

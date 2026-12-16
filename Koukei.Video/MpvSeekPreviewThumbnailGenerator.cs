@@ -1,5 +1,6 @@
 using Koukei.Mpv;
 using Koukei.Mpv.Interop;
+using LibMpv.Managed.Interop;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -226,7 +227,7 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
 
         ResetCore();
         MpvNativeLibraryResolver.EnsureRegistered();
-        MpvNativeLibraryResolver.ValidateKoukeiRuntime();
+        MpvNativeLibraryResolver.ValidateRuntime();
         _handle = MpvNative.MpvCreate();
         if (_handle.Handle == IntPtr.Zero)
         {

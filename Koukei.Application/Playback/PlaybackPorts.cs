@@ -4,6 +4,7 @@ namespace Koukei.Application.Playback;
 
 public interface IPlaybackPresentation
 {
+    void ShowAudio();
     Task ClearQueueAsync();
     Task CloseCurrentAsync();
     Task RequestCurrentForegroundActivationAsync();

@@ -3,21 +3,29 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     IsTabStop="False" IsHitTestVisible="False"
-    AutomationProperties.AccessibilityView="Raw"
     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-    <Grid x:Name="Surface" Background="{ThemeResource KoukeiSurfaceSecondaryBrush}" SizeChanged="Surface_SizeChanged">
-        <Canvas>
-            <Viewbox x:Name="Landscape" Stretch="Fill">
-                <Grid Width="720" Height="480">
-                    <Rectangle Fill="{ThemeResource KoukeiArtworkPlaceholderSkyBrush}" />
-                    <Path Fill="{ThemeResource KoukeiSurfaceRaisedBrush}"
-                          Data="M0,340 C140,340 210,190 360,228 C510,266 600,156 720,192 L720,480 L0,480 Z" />
-                    <Path Fill="{ThemeResource KoukeiAccentSoftBrush}"
-                          Data="M0,396 C180,280 310,402 458,334 C570,282 660,310 720,270 L720,480 L0,480 Z" />
-                    <Path Fill="{ThemeResource KoukeiSurfaceSecondaryBrush}"
-                          Data="M0,434 C160,388 270,444 430,404 C558,372 654,390 720,360 L720,480 L0,480 Z" />
-                </Grid>
-            </Viewbox>
-        </Canvas>
+    <Grid>
+        <Grid x:Name="Fallback" AutomationProperties.AccessibilityView="Raw">
+            <Grid x:Name="AudioTile" Background="{ThemeResource KoukeiAudioPlaceholderBrush}">
+                <Viewbox Stretch="Uniform">
+                    <Grid Width="40" Height="40">
+                        <FontIcon Glyph="&#xE8D6;" FontSize="16" IsTextScaleFactorEnabled="False"
+                                  Foreground="{ThemeResource KoukeiAudioPlaceholderIconBrush}" />
+                    </Grid>
+                </Viewbox>
+            </Grid>
+            <Grid x:Name="VideoTile" Background="{ThemeResource KoukeiVideoPlaceholderBrush}" Visibility="Collapsed">
+                <Viewbox Stretch="Uniform">
+                    <Grid Width="40" Height="40">
+                        <FontIcon Glyph="&#xE714;" FontSize="16" IsTextScaleFactorEnabled="False"
+                                  Foreground="{ThemeResource KoukeiVideoPlaceholderIconBrush}" />
+                    </Grid>
+                </Viewbox>
+            </Grid>
+            <Border Style="{StaticResource KoukeiGlassEdgeStyle}" CornerRadius="{x:Bind CornerRadius, Mode=OneWay}" />
+        </Grid>
+        <Image x:Name="Photo" Stretch="UniformToFill" ImageOpened="Photo_Opened" ImageFailed="Photo_Failed"
+               AutomationProperties.AccessibilityView="Raw" />
+        <Border x:Name="BadgeHost" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
     </Grid>
 </UserControl>

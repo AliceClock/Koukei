@@ -4,23 +4,69 @@
  xmlns:controls="using:Koukei.UI.Controls"
  xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
  Loaded="Control_Loaded" Unloaded="Control_Unloaded">
- <StackPanel Spacing="{StaticResource KoukeiSpace12}">
-  <ctk:SettingsCard x:Uid="AudioOutput_Device">
-   <ComboBox x:Name="DeviceSelector" AutomationProperties.AutomationId="AudioOutputDeviceSelector" x:Uid="AudioOutput_DeviceSelector" MaxWidth="{StaticResource KoukeiAudioOutputDeviceMaximumWidth}" DisplayMemberPath="Name" SelectionChanged="Selection_Changed" />
-  </ctk:SettingsCard>
-  <ctk:SettingsCard x:Uid="AudioOutput_Mode">
-   <ComboBox x:Name="ModeSelector" AutomationProperties.AutomationId="AudioOutputModeSelector" x:Uid="AudioOutput_ModeSelector" SelectionChanged="Selection_Changed">
-    <ComboBoxItem x:Uid="AudioOutput_Shared" />
-    <ComboBoxItem x:Uid="AudioOutput_Exclusive" />
-   </ComboBox>
-  </ctk:SettingsCard>
-  <TextBlock x:Name="OutputDetails" AutomationProperties.AutomationId="AudioOutputDetails" TextWrapping="Wrap" Style="{StaticResource KoukeiCaptionTextStyle}" AutomationProperties.LiveSetting="Polite" />
-  <InfoBar x:Name="OutputFailure" x:Uid="AudioOutput_Failure" IsOpen="False" Severity="Error" controls:InfoBarFeedback.Kind="Condition" IsClosable="False" Style="{StaticResource KoukeiInfoBarStyle}">
-   <StackPanel Spacing="{StaticResource KoukeiSpace8}">
-    <Button x:Uid="AudioOutput_Retry" Click="Retry_Click" />
-    <Button x:Uid="AudioOutput_UseShared" Click="Shared_Click" />
-    <Button x:Uid="AudioOutput_AllowConversion" Click="Conversion_Click" />
-   </StackPanel>
-  </InfoBar>
- </StackPanel>
+ <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
+  <StackPanel>
+   <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Device">
+    <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7F5;" /></ctk:SettingsCard.HeaderIcon>
+    <ComboBox x:Name="DeviceSelector" AutomationProperties.AutomationId="AudioOutputDeviceSelector" x:Uid="AudioOutput_DeviceSelector"
+              MaxWidth="{StaticResource KoukeiAudioOutputDeviceMaximumWidth}" DisplayMemberPath="Name" SelectionChanged="Selection_Changed" Style="{StaticResource KoukeiGlassComboBoxStyle}" />
+   </ctk:SettingsCard>
+   <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+   <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Mode">
+    <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8D6;" /></ctk:SettingsCard.HeaderIcon>
+    <ComboBox x:Name="ModeSelector" AutomationProperties.AutomationId="AudioOutputModeSelector" x:Uid="AudioOutput_ModeSelector"
+              SelectionChanged="Selection_Changed" Style="{StaticResource KoukeiGlassComboBoxStyle}">
+     <ComboBoxItem x:Uid="AudioOutput_Shared" />
+     <ComboBoxItem x:Uid="AudioOutput_Exclusive" />
+    </ComboBox>
+   </ctk:SettingsCard>
+   <InfoBar x:Name="PreferenceFailure" x:Uid="AudioOutput_PreferenceFailure" IsOpen="False" Severity="Error"
+            controls:InfoBarFeedback.Kind="Condition" AutomationProperties.LiveSetting="Assertive"
+            IsClosable="True" Style="{StaticResource KoukeiInfoBarStyle}" Closed="PreferenceFailure_Closed">
+    <InfoBar.ActionButton>
+     <Button x:Name="PreferenceRetryButton" x:Uid="AudioOutput_RetrySave" Click="PreferenceRetry_Click"
+             Style="{StaticResource KoukeiSecondaryButtonStyle}" />
+    </InfoBar.ActionButton>
+    <Expander x:Name="PreferenceFailureDetails" x:Uid="PlayerSettings_ErrorDetails" HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Stretch">
+     <TextBlock x:Name="PreferenceErrorText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                Style="{StaticResource KoukeiReadingTextStyle}" />
+    </Expander>
+   </InfoBar>
+   <InfoBar x:Name="OutputFailure" x:Uid="AudioOutput_Failure" IsOpen="False" Severity="Error"
+            controls:InfoBarFeedback.Kind="Condition" AutomationProperties.LiveSetting="Assertive"
+            IsClosable="False" Style="{StaticResource KoukeiInfoBarStyle}">
+    <StackPanel Spacing="{StaticResource KoukeiSpace8}">
+     <Grid ColumnSpacing="{StaticResource KoukeiSpace8}">
+      <Grid.ColumnDefinitions>
+       <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <Button x:Name="OutputRecoveryButton" Click="OutputRecovery_Click" HorizontalAlignment="Left"
+              Style="{StaticResource KoukeiPrimaryButtonStyle}">
+       <Button.ContentTemplate>
+        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+       </Button.ContentTemplate>
+      </Button>
+      <Button x:Name="OutputMoreButton" x:Uid="AudioOutput_More" Grid.Column="1" Style="{StaticResource KoukeiIconButtonStyle}">
+       <FontIcon Glyph="&#xE712;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+       <Button.Flyout><MenuFlyout MenuFlyoutPresenterStyle="{StaticResource KoukeiFloatingPresenterStyle}" x:Name="OutputActionsMenu" Opening="OutputActionsMenu_Opening" /></Button.Flyout>
+      </Button>
+     </Grid>
+     <Expander x:Name="OutputFailureDetails" x:Uid="PlayerSettings_ErrorDetails" HorizontalAlignment="Stretch"
+               HorizontalContentAlignment="Stretch">
+      <TextBlock x:Name="OutputErrorText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                 Style="{StaticResource KoukeiReadingTextStyle}" />
+     </Expander>
+    </StackPanel>
+   </InfoBar>
+   <!-- Read-only card: the live output path while audio plays, a plain sentence otherwise. -->
+   <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+   <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Status">
+    <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE946;" /></ctk:SettingsCard.HeaderIcon>
+    <ctk:SettingsCard.Description>
+     <TextBlock x:Name="OutputDetails" AutomationProperties.AutomationId="AudioOutputDetails" TextWrapping="Wrap" Style="{StaticResource KoukeiTimeCodeTextStyle}" AutomationProperties.LiveSetting="Polite" />
+    </ctk:SettingsCard.Description>
+   </ctk:SettingsCard>
+  </StackPanel>
+ </Border>
 </UserControl>

@@ -40,8 +40,10 @@ public sealed partial class PlayerSeekBar : UserControl
         nameof(ProgressBrush), typeof(Brush), typeof(PlayerSeekBar),
         new PropertyMetadata(null, OnProgressBrushPropertyChanged));
 
-    private const double ThumbSize = 18;
+    private const double ThumbSize = 16;
+    // The timeline rests thin and thickens while it is the user's focus.
     private const double TrackHeight = 4;
+    private const double EmphasizedTrackHeight = 6;
     private const double ChapterMarkerHeight = 10;
     private const double ChapterMarkerWidth = 2;
     private const double ChapterHitTargetSize = 20;
@@ -54,6 +56,8 @@ public sealed partial class PlayerSeekBar : UserControl
     private Color _chapterMarkerHoverColor = Color.FromArgb(255, 255, 130, 50);
     private double _maximum = 1;
     private double _minimum;
+    private double _trackHeight = TrackHeight;
+    private bool _isPointerOver;
     private double _trackStart;
     private double _trackWidth;
     private double _value;
@@ -64,7 +68,17 @@ public sealed partial class PlayerSeekBar : UserControl
 
         Thumb.Width = ThumbSize;
         Thumb.Height = ThumbSize;
+        Thumb.Opacity = 0;
+        if (Koukei.UI.Helpers.MotionHelper.AnimationsEnabled)
+        {
+            Thumb.OpacityTransition = new ScalarTransition
+            {
+                Duration = Koukei.UI.Helpers.MotionHelper.GetDuration(Koukei.UI.Helpers.MotionPreset.Fast)
+            };
+        }
         IsEnabledChanged += PlayerSeekBar_IsEnabledChanged;
+        GotFocus += (_, _) => UpdateEmphasis();
+        LostFocus += (_, _) => UpdateEmphasis();
         _previewDismissTimer = DispatcherQueue.CreateTimer();
         _previewDismissTimer.Interval = PreviewDismissDelay;
         _previewDismissTimer.IsRepeating = false;
@@ -180,12 +194,9 @@ public sealed partial class PlayerSeekBar : UserControl
         DependencyPropertyChangedEventArgs args)
     {
         var seekBar = (PlayerSeekBar)dependencyObject;
-        var minimum = args.NewValue is double value && double.IsFinite(value) ? value : 0;
-        if (args.NewValue is not double rawValue ||
-            !double.IsFinite(rawValue) ||
-            Math.Abs(rawValue - minimum) >= 0.001)
+        if (args.NewValue is not double minimum || !double.IsFinite(minimum))
         {
-            seekBar.SetValue(MinimumProperty, minimum);
+            seekBar.Minimum = 0;
             return;
         }
 
@@ -209,14 +220,9 @@ public sealed partial class PlayerSeekBar : UserControl
         DependencyPropertyChangedEventArgs args)
     {
         var seekBar = (PlayerSeekBar)dependencyObject;
-        var maximum = args.NewValue is double value && double.IsFinite(value) && value > seekBar._minimum
-            ? value
-            : seekBar._minimum + 1;
-        if (args.NewValue is not double rawValue ||
-            !double.IsFinite(rawValue) ||
-            Math.Abs(rawValue - maximum) >= 0.001)
+        if (args.NewValue is not double maximum || !double.IsFinite(maximum) || maximum <= seekBar._minimum)
         {
-            seekBar.SetValue(MaximumProperty, maximum);
+            seekBar.Maximum = seekBar._minimum + 1;
             return;
         }
 
@@ -268,12 +274,9 @@ public sealed partial class PlayerSeekBar : UserControl
         DependencyPropertyChangedEventArgs args)
     {
         var seekBar = (PlayerSeekBar)dependencyObject;
-        var offset = args.NewValue is double value && double.IsFinite(value) ? value : 0;
-        if (args.NewValue is not double rawValue ||
-            !double.IsFinite(rawValue) ||
-            Math.Abs(rawValue - offset) >= 0.001)
+        if (args.NewValue is not double offset || !double.IsFinite(offset))
         {
-            seekBar.SetValue(TrackVerticalOffsetProperty, offset);
+            seekBar.TrackVerticalOffset = 0;
             return;
         }
 
@@ -332,6 +335,7 @@ public sealed partial class PlayerSeekBar : UserControl
         CancelPreviewDismiss();
         Focus(FocusState.Pointer);
         _isSeeking = true;
+        UpdateEmphasis();
         SeekStarted?.Invoke(this, EventArgs.Empty);
         InputSurface.CapturePointer(args.Pointer);
         UpdateValueFromPointer(point.Position.X);
@@ -365,12 +369,16 @@ public sealed partial class PlayerSeekBar : UserControl
 
     private void InputSurface_PointerEntered(object sender, PointerRoutedEventArgs args)
     {
+        _isPointerOver = true;
+        UpdateEmphasis();
         CancelPreviewDismiss();
         RaisePreviewRequested(args.GetCurrentPoint(InputSurface).Position.X);
     }
 
     private void InputSurface_PointerExited(object sender, PointerRoutedEventArgs args)
     {
+        _isPointerOver = false;
+        UpdateEmphasis();
         if (!_isSeeking)
         {
             SchedulePreviewDismiss();
@@ -423,6 +431,7 @@ public sealed partial class PlayerSeekBar : UserControl
         }
 
         _isSeeking = false;
+        UpdateEmphasis();
         SeekCanceled?.Invoke(this, EventArgs.Empty);
     }
 
@@ -434,6 +443,7 @@ public sealed partial class PlayerSeekBar : UserControl
         }
 
         _isSeeking = false;
+        UpdateEmphasis();
         SeekCompleted?.Invoke(this, new PlayerSeekBarSeekCompletedEventArgs(_value));
     }
 
@@ -499,6 +509,7 @@ public sealed partial class PlayerSeekBar : UserControl
     private void PlayerSeekBar_IsEnabledChanged(object sender, DependencyPropertyChangedEventArgs args)
     {
         Opacity = IsEnabled ? 1 : 0.55;
+        UpdateEmphasis();
         if (!IsEnabled)
         {
             CancelPreviewDismiss();
@@ -524,6 +535,26 @@ public sealed partial class PlayerSeekBar : UserControl
     {
         sender.Stop();
         PreviewDismissed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Shows the thumb and thickens the track while the pointer rests on the timeline,
+    /// while seeking, or while keyboard focus is on it. Pointer focus alone (after a
+    /// click) does not keep the emphasis once the pointer leaves.
+    /// </summary>
+    private void UpdateEmphasis()
+    {
+        var keyboardFocused = FocusState is FocusState.Keyboard or FocusState.Programmatic;
+        var emphasized = IsEnabled && (_isPointerOver || _isSeeking || keyboardFocused);
+        Thumb.Opacity = emphasized ? 1 : 0;
+        var trackHeight = emphasized ? EmphasizedTrackHeight : TrackHeight;
+        if (Math.Abs(trackHeight - _trackHeight) < 0.01)
+        {
+            return;
+        }
+
+        _trackHeight = trackHeight;
+        UpdateGeometry();
     }
 
     private bool IsWithinInputSurface(Windows.Foundation.Point position)
@@ -618,14 +649,17 @@ public sealed partial class PlayerSeekBar : UserControl
         var trackEnd = SnapToPhysicalPixel(Math.Max(_trackStart, width - ThumbSize / 2));
         _trackWidth = Math.Max(0, trackEnd - _trackStart);
         var centerY = GetTrackCenterY(height);
-        var trackTop = SnapToPhysicalPixel(centerY - TrackHeight / 2);
+        var trackTop = SnapToPhysicalPixel(centerY - _trackHeight / 2);
+        var trackRadius = new CornerRadius(_trackHeight / 2);
 
         TrackBackground.Width = _trackWidth;
-        TrackBackground.Height = TrackHeight;
+        TrackBackground.Height = _trackHeight;
+        TrackBackground.CornerRadius = trackRadius;
         Canvas.SetLeft(TrackBackground, _trackStart);
         Canvas.SetTop(TrackBackground, trackTop);
 
-        ProgressTrack.Height = TrackHeight;
+        ProgressTrack.Height = _trackHeight;
+        ProgressTrack.CornerRadius = trackRadius;
         Canvas.SetLeft(ProgressTrack, _trackStart);
         Canvas.SetTop(ProgressTrack, trackTop);
         Canvas.SetTop(Thumb, SnapToPhysicalPixel(centerY - ThumbSize / 2));

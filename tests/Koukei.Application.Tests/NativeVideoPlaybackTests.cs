@@ -8,6 +8,27 @@ public sealed class NativeVideoPlaybackTests
 {
     [Fact]
     [Trait("Category", "NativeIntegration")]
+    public async Task NativeVideoAcceptsDisplaySettingsAndSessionScopedLoop()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var temp = new TempDirectory("display");
+        var path = Path.Combine(temp.Path, "loop.wav");
+        NativePlaybackTests.WriteWave(path, 48000, 2, 10);
+        await using var player = new MpvVideoPlaybackService();
+        await player.ConfigureAsync(new(3, 42, 95, 2, 50), token);
+        await player.PrepareLoadAsync(true, token);
+        await player.PlayAsync(path, token);
+        await player.GetTracksAsync(token).WaitAsync(TimeSpan.FromSeconds(6), token);
+        await player.ConfigureAsync(new(4, 68, 100, 1, 25), token);
+        await player.SetPictureAsync(player.SessionId, new(10, -5, 8, 11));
+        await player.LoopAsync(player.SessionId, 1, 4);
+        await player.LoopAsync(player.SessionId, null, null);
+        await player.PrepareLoadAsync(true, token);
+        await player.CloseAsync(token);
+    }
+
+    [Fact]
+    [Trait("Category", "NativeIntegration")]
     public async Task InvalidMediaFaultsTrackAndSubtitleWaitsAndClosePublishesItsSessionOnce()
     {
         using var temp = new TempDirectory("native-video-failure");
