@@ -1,25 +1,35 @@
-﻿<UserControl x:Class="Koukei.UI.Controls.AudioOutputControl"
+<UserControl x:Class="Koukei.UI.Controls.AudioOutputControl"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:controls="using:Koukei.UI.Controls"
- xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
+
  Loaded="Control_Loaded" Unloaded="Control_Unloaded">
  <Border Style="{StaticResource KoukeiGroupSurfaceStyle}">
   <StackPanel>
-   <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Device">
-    <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7F5;" /></ctk:SettingsCard.HeaderIcon>
+   <controls:KoukeiSettingsRow Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Device">
+    <controls:KoukeiSettingsRow.HeaderIcon><FontIcon Margin="0,0,12,0" AutomationProperties.AccessibilityView="Raw" Glyph="&#xE7F5;" /></controls:KoukeiSettingsRow.HeaderIcon>
     <ComboBox x:Name="DeviceSelector" AutomationProperties.AutomationId="AudioOutputDeviceSelector" x:Uid="AudioOutput_DeviceSelector"
               MaxWidth="{StaticResource KoukeiAudioOutputDeviceMaximumWidth}" DisplayMemberPath="Name" SelectionChanged="Selection_Changed" Style="{StaticResource KoukeiGlassComboBoxStyle}" />
-   </ctk:SettingsCard>
+   </controls:KoukeiSettingsRow>
    <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
-   <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Mode">
-    <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8D6;" /></ctk:SettingsCard.HeaderIcon>
+   <controls:KoukeiSettingsRow Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Mode">
+    <controls:KoukeiSettingsRow.HeaderIcon><FontIcon Margin="0,0,12,0" AutomationProperties.AccessibilityView="Raw" Glyph="&#xE8D6;" /></controls:KoukeiSettingsRow.HeaderIcon>
     <ComboBox x:Name="ModeSelector" AutomationProperties.AutomationId="AudioOutputModeSelector" x:Uid="AudioOutput_ModeSelector"
               SelectionChanged="Selection_Changed" Style="{StaticResource KoukeiGlassComboBoxStyle}">
      <ComboBoxItem x:Uid="AudioOutput_Shared" />
      <ComboBoxItem x:Uid="AudioOutput_Exclusive" />
     </ComboBox>
-   </ctk:SettingsCard>
+   </controls:KoukeiSettingsRow>
+   <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+   <controls:KoukeiSettingsRow Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Dsd">
+    <controls:KoukeiSettingsRow.HeaderIcon><FontIcon Margin="0,0,12,0" AutomationProperties.AccessibilityView="Raw" Glyph="&#xE8D6;" /></controls:KoukeiSettingsRow.HeaderIcon>
+    <ComboBox x:Name="DsdSelector" AutomationProperties.AutomationId="AudioOutputDsdSelector" x:Uid="AudioOutput_DsdSelector"
+              SelectionChanged="Selection_Changed" IsEnabled="False" Style="{StaticResource KoukeiGlassComboBoxStyle}">
+     <ComboBoxItem x:Uid="AudioOutput_DsdPcm" />
+     <ComboBoxItem x:Uid="AudioOutput_DsdAuto" />
+     <ComboBoxItem x:Uid="AudioOutput_DsdStrict" />
+    </ComboBox>
+   </controls:KoukeiSettingsRow>
    <InfoBar x:Name="PreferenceFailure" x:Uid="AudioOutput_PreferenceFailure" IsOpen="False" Severity="Error"
             controls:InfoBarFeedback.Kind="Condition" AutomationProperties.LiveSetting="Assertive"
             IsClosable="True" Style="{StaticResource KoukeiInfoBarStyle}" Closed="PreferenceFailure_Closed">
@@ -61,12 +71,12 @@
    </InfoBar>
    <!-- Read-only card: the live output path while audio plays, a plain sentence otherwise. -->
    <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
-   <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Status">
-    <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE946;" /></ctk:SettingsCard.HeaderIcon>
-    <ctk:SettingsCard.Description>
+   <controls:KoukeiSettingsRow Style="{StaticResource KoukeiSettingsRowStyle}" x:Uid="AudioOutput_Status">
+    <controls:KoukeiSettingsRow.HeaderIcon><FontIcon Margin="0,0,12,0" AutomationProperties.AccessibilityView="Raw" Glyph="&#xE946;" /></controls:KoukeiSettingsRow.HeaderIcon>
+    <controls:KoukeiSettingsRow.Description>
      <TextBlock x:Name="OutputDetails" AutomationProperties.AutomationId="AudioOutputDetails" TextWrapping="Wrap" Style="{StaticResource KoukeiTimeCodeTextStyle}" AutomationProperties.LiveSetting="Polite" />
-    </ctk:SettingsCard.Description>
-   </ctk:SettingsCard>
+    </controls:KoukeiSettingsRow.Description>
+   </controls:KoukeiSettingsRow>
   </StackPanel>
  </Border>
 </UserControl>

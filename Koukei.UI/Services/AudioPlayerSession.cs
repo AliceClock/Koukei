@@ -30,12 +30,16 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     private double _lastAudibleVolume = 100;
     private bool _disposed;
     private Guid _metadataSessionId;
+    private AudioPlayerPageModel? _lyrics;
+    private AudioLyricsPreferenceStore? _lyricPreferences;
+    private (long Version, Guid? Entry, string? Attachment) _lyricSource;
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? StateChanged;
     public event EventHandler? PositionChanged;
     public event EventHandler? MediaChanged;
     public AudioPlaybackState State { get; private set; } = AudioPlaybackState.Empty;
     public AudioMediaMetadata? Metadata { get; private set; }
+    internal AudioMediaMetadata? MetadataFor(Guid session) => _metadataSessionId == session ? Metadata : null;
     public string? Error { get; private set; }
     public bool HasMedia => State.Status != AudioPlaybackStatus.None;
     public bool CanControl => State.Status is AudioPlaybackStatus.Playing or AudioPlaybackStatus.Paused or AudioPlaybackStatus.Stopped;
@@ -50,6 +54,44 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     public bool CanNext => queue.CanPlayNext;
     public bool Shuffle => queue.IsShuffleEnabled;
     public AudioRepeatMode Repeat => queue.RepeatMode;
+
+    // Both lyric surfaces use one document, including in-flight timing edits and late metadata.
+    internal AudioPlayerPageModel GetLyrics(AudioLyricsPreferenceStore preferences)
+    {
+        if (_lyrics is not null) return _lyrics;
+        _lyrics = new(preferences);
+        _lyricPreferences = preferences;
+        preferences.Changed += LyricPreferencesChanged;
+        MediaChanged += LyricMediaChanged;
+        ReloadLyrics();
+        return _lyrics;
+    }
+
+    internal bool HasCurrentLyrics => _lyrics is { IsLoading: false } && _metadataSessionId == State.SessionId &&
+        _lyricSource.Entry is { } entry && entry == queue.Snapshot.QueueEntryId && State.SessionId == queue.Snapshot.SessionId &&
+        queue.Snapshot.CurrentItem?.Kind == MediaLibraryItemKind.Audio;
+
+    private void LyricPreferencesChanged(string path, CueTrack? cue)
+    {
+        if (_lyrics is { IsSaving: false } lyrics && lyrics.Cue == cue &&
+            string.Equals(lyrics.Path, path, StringComparison.OrdinalIgnoreCase)) ReloadLyrics();
+    }
+
+    private void LyricMediaChanged(object? sender, EventArgs args)
+    {
+        var item = CurrentItem;
+        if (_lyricSource == (MediaVersion, item?.QueueEntryId, item?.PreferredAttachmentPath))
+            _ = _lyrics!.UpdateEmbeddedAsync(Metadata?.Lyrics);
+        else ReloadLyrics();
+    }
+
+    internal void ReloadLyrics()
+    {
+        var item = CurrentItem;
+        _lyricSource = (MediaVersion, item?.QueueEntryId, item?.PreferredAttachmentPath);
+        _ = _lyrics!.LoadAsync(Metadata?.FilePath ?? item?.FilePath, Metadata?.Lyrics,
+            item?.PreferredAttachmentPath, item?.Cue);
+    }
 
     public void Start(DispatcherQueue dispatcher)
     {
@@ -128,7 +170,7 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
             else if (Stopwatch.GetElapsedTime(_requestTime).TotalSeconds > 2) _requestedPosition = null;
         }
         if (_requestedVolume is double volume && Math.Abs(volume - state.Volume) < 1) _requestedVolume = null;
-        if (state.Volume > 0) _lastAudibleVolume = state.Volume;
+        if (!state.IsDoP && state.Volume > 0) _lastAudibleVolume = state.Volume;
         if (state.Status == AudioPlaybackStatus.Playing) _clock?.Start(); else _clock?.Stop();
         UpdatePosition();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(State)));
@@ -138,7 +180,7 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     private void ClockTick(DispatcherQueueTimer sender, object args) => UpdatePosition();
     private void UpdatePosition()
     {
-        var projected = State.Position + (State.Status == AudioPlaybackStatus.Playing && _timestamp != 0
+        var projected = State.Position + (State.Status == AudioPlaybackStatus.Playing && State.Network?.Buffering != true && _timestamp != 0
             ? Stopwatch.GetElapsedTime(_timestamp).TotalSeconds * State.Speed : 0);
         if (_confirmedSeek is double confirmed)
         {
@@ -154,6 +196,29 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     public void PreviewSeek(double value) { _preview = value; UpdatePosition(); }
     public void CancelPreview() { _preview = null; UpdatePosition(); }
     public Task SeekByAsync(double delta) => SeekAsync(Position + delta);
+    private (Guid Session, double Start, double End)? _range;
+    internal (double Start, double End)? MusicRange => _range is { } value && value.Session == State.SessionId && HasLyricLoop
+        ? (value.Start, value.End) : null;
+
+    internal async Task SetMusicRangeAsync(Guid session, double start, double end)
+    {
+        if (State.SessionId != session || !CanSeek || !(start >= 0 && end > start && end <= State.Duration)) return;
+        await SetLyricLoopAsync(session, (start, end));
+        if (State.SessionId == session && HasLyricLoop) _range = (session, start, end);
+    }
+
+    internal bool HasLyricLoop => player is MpvAudioPlaybackService native && native.HasLyricLoop(State.SessionId);
+    internal Task SetLyricLoopAsync(Guid session, (double Start, double End)? range)
+    {
+        if (player is not MpvAudioPlaybackService native || session != State.SessionId) return Task.CompletedTask;
+        _range = null;
+        if (range.HasValue)
+        {
+            _seek?.Cancel();
+            _requestedPosition = _confirmedSeek = null;
+        }
+        return native.SetLyricLoopAsync(session, range);
+    }
     public async Task SeekAsync(double value)
     {
         if (!CanSeek || !double.IsFinite(value)) return;
@@ -190,7 +255,7 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
 
     public async Task SetVolumeAsync(double value, bool immediately = false)
     {
-        if (!double.IsFinite(value)) return;
+        if (State.IsDoP || !double.IsFinite(value)) return;
         _volume?.Cancel();
         using var cancellation = new CancellationTokenSource();
         _volume = cancellation;
@@ -215,13 +280,16 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     public Task TogglePlaybackAsync() => RunAsync(() => queue.SetPausedAsync(State.Status == AudioPlaybackStatus.Playing, State.SessionId));
     public Task ToggleMuteAsync() => RunAsync(async () =>
     {
+        if (State.IsDoP) return;
         if (State.IsMuted) await player.SetMutedAsync(false);
         else if (Volume <= 0) await player.SetVolumeAsync(_lastAudibleVolume);
         else await player.SetMutedAsync(true);
     });
-    public Task SetSpeedAsync(double value) => RunAsync(() => queue.SetSpeedAsync(value, State.SessionId));
-    public Task PreviousAsync() => RunAsync(() => queue.PlayPreviousAsync());
-    public Task NextAsync() => RunAsync(() => queue.PlayNextAsync());
+    public Task SetSpeedAsync(double value) => State.IsDoP ? Task.CompletedTask : RunAsync(() => queue.SetSpeedAsync(value, State.SessionId));
+    public Task PreviousAsync(PlayerActivationIntent intent = PlayerActivationIntent.UserInitiated) =>
+        RunAsync(() => queue.PlayPreviousAsync(activationIntent: intent));
+    public Task NextAsync(PlayerActivationIntent intent = PlayerActivationIntent.UserInitiated) =>
+        RunAsync(() => queue.PlayNextAsync(activationIntent: intent));
     public Task RetryAsync() => RunAsync(() => queue.RetryOutputAsync());
     public void ToggleShuffle() => queue.IsShuffleEnabled = !queue.IsShuffleEnabled;
     public void CycleRepeat() => queue.RepeatMode = queue.RepeatMode switch
@@ -245,6 +313,9 @@ internal sealed class AudioPlayerSession(IAudioPlaybackService player, PlaybackC
     {
         if (_disposed) return;
         _disposed = true;
+        if (_lyricPreferences != null) _lyricPreferences.Changed -= LyricPreferencesChanged;
+        MediaChanged -= LyricMediaChanged;
+        _lyrics?.Dispose();
         CancelRequests();
         _clock?.Stop();
         if (_clock is not null) _clock.Tick -= ClockTick;

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Koukei · 光景</title>
+  <defs>
+    <linearGradient id="micro-frost" gradientUnits="userSpaceOnUse" x1="14" y1="4" x2="114" y2="124">
+      <stop offset="0" stop-color="#FFFFFF" data-dark="#56565F" stop-opacity="0.97"/>
+      <stop offset="0.36" stop-color="#ECECF2" data-dark="#28282F" stop-opacity="0.91"/>
+      <stop offset="0.76" stop-color="#D3D2DC" data-dark="#16161C" stop-opacity="0.86"/>
+      <stop offset="1" stop-color="#ECECF1" data-dark="#36363E" stop-opacity="0.94"/>
+    </linearGradient>
+    <linearGradient id="micro-edge" gradientUnits="userSpaceOnUse" x1="14" y1="4" x2="114" y2="124">
+      <stop offset="0" stop-color="#B3B1BE" data-dark="#D8D8DD" stop-opacity="0.8"/>
+      <stop offset="0.36" stop-color="#A2A0AD" data-dark="#797983" stop-opacity="0.5"/>
+      <stop offset="0.76" stop-color="#625D6B" data-dark="#393943" stop-opacity="0.47"/>
+      <stop offset="1" stop-color="#9694A2" data-dark="#A3A3AC" stop-opacity="0.78"/>
+    </linearGradient>
+    <linearGradient id="micro-sun" gradientUnits="userSpaceOnUse" x1="32" y1="6" x2="98" y2="88">
+      <stop offset="0" stop-color="#FFFFFF" data-dark="#666671"/>
+      <stop offset="0.36" stop-color="#FDFDFF" data-dark="#38383F"/>
+      <stop offset="0.76" stop-color="#F0EFF4" data-dark="#25252E"/>
+      <stop offset="1" stop-color="#D6D5E1" data-dark="#47454D"/>
+    </linearGradient>
+    <linearGradient id="micro-optical" gradientUnits="userSpaceOnUse" x1="24" y1="10" x2="104" y2="94">
+      <stop offset="0" stop-color="#FFFFFF" data-dark="#F7F7FA"/>
+      <stop offset="0.36" stop-color="#F2F1F4" data-dark="#A5A5AF"/>
+      <stop offset="0.76" stop-color="#9895A4" data-dark="#62626C"/>
+      <stop offset="1" stop-color="#FFFFFF" data-dark="#F3F2F6"/>
+    </linearGradient>
+    <linearGradient id="micro-play" gradientUnits="userSpaceOnUse" x1="50" y1="30" x2="72" y2="74">
+      <stop offset="0" stop-color="#DB003E" data-dark="#FFB1BB"/>
+      <stop offset="0.62" stop-color="#B80035" data-dark="#FF8999"/>
+      <stop offset="1" stop-color="#A5002F" data-dark="#FF7185"/>
+    </linearGradient>
+    <linearGradient id="micro-wave" gradientUnits="userSpaceOnUse" x1="4" y1="72" x2="124" y2="89">
+      <stop offset="0" stop-color="#FF7390" data-dark="#FF92A5"/>
+      <stop offset="0.22" stop-color="#E80848" data-dark="#FF486A"/>
+      <stop offset="0.46" stop-color="#BC0037" data-dark="#E50C47"/>
+      <stop offset="0.74" stop-color="#E42450" data-dark="#F73A5D"/>
+      <stop offset="1" stop-color="#FF896F" data-dark="#FF997F"/>
+    </linearGradient>
+    <linearGradient id="micro-deep" gradientUnits="userSpaceOnUse" x1="7" y1="98" x2="117" y2="111">
+      <stop offset="0" stop-color="#BD365B" data-dark="#E54971"/>
+      <stop offset="0.39" stop-color="#790024" data-dark="#AA0038"/>
+      <stop offset="0.72" stop-color="#AA083C" data-dark="#D81650"/>
+      <stop offset="1" stop-color="#F7556E" data-dark="#FF7484"/>
+    </linearGradient>
+  </defs>
+  <!-- Frosted frame. Dark-mode stops share the same geometry. -->
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="url(#micro-frost)" stroke="url(#micro-edge)" stroke-width="2.5"/>
+  <g id="micro-mark" transform="translate(64 64) scale(0.86) translate(-64 -64)">
+    <!-- For 16 and 20 px, lift the glyph slightly and leave a clear channel between the waves. -->
+    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="url(#micro-sun)"/>
+    <path d="M19.5574 72.1345A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 96.1568 89.6363" fill="none" stroke="url(#micro-optical)" stroke-width="2.2"/>
+    <path d="M48 28.716A4 4 0 0 1 54 25.252L90 46.036A4 4 0 0 1 90 52.964L66.1802 66.7158C60.0261 63.2397 53.9661 60.1689 48 58.0508Z" fill="url(#micro-play)"/>
+    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.5 75.5 124.75 76.8 124.3 78.8C118.8325 103.1 91 108.7 62 92.3C42.425 81.23 25 75.3 7.28 90.2C5.508 91.69 3.45 90.85 3.45 87.8C3.45 83.15 3.5 82.5 7 79Z" fill="url(#micro-wave)"/>
+    <path d="M8.8 99.4C25.6 85.4 43.76 91.68 62 102C81 112.75 101 115 115 103.5C116.54 102.235 118.76 103.72 117.6 105.7C106 125.5 81 127 55 113.6C36.8 104.22 24 103.9 13.9 109.65C11.88 110.8 10.02 110.49 8.6 108.55C6.115 105.155 5.44 102.2 8.8 99.4Z" fill="url(#micro-deep)" transform="translate(0 4)"/>
+  </g>
+</svg>

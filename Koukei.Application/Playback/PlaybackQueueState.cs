@@ -5,7 +5,7 @@ namespace Koukei.Application.Playback;
 
 // All mutations and reads are serialized by PlaybackCoordinator's queue lock.
 // Progress ticks can share both the immutable rows and navigation availability.
-internal sealed class PlaybackQueueState
+internal sealed partial class PlaybackQueueState
 {
     private readonly List<PlaybackQueueEntry> _entries = [];
     private readonly HashSet<Guid> _played = [];
@@ -44,7 +44,12 @@ internal sealed class PlaybackQueueState
         return new PlaybackQueueItem(item.MediaId, item.Title, item.FilePath, item.Kind, index == CurrentIndex,
             item.Artist, item.Album, item.ThumbnailPath, item.PlaybackPosition, item.PreferredAttachmentPath)
         {
-            QueueEntryId = item.QueueEntryId
+            QueueEntryId = item.QueueEntryId,
+            IsOffline = item.IsOffline,
+            IsLocalFile = item.IsLocalFile,
+            ReadFileTags = item is { IsLocalFile: true, Cue: null, Kind: MediaLibraryItemKind.Audio },
+            Cue = item.Cue,
+            IsResumeTarget = item.QueueEntryId == _resumeId
         };
     }
 
@@ -71,6 +76,11 @@ internal sealed class PlaybackQueueState
 
     private void SelectIndex(int index, bool resetShuffle)
     {
+        if (_resumeId.HasValue)
+        {
+            _resumeId = null;
+            _projectedVersion = -1;
+        }
         int previous = CurrentIndex;
         CurrentIndex = index;
         if (_projectedVersion == _version)
@@ -91,11 +101,13 @@ internal sealed class PlaybackQueueState
     public void Enqueue(IReadOnlyList<PlaybackQueueEntry> items)
     {
         _entries.AddRange(items);
-        Changed(resetShuffle: CurrentIndex < 0);
+        _shufflePlan.Clear();
+        Changed(resetShuffle: CurrentIndex < 0 && _resumeId is null);
     }
 
     public void Replace(IReadOnlyList<PlaybackQueueEntry> items, int index)
     {
+        _resumeId = null;
         _played.Clear();
         _entries.Clear();
         _entries.AddRange(items);
@@ -105,6 +117,7 @@ internal sealed class PlaybackQueueState
 
     public PlaybackQueueEntry SelectOrAppend(PlaybackQueueEntry requested)
     {
+        _resumeId = null;
         int index = _entries.FindIndex(item => PlaybackQueueIdentity.SameSelection(item, requested));
         if (index < 0)
         {
@@ -123,8 +136,9 @@ internal sealed class PlaybackQueueState
     public PlaybackQueueEntry? Select(Guid id)
     {
         int index = IndexOf(id);
-        if (index < 0) return null;
-        SelectIndex(index, resetShuffle: true);
+        if (index < 0 || _entries[index].IsOffline) return null;
+        SelectIndex(index, resetShuffle: id != _resumeId);
+        if (IsShuffleEnabled) _shuffleVisitedIndices.Add(index);
         return _entries[index];
     }
 
@@ -138,9 +152,14 @@ internal sealed class PlaybackQueueState
         int index = IndexOf(id);
         if (index < 0) return false;
         _played.Remove(id);
+        if (_resumeId == id) _resumeId = null;
         _entries.RemoveAt(index);
         if (index < CurrentIndex) CurrentIndex--;
-        else if (index == CurrentIndex) CurrentIndex = Math.Min(index, _entries.Count - 1);
+        else if (index == CurrentIndex)
+        {
+            CurrentIndex = _entries.FindIndex(index, e => !e.IsOffline);
+            if (CurrentIndex < 0) CurrentIndex = _entries.FindLastIndex(e => !e.IsOffline);
+        }
         Changed();
         return true;
     }
@@ -212,6 +231,7 @@ internal sealed class PlaybackQueueState
         }
         if (remove.Count == 0) return false;
         _entries.RemoveAll(item => remove.Contains(item.QueueEntryId));
+        if (_resumeId is { } resume && remove.Contains(resume)) _resumeId = null;
         _played.ExceptWith(remove);
         CurrentIndex = selected is { } id ? IndexOf(id) : -1;
         Changed();
@@ -220,18 +240,37 @@ internal sealed class PlaybackQueueState
 
     public IEnumerable<PlaybackQueueEntry> SequentialAudio(bool resumeAudio)
     {
-        if (IsShuffleEnabled || RepeatMode == AudioRepeatMode.One ||
-            Current is not { Kind: MediaLibraryItemKind.Audio, RequestId: null }) yield break;
-        for (int i = CurrentIndex + 1; i < _entries.Count; i++)
+        if (Current is not { Kind: MediaLibraryItemKind.Audio, RequestId: null } current) yield break;
+        if (RepeatMode == AudioRepeatMode.One)
+        {
+            yield return current;
+            yield break;
+        }
+        foreach (var i in UpcomingIndices())
         {
             var item = _entries[i];
+            if (item.IsOffline) yield break;
             if (item is not { Kind: MediaLibraryItemKind.Audio, RequestId: null } ||
-                (resumeAudio && item.PlaybackPosition is not null)) yield break;
+                (resumeAudio && i != CurrentIndex && item.PlaybackPosition is not null)) yield break;
             yield return item;
         }
     }
 
-    public string[] LocalFiles() => _entries.Where(item => item.RequestId is null).Select(item => item.FilePath).ToArray();
+    private IEnumerable<int> UpcomingIndices()
+    {
+        if (IsShuffleEnabled)
+        {
+            for (int i = _shuffleForwardHistory.Count - 1; i >= 0; i--) yield return _shuffleForwardHistory[i];
+            if (_shuffleForwardHistory.Count == 0) PlanShuffle();
+            foreach (var index in _shufflePlan) yield return index;
+            yield break;
+        }
+        // At most one round. On wrap, the next request replenishes the lookahead.
+        var count = RepeatMode == AudioRepeatMode.All ? _entries.Count : _entries.Count - CurrentIndex - 1;
+        for (var step = 1; step <= count; step++) yield return (CurrentIndex + step) % _entries.Count;
+    }
+
+    public string[] LocalFiles() => _entries.Where(item => item.RequestId is null && item.Network == null).Select(item => item.FilePath).ToArray();
 
     public bool AdvanceSequence(bool repeatCurrent)
     {
@@ -244,6 +283,7 @@ internal sealed class PlaybackQueueState
     public void SetOptions(bool shuffle, AudioRepeatMode repeat)
     {
         var shuffleChanged = IsShuffleEnabled != shuffle;
+        if (RepeatMode != repeat && _startsShuffleRound) _shufflePlan.Clear();
         IsShuffleEnabled = shuffle;
         RepeatMode = repeat;
         _navigation = null;
@@ -257,6 +297,42 @@ internal sealed class PlaybackQueueState
     private readonly HashSet<int> _shuffleVisitedIndices = [];
     private readonly List<int> _shufflePreviousHistory = [];
     private readonly List<int> _shuffleForwardHistory = [];
+    private readonly Queue<int> _shufflePlan = [];
+    private bool _startsShuffleRound;
+
+    internal PlaybackQueueEntry? PreviewNavigation(PlaybackNavigationDirection direction)
+    {
+        if (_entries.Count == 0) return null;
+        var adjacent = VersionPlaybackQueue.Adjacent(_entries, CurrentIndex, direction == PlaybackNavigationDirection.Next ? 1 : -1);
+        if (adjacent >= 0) return _entries[adjacent];
+        if (!IsShuffleEnabled)
+            return SelectLinearTargetIndex(direction) is >= 0 and var i ? _entries[i] : null;
+
+        if (direction == PlaybackNavigationDirection.Previous)
+            return _shufflePreviousHistory.Count > 0 ? _entries[_shufflePreviousHistory[^1]]
+                : CanRepeatSingleUnit() ? _entries[^1] : null;
+        if (_shuffleForwardHistory.Count > 0) return _entries[_shuffleForwardHistory[^1]];
+        PlanShuffle();
+        return _shufflePlan.TryPeek(out var index) ? _entries[index] : null;
+    }
+
+    internal bool MarkUnavailable(string path)
+    {
+        var changed = false;
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            var item = _entries[i];
+            if (!item.IsLocalFile || item.IsOffline || !string.Equals(item.FilePath, path, StringComparison.OrdinalIgnoreCase)) continue;
+            _entries[i] = item with { IsOffline = true };
+            changed = true;
+        }
+        if (!changed) return false;
+        _shufflePreviousHistory.RemoveAll(i => _entries[i].IsOffline);
+        _shuffleForwardHistory.RemoveAll(i => _entries[i].IsOffline);
+        _shufflePlan.Clear();
+        Changed(resetShuffle: false);
+        return true;
+    }
 
     public PlaybackQueueEntry? Navigate(
         PlaybackNavigationDirection direction)
@@ -282,23 +358,20 @@ internal sealed class PlaybackQueueState
 
     private int SelectLinearTargetIndex(PlaybackNavigationDirection direction)
     {
-        if (CurrentIndex < 0 || CurrentIndex >= _entries.Count)
+        var step = direction == PlaybackNavigationDirection.Next ? 1 : -1;
+        if (CurrentIndex < 0 && step < 0) return -1;
+        var index = CurrentIndex;
+        for (var count = 0; count < _entries.Count; count++)
         {
-            return direction == PlaybackNavigationDirection.Next ? 0 : -1;
-        }
-        if (direction == PlaybackNavigationDirection.Previous)
-        {
-            if (CurrentIndex > 0)
+            index += step;
+            if (index < 0 || index >= _entries.Count)
             {
-                return CurrentIndex - 1;
+                if (RepeatMode != AudioRepeatMode.All) break;
+                index = step > 0 ? 0 : _entries.Count - 1;
             }
-            return RepeatMode == AudioRepeatMode.All ? _entries.Count - 1 : -1;
+            if (!_entries[index].IsOffline) return index;
         }
-        if (CurrentIndex + 1 < _entries.Count)
-        {
-            return CurrentIndex + 1;
-        }
-        return RepeatMode == AudioRepeatMode.All ? 0 : -1;
+        return -1;
     }
 
     private int SelectShuffleTargetIndex(PlaybackNavigationDirection direction)
@@ -307,7 +380,7 @@ internal sealed class PlaybackQueueState
         {
             if (!TryPopHistoryIndex(_shufflePreviousHistory, out var previousIndex))
             {
-                return RepeatMode == AudioRepeatMode.All && VersionPlaybackQueue.UnitCount(_entries) == 1 ? _entries.Count - 1 : -1;
+                return CanRepeatSingleUnit() ? _entries.Count - 1 : -1;
             }
             PushHistoryIndex(_shuffleForwardHistory, CurrentIndex);
             _shuffleVisitedIndices.Add(previousIndex);
@@ -321,19 +394,12 @@ internal sealed class PlaybackQueueState
             return forwardIndex;
         }
 
-        var targetIndex = ChooseUnvisitedShuffleIndex();
-        if (targetIndex < 0 && RepeatMode == AudioRepeatMode.All)
+        PlanShuffle();
+        if (!_shufflePlan.TryDequeue(out var targetIndex)) return -1;
+        if (_startsShuffleRound)
         {
             _shuffleVisitedIndices.Clear();
-            targetIndex = ChooseUnvisitedShuffleIndex();
-            if (targetIndex < 0 && _entries.Count > 0)
-            {
-                targetIndex = VersionPlaybackQueue.First(_entries, Math.Max(0, CurrentIndex));
-            }
-        }
-        if (targetIndex < 0)
-        {
-            return -1;
+            _startsShuffleRound = false;
         }
 
         _shuffleForwardHistory.Clear();
@@ -345,23 +411,22 @@ internal sealed class PlaybackQueueState
         return targetIndex;
     }
 
-    private int ChooseUnvisitedShuffleIndex()
+    private void PlanShuffle()
     {
-        var selectedIndex = -1;
-        var candidateCount = 0;
-        for (var index = 0; index < _entries.Count; index++)
+        if (_shufflePlan.Count > 0) return;
+        var candidates = Candidates(_shuffleVisitedIndices);
+        _startsShuffleRound = candidates.Length == 0 && RepeatMode == AudioRepeatMode.All;
+        if (_startsShuffleRound)
         {
-            if (!VersionPlaybackQueue.IsShuffleCandidate(_entries, CurrentIndex, index, _shuffleVisitedIndices))
-            {
-                continue;
-            }
-            candidateCount++;
-            if (Random.Shared.Next(candidateCount) == 0)
-            {
-                selectedIndex = index;
-            }
+            candidates = Candidates(new HashSet<int>());
+            if (candidates.Length == 0 && Current is { IsOffline: false })
+                candidates = [VersionPlaybackQueue.First(_entries, CurrentIndex)];
         }
-        return selectedIndex;
+        Random.Shared.Shuffle(candidates);
+        foreach (int index in candidates) _shufflePlan.Enqueue(index);
+
+        int[] Candidates(IReadOnlySet<int> visited) => Enumerable.Range(0, _entries.Count).Where(i =>
+            !_entries[i].IsOffline && VersionPlaybackQueue.IsShuffleCandidate(_entries, CurrentIndex, i, visited)).ToArray();
     }
 
     private bool CanNavigate(PlaybackNavigationDirection direction)
@@ -371,22 +436,10 @@ internal sealed class PlaybackQueueState
             return false;
         }
         if (VersionPlaybackQueue.Adjacent(_entries, CurrentIndex, direction == PlaybackNavigationDirection.Next ? 1 : -1) >= 0) return true;
-        if (!IsShuffleEnabled)
-        {
-            if (CurrentIndex < 0 || CurrentIndex >= _entries.Count)
-            {
-                return direction == PlaybackNavigationDirection.Next;
-            }
-            if (direction == PlaybackNavigationDirection.Previous)
-            {
-                return CurrentIndex > 0 || RepeatMode == AudioRepeatMode.All;
-            }
-            return CurrentIndex + 1 < _entries.Count || RepeatMode == AudioRepeatMode.All;
-        }
+        if (!IsShuffleEnabled) return SelectLinearTargetIndex(direction) >= 0;
         if (direction == PlaybackNavigationDirection.Previous)
         {
-            return _shufflePreviousHistory.Count > 0 ||
-                (RepeatMode == AudioRepeatMode.All && VersionPlaybackQueue.UnitCount(_entries) == 1);
+            return _shufflePreviousHistory.Count > 0 || CanRepeatSingleUnit();
         }
         if (_shuffleForwardHistory.Count > 0)
         {
@@ -394,16 +447,20 @@ internal sealed class PlaybackQueueState
         }
         for (var index = 0; index < _entries.Count; index++)
         {
-            if (VersionPlaybackQueue.IsShuffleCandidate(_entries, CurrentIndex, index, _shuffleVisitedIndices))
+            if (!_entries[index].IsOffline && VersionPlaybackQueue.IsShuffleCandidate(_entries, CurrentIndex, index, _shuffleVisitedIndices))
             {
                 return true;
             }
         }
-        return RepeatMode == AudioRepeatMode.All;
+        return RepeatMode == AudioRepeatMode.All && _entries.Exists(e => !e.IsOffline);
     }
+
+    private bool CanRepeatSingleUnit() => Current is { IsOffline: false } && RepeatMode == AudioRepeatMode.All &&
+        VersionPlaybackQueue.UnitCount(_entries) == 1;
 
     private void ResetShuffleState()
     {
+        _shufflePlan.Clear();
         _shuffleVisitedIndices.Clear();
         _shufflePreviousHistory.Clear();
         _shuffleForwardHistory.Clear();

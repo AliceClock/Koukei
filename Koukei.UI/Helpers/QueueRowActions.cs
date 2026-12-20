@@ -15,6 +15,9 @@ namespace Koukei.UI.Helpers;
 /// <summary>Common keyboard and menu behavior for the home, music and video queues.</summary>
 internal static class QueueRowActions
 {
+    internal static string DisplayTitle(PlaybackQueueItem item) => item.IsOffline
+        ? $"{new ResourceLoader().GetString("PlayerHome_Offline")} · {item.Title}" : item.Title;
+
     public static Style TitleStyle(Visibility current) =>
         (Style)Microsoft.UI.Xaml.Application.Current.Resources[current == Visibility.Visible
             ? "KoukeiCurrentTitleTextStyle" : "KoukeiListTitleTextStyle"];
@@ -70,6 +73,12 @@ internal static class QueueRowActions
             });
         };
         var queue = App.Services.GetRequiredService<PlaybackCoordinator>();
+        if (queue.PlaybackQueue.Any(row => row.QueueEntryId == entryId && row.IsOffline) && App.MainWindow is { } host)
+        {
+            var locate = new MenuFlyoutItem { Text = new ResourceLoader().GetString("PlayerHome_Locate") };
+            locate.Click += (_, _) => host.LocateQueueEntry(entryId);
+            menu.Items.Add(locate);
+        }
         AddMove("QueueMoveUp", queue.Neighbor(entryId, -1), QueuePlacement.Before);
         AddMove("QueueMoveDown", queue.Neighbor(entryId, 1), QueuePlacement.After);
         AddMove("QueueAfterCurrent", queue.Snapshot.QueueEntryId, QueuePlacement.After);

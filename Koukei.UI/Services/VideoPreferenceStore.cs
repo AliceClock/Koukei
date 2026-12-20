@@ -10,7 +10,7 @@ namespace Koukei.UI.Services;
 internal sealed class VideoPreferenceStore : IVideoPreferences
 {
     private static string Location(string path) => Path.Combine(DataLocationHelper.UserDataLocation, "VideoPreferences",
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToUpperInvariant()))) + ".json");
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes((Koukei.Mpv.NetworkMedia.IsKey(path) ? path : Path.GetFullPath(path)).ToUpperInvariant()))) + ".json");
 
     public VideoPreferences Read(string file)
     {

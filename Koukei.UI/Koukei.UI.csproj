@@ -24,17 +24,21 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <None Remove="App.xaml;MainWindow.xaml;VideoPlayerView.xaml;Pages\AudioPlayerPage.xaml;Pages\SettingsPage.xaml;Controls\*.xaml;Resources\*.xaml;Themes\*.xaml" />
-    <Compile Include="App.xaml.cs;MainWindow*.cs;VideoPlayerView*.cs;ApplicationImports.cs;Pages\*.xaml.cs" />
+    <None Remove="App.xaml;MainWindow.xaml;MiniAudioWindow.xaml;VideoPlayerView.xaml;Pages\AudioPlayerPage.xaml;Pages\SettingsPage.xaml;Controls\*.xaml;Resources\*.xaml;Themes\*.xaml" />
+    <Compile Include="App.xaml.cs;MainWindow*.cs;MiniAudioWindow.xaml.cs;VideoPlayerView*.cs;ApplicationImports.cs;Pages\*.xaml.cs" />
     <Compile Include="Services\*.cs;Controls\*.cs;Helpers\*.cs" />
     <Compile Include="..\Shared\PlaybackExchange.cs" Link="PlaybackExchange.cs" />
-    <Page Include="MainWindow.xaml;VideoPlayerView.xaml;Pages\AudioPlayerPage.xaml;Pages\SettingsPage.xaml;Resources\ControlStyles.xaml;Themes\*.xaml" />
-    <Page Include="Controls\PageScaffold.xaml;Controls\KoukeiPageHeader.xaml;Controls\KoukeiDetailBanner.xaml;Controls\PlayerSeekBar.xaml;Controls\ArtworkPlaceholder.xaml;Controls\AudioOutputControl.xaml;Controls\VideoPlaybackOptionsControl.xaml;Controls\ThemePreview.xaml" />
+    <Page Include="MainWindow.xaml;MiniAudioWindow.xaml;VideoPlayerView.xaml;Pages\AudioPlayerPage.xaml;Pages\SettingsPage.xaml;Resources\ControlStyles.xaml;Themes\*.xaml" />
+    <Page Include="Controls\PageScaffold.xaml;Controls\KoukeiPageHeader.xaml;Controls\KoukeiDetailBanner.xaml;Controls\PlayerSeekBar.xaml;Controls\ArtworkPlaceholder.xaml;Controls\AudioOutputControl.xaml;Controls\VideoPlaybackOptionsControl.xaml;Controls\ThemePreview.xaml;Controls\SubtitleStyleEditor.xaml" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="Assets\Koukei-icon.svg" />
+    <Content Include="Assets\Koukei-icon-dark.svg" />
     <Content Include="Assets\Koukei-icon-small.svg" />
+    <Content Include="Assets\Koukei-icon-small-dark.svg" />
+    <Content Include="Assets\Koukei-icon-micro.svg" />
+    <Content Include="Assets\Koukei-icon-micro-dark.svg" />
     <Content Include="Assets\Koukei-wordmark-mono.svg" />
     <Content Include="Assets\Koukei-wordmark.svg" />
     <Content Include="Assets\Koukei-wordmark-dark.svg" />
@@ -44,6 +48,7 @@
     <Content Include="Assets\Square44x44Logo.scale-200.png" />
     <Content Include="Assets\Square44x44Logo.targetsize-*_altform-unplated.png" />
     <Content Include="Assets\StoreLogo.png" />
+    <Content Include="Assets\HdrCalibration.mkv" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
     <Content Include="Assets\Fonts\Nunito-VF.ttf" />
     <Content Include="Assets\Fonts\OFL-Nunito.txt" />
@@ -73,7 +78,6 @@
     <ProjectCapability Include="Msix" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
@@ -84,5 +88,25 @@
     <ProjectReference Include="..\Koukei.Video\Koukei.Video.csproj" />
   </ItemGroup>
 
+  <!-- These are distribution files. MakePRI would parse HarfBuzz's ms-use
+       directory as a language qualifier. Preserve the package's links and copy metadata. -->
+  <Target Name="KoukeiClassifyMpvNotices" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_MpvNotice Include="@(Content)" Condition="$([System.String]::Copy('%(Content.Link)').Replace('\','/').StartsWith('libmpv-notices/'))" />
+      <Content Remove="@(_MpvNotice)" />
+      <None Include="@(_MpvNotice)" />
+    </ItemGroup>
+  </Target>
 
+  <!-- dotnet build outside a VS developer shell has no VS install root. -->
+  <Target Name="KoukeiFindMsixSymbolsTool" BeforeTargets="PrepareForBuild"
+          Condition="'$(GenerateAppxPackageOnBuild)' == 'true' and '$(MsPdbCmfExeFullpath)' == '' and '$(VsInstallRoot)' == '' and '$(VCToolsInstallDir)' == ''">
+    <PropertyGroup>
+      <_VsWhere>$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe</_VsWhere>
+    </PropertyGroup>
+    <Exec Condition="Exists('$(_VsWhere)')" ConsoleToMSBuild="true"
+          Command="&quot;$(_VsWhere)&quot; -latest -products * -find MSBuild\Microsoft\VisualStudio\v*\AppxPackage\x64\MsPdbCmf.exe">
+      <Output TaskParameter="ConsoleOutput" PropertyName="MsPdbCmfExeFullpath" />
+    </Exec>
+  </Target>
 </Project>

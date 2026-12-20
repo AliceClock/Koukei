@@ -13,7 +13,6 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
-using VirtualKey = Windows.System.VirtualKey;
 
 namespace Koukei.UI;
 
@@ -66,13 +65,26 @@ public sealed partial class VideoPlayerView
         }
         if (_isClosed || _isClosing || _isMiniMode) return;
 
+        PrepareMiniChrome();
+        // Keep all of the picture, including subtitles at the edge, at every tile size.
+        await ExecutePlaybackCommandAsync(() => _player.SetFillOutputAsync(false));
+        if (_isClosed || _isClosing) return;
+        await RebindVideoSurfaceAsync(enteringMini: true);
+        if (_isClosed || _isClosing || !_isMiniMode) return;
+        Host.MinimizeVideoView(this);
+        ApplyPlaybackState(_playbackState);
+    }
+
+    private void PrepareMiniChrome()
+    {
+        CancelVideoClick();
         PlaybackSeekBar.CancelSeek();
         _isSeeking = false;
         foreach (var flyout in new List<FlyoutBase>(_openPlayerFlyouts)) flyout.Hide();
         _isMiniMode = true;
         CancelForegroundActivationRequest(stopTaskbarFlash: true);
         CancelPlayerChromeMotion();
-        _playerChromeAutoHideCancellation?.Cancel();
+        _playerChromeTimer.Stop();
         HideSeekPreview();
         _isPlayerChromeVisible = false;
         SetPlayerChromeOpacityInstant(0);
@@ -85,21 +97,6 @@ public sealed partial class VideoPlayerView
         MotionHelper.SetInstant(MiniControls, 0);
         MiniControls.IsHitTestVisible = false;
         MiniChrome.Visibility = Visibility.Visible;
-        // Keep all of the picture, including subtitles at the edge, at every tile size.
-        await ExecutePlaybackCommandAsync(() => _player.SetFillOutputAsync(false));
-        if (_isClosed || _isClosing) return;
-        try
-        {
-            SetVideoPanelSwapChain(_swapChainReference);
-        }
-        catch (Exception error)
-        {
-            ExitMiniMode();
-            ReportPlaybackError(error);
-            return;
-        }
-        Host.MinimizeVideoView(this);
-        ApplyPlaybackState(_playbackState);
     }
 
     private void ExitMiniMode()
@@ -109,7 +106,8 @@ public sealed partial class VideoPlayerView
         if ((_aspectOverride ?? Host._options.Current.Aspect) == 2)
             _ = ExecutePlaybackCommandAsync(() => _player.SetFillOutputAsync(true));
         MiniVideoSurface.Visibility = Visibility.Collapsed;
-        SetVideoPanelSwapChain(_swapChainReference);
+        _ = RebindVideoSurfaceAsync();
+        ScheduleDisplayUpdate();
         _miniLayoutMode = null;
         MiniChrome.Visibility = Visibility.Collapsed;
         VideoPanel.Visibility = Visibility.Visible;
@@ -122,6 +120,7 @@ public sealed partial class VideoPlayerView
     internal void UpdateMiniLayout(bool isControlStrip)
     {
         if (!_isMiniMode) return;
+        ScheduleDisplayUpdate();
         var width = RootPanel.ActualWidth;
         var mode = isControlStrip
             ? (width < MiniToken("KoukeiMiniVideoMenuOnlyWidth") ? MiniLayout.Menu : MiniLayout.Strip)
@@ -207,7 +206,7 @@ public sealed partial class VideoPlayerView
     {
         if (XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is not UIElement focused) return false;
         return focused.FocusState != FocusState.Pointer &&
-            (ReferenceEquals(focused, RootPanel) || IsWithin(focused, MiniChrome));
+            (ReferenceEquals(focused, this) || ReferenceEquals(focused, RootPanel) || IsWithin(focused, MiniChrome));
     }
 
     private void UpdateMiniControls()
@@ -313,7 +312,10 @@ public sealed partial class VideoPlayerView
         if (!point.Properties.IsLeftButtonPressed && args.Pointer.PointerDeviceType != PointerDeviceType.Touch) return;
         _miniSuppressTap = false;
         var edges = GetMiniResizeEdges(point.Position);
-        RootPanel.Focus(FocusState.Pointer);
+        // Keep the pointer focus on the named mini surface. Leaving the press
+        // unhandled lets a parent take focus after this handler returns.
+        MiniChrome.Focus(FocusState.Pointer);
+        args.Handled = true;
         RevealMiniControls();
         // The picture itself is fixed to its selected corner. Only edge handles resize it.
         if (edges == MiniVideoResizeEdges.None) return;
@@ -321,7 +323,6 @@ public sealed partial class VideoPlayerView
         if (!MiniChrome.CapturePointer(args.Pointer)) return;
         _miniPointer = args.Pointer;
         Host.BeginMiniVideoResize(edges);
-        args.Handled = true;
     }
 
     private void MiniChrome_PointerMoved(object sender, PointerRoutedEventArgs args)
@@ -368,36 +369,6 @@ public sealed partial class VideoPlayerView
         }
         ProtectedCursor = null;
         UpdateMiniControls();
-    }
-
-    private void HandleMiniKeyDown(KeyRoutedEventArgs args)
-    {
-        if (!_isMiniMode || args.Handled) return;
-        if (args.Key == VirtualKey.Escape && _miniPointer is not null)
-        {
-            _miniSuppressTap = true;
-            CompleteMiniGesture(canceled: true);
-            args.Handled = true;
-            return;
-        }
-        // Buttons, sliders and the seek bar retain native keyboard behaviour. Never hook the shell's keys.
-        if (IsMiniInteractiveSource(args.OriginalSource) || HasMpvModifierKeyDown()) return;
-        if (args.Key is VirtualKey.Space or VirtualKey.M or VirtualKey.Enter or VirtualKey.Left or VirtualKey.Right)
-            RootPanel.Focus(FocusState.Keyboard);
-        switch (args.Key)
-        {
-            case VirtualKey.Space: _ = TogglePauseAsync(); break;
-            case VirtualKey.M: _ = ToggleMuteAsync(); break;
-            case VirtualKey.Enter: AttachToHost(); break;
-            case VirtualKey.Left:
-            case VirtualKey.Right:
-                if (CanSeekCurrentMedia()) _ = ExecutePlaybackCommandAsync(() => _player.SeekRelativeAsync(
-                    (args.Key == VirtualKey.Left ? -1 : 1) * GetAdaptiveSeekSeconds(_playbackState.Duration)));
-                break;
-            default: return;
-        }
-        args.Handled = true;
-        RevealMiniControls();
     }
 
     private void MiniExpand_Click(object sender, RoutedEventArgs args) => AttachToHost();
@@ -477,12 +448,14 @@ public sealed partial class VideoPlayerView
         _miniSeekSession = _player.SessionId;
         _miniSeekMedia = _currentMediaPath;
         _miniSeeking = true;
+        BeginDragPause();
         UpdateMiniControls();
     }
 
     private void MiniSeekBar_SeekCanceled(object? sender, EventArgs args)
     {
         _miniSeeking = false;
+        _ = EndDragPauseAsync(_miniSeekSession, _dragGeneration);
         UpdateMiniControls();
     }
 
@@ -492,8 +465,14 @@ public sealed partial class VideoPlayerView
             string.Equals(_miniSeekMedia, _currentMediaPath, StringComparison.OrdinalIgnoreCase) && CanSeekCurrentMedia();
         _miniSeeking = false;
         RevealMiniControls();
-        if (canCommit && double.IsFinite(args.Value))
-            await ExecutePlaybackCommandAsync(() => _playbackCoordinator.SeekAbsoluteAsync(args.Value, _miniSeekSession));
+        var session = _miniSeekSession;
+        var generation = _dragGeneration;
+        try
+        {
+            if (canCommit && double.IsFinite(args.Value))
+                await ExecutePlaybackCommandAsync(() => JumpAsync(args.Value, expected: session));
+        }
+        finally { await EndDragPauseAsync(session, generation); }
     }
 
     private void MiniSeekBar_ValueChanged(object? sender, PlayerSeekBarValueChangedEventArgs args)

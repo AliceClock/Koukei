@@ -29,6 +29,7 @@ public sealed partial class MainWindow
     private string? _heroPath;
     private string? _heroArtworkPath;
     private Guid? _heroEntryId;
+    private Guid? _resumeEntryId;
     private bool _heroIsAudio;
     private enum TransportState { Loading, Playing, Paused, Stopped, Failed }
     private volatile TransportState _lastTransportState;
@@ -46,6 +47,11 @@ public sealed partial class MainWindow
 
     private async void Continue_Click(object sender, RoutedEventArgs e)
     {
+        if (_resumeEntryId is { } resume)
+        {
+            await RunAsync(() => PlayQueueEntryAsync(resume));
+            return;
+        }
         if (_heroEntryId is not { } entryId)
         {
             if (_heroPath is { } path) await PlayLocalAsync(new[] { path });
@@ -76,7 +82,7 @@ public sealed partial class MainWindow
 
     private async void QueueItem_Click(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is PlayerFileRow { QueueEntryId: { } id }) await RunAsync(() => _player.PlayQueueItemAsync(id));
+        if (e.ClickedItem is PlayerFileRow { QueueEntryId: { } id }) await RunAsync(() => PlayQueueEntryAsync(id));
     }
 
     private async void Queue_PreviewKeyDown(object sender, KeyRoutedEventArgs args)
@@ -84,7 +90,7 @@ public sealed partial class MainWindow
         if (args.Key != Windows.System.VirtualKey.Enter ||
             QueueRowActions.GetPlaybackTarget(args.OriginalSource) is not PlayerFileRow row) return;
         args.Handled = true;
-        if (row.QueueEntryId is { } id) await RunAsync(() => _player.PlayQueueItemAsync(id));
+        if (row.QueueEntryId is { } id) await RunAsync(() => PlayQueueEntryAsync(id));
         else await PlayLocalAsync(new[] { row.Path });
     }
 
@@ -131,9 +137,16 @@ public sealed partial class MainWindow
     {
         var menu = CreateQueueMenu();
         AddCommand(menu, "QueueAdd", () => OpenFiles(append: true));
+        AddCommand(menu, "Network", OpenNetwork);
         AddCommand(menu, "Folder", OpenFolder);
+        AddCommand(menu, "OpenPlaylist", OpenPlaylist);
         if (_player.PlaybackQueue.Count > 0)
         {
+            AddCommand(menu, "SearchQueue", () => SearchQueue(anchor));
+            AddCommand(menu, "EditQueue", () => _ = RunAsync(() => EditQueueAsync(anchor)));
+            AddCommand(menu, "SavePlaylist", SavePlaylist);
+            if (_player.PlaybackQueue.Any(e => e.IsOffline))
+                AddCommand(menu, "Reconnect", () => _ = RunAsync(ReconnectAsync));
             menu.Items.Add(new MenuFlyoutSeparator());
             AddCommand(menu, "Trim", () => _player.TrimQueue(false));
             AddCommand(menu, "Keep", () => _player.TrimQueue(true), _player.Snapshot.CurrentItem is not null);
@@ -146,7 +159,7 @@ public sealed partial class MainWindow
     {
         var dialog = new ContentDialog
         {
-            XamlRoot = anchor.XamlRoot, Title = T("ClearQueue"), Content = T("ClearQueueConfirm"),
+            XamlRoot = anchor.XamlRoot, RequestedTheme = anchor.ActualTheme, Title = T("ClearQueue"), Content = T("ClearQueueConfirm"),
             PrimaryButtonText = T("ClearQueue"), CloseButtonText = _resources.GetString("PlayerSettings_Cancel"),
             DefaultButton = ContentDialogButton.Close
         };
@@ -156,12 +169,15 @@ public sealed partial class MainWindow
     private void QueueChanged(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() =>
     {
         if (_closing || _closed) return;
+        if (_suspendedMini is { } tile && tile.EntryId != _player.Snapshot.QueueEntryId) _suspendedMini = null;
+        ScheduleLocalTags();
         DeferArtworkForPlayback();
         RefreshDashboard(playbackChanged: true);
         SaveLocalQueue();
     });
 
-    private static bool IsAudio(string path) => AudioExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+    private static bool IsCue(string path) => Path.GetExtension(path).Equals(".cue", StringComparison.OrdinalIgnoreCase);
+    private static bool IsAudio(string path) => IsCue(path) || AudioExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
     private static bool PathEquals(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private void RefreshDashboard(bool playbackChanged = false)
@@ -183,6 +199,12 @@ public sealed partial class MainWindow
             (IsAudio(item.Path) ? _options.Current.ResumeAudio : _options.Current.ResumeVideo) &&
                 _options.Current.RecordHistory ? item : item with { PositionTicks = null }).ToArray();
         _recentRows = recent.Select(CreateRecentRow).ToArray();
+        var music = recent.Where(item => IsAudio(item.Path) && !IsCue(item.Path)).Select(item => item.Path).ToArray();
+        if (!_recentMusic.SequenceEqual(music))
+        {
+            _recentMusic = music;
+            ScheduleLocalTags();
+        }
         Recent.ItemsSource = _recentRows;
         if (!sameQueue)
         {
@@ -209,6 +231,7 @@ public sealed partial class MainWindow
 
     private static string FolderLabel(string path)
     {
+        if (Koukei.Mpv.NetworkMedia.IsKey(path)) return Koukei.Mpv.NetworkMedia.DisplayPath(path);
         var folder = Path.GetDirectoryName(path);
         if (string.IsNullOrEmpty(folder)) return string.Empty;
         var name = Path.GetFileName(folder);
@@ -220,10 +243,10 @@ public sealed partial class MainWindow
         var status = item.PositionTicks is > 0
             ? string.Format(CultureInfo.CurrentCulture, T("ResumeAt"), FormatPosition(item.PositionTicks.Value))
             : string.Empty;
-        var title = Path.GetFileNameWithoutExtension(item.Path);
+        var title = _localTags.TryGetValue(item.Path, out var tag) ? tag.Title : Path.GetFileNameWithoutExtension(item.Path);
         var audio = IsAudio(item.Path);
         return new PlayerFileRow(string.IsNullOrWhiteSpace(title) ? item.Name : title, item.Path,
-            FolderLabel(item.Path), status, !audio, RowArtworkWidth(audio), false,
+            tag.Artist ?? FolderLabel(item.Path), status, !audio, RowArtworkWidth(audio), false,
             meta: FormatRelative(item.LastPlayedAt), thumbnail: CachedThumbnail(item.Path, null));
     }
 
@@ -246,21 +269,25 @@ public sealed partial class MainWindow
         }
     }
 
-    private string QueueStatus(PlaybackQueueItem item, int index) => item.IsCurrent ? T("CurrentItem") :
+    private string QueueStatus(PlaybackQueueItem item, int index) => item.IsOffline ? T("Offline") :
+        item.IsResumeTarget ? T("LastQueueItem") : item.IsCurrent ? T("CurrentItem") :
         string.Format(CultureInfo.CurrentCulture, T("QueuePosition"), index + 1);
 
     private PlayerFileRow CreateQueueRow(PlaybackQueueItem item, int index) => new(item.Title, item.FilePath,
+        Koukei.Mpv.NetworkMedia.IsKey(item.FilePath) && string.IsNullOrWhiteSpace(item.Artist) ? FolderLabel(item.FilePath) :
         string.IsNullOrWhiteSpace(item.Artist) ? Path.GetExtension(item.FilePath).TrimStart('.').ToUpperInvariant() : item.Artist,
         QueueStatus(item, index),
         item.Kind != MediaLibraryItemKind.Audio,
         RowArtworkWidth(item.Kind == MediaLibraryItemKind.Audio), item.IsCurrent, item.QueueEntryId,
-        thumbnail: CachedThumbnail(item.FilePath, item.ThumbnailPath))
+        thumbnail: item.IsOffline ? null : CachedThumbnail(item.FilePath, item.ThumbnailPath))
         { QueueMetadata = QueueRowMetadata.From(item) };
 
     private void UpdateHero(RecentFile? recent, PlaybackQueueItem? current)
     {
         string path, title, detail, openAction;
         _heroEntryId = current?.QueueEntryId;
+        var resume = current is null ? _player.PlaybackQueue.FirstOrDefault(i => i.IsResumeTarget) : null;
+        _resumeEntryId = resume?.QueueEntryId;
         bool audio;
         string? provided = null;
         if (current is not null)
@@ -272,13 +299,26 @@ public sealed partial class MainWindow
             provided = current.ThumbnailPath;
             openAction = T("ReturnToPlayback");
         }
+        else if (resume is not null)
+        {
+            path = resume.FilePath;
+            title = resume.Title;
+            audio = resume.Kind == MediaLibraryItemKind.Audio;
+            detail = FolderLabel(path);
+            openAction = resume.IsOffline ? T("Retry") : _resources.GetString("PlayerWindow_Play");
+            if (!resume.IsOffline && _options.Current.RecordHistory && _options.Current.Resume(resume.Kind) &&
+                resume.PlaybackPosition is { } position)
+                detail = string.Format(CultureInfo.CurrentCulture, T("ResumeAt"), FormatPosition(position.Ticks)) + " · " + detail;
+            ContinueOverline.Text = T(resume.IsOffline ? "Offline" : "LastQueueItem");
+            SetHeroAction(openAction, title, resume.IsOffline ? TransportState.Failed : TransportState.Paused);
+        }
         else if (recent is { } item)
         {
             path = item.Path;
-            var name = Path.GetFileNameWithoutExtension(path);
+            var name = _localTags.TryGetValue(path, out var tag) ? tag.Title : Path.GetFileNameWithoutExtension(path);
             title = string.IsNullOrWhiteSpace(name) ? item.Name : name;
             audio = IsAudio(path);
-            detail = string.Join(" · ", new[] { FolderLabel(path), FormatRelative(item.LastPlayedAt) }
+            detail = string.Join(" · ", new[] { tag.Artist ?? FolderLabel(path), FormatRelative(item.LastPlayedAt) }
                 .Where(part => !string.IsNullOrWhiteSpace(part)));
             openAction = item.PositionTicks is > 0
                 ? string.Format(CultureInfo.CurrentCulture, T("ResumeAt"), FormatPosition(item.PositionTicks.Value))
@@ -309,8 +349,9 @@ public sealed partial class MainWindow
             ContinueTitle.Text = title;
         }
         if (current is not null) UpdateHeroTransport();
-        AutomationProperties.SetName(ContinueIdentity, $"{openAction} · {title} · {path}");
-        ToolTipService.SetToolTip(ContinueIdentity, $"{openAction} · {path}");
+        var displayPath = Koukei.Mpv.NetworkMedia.DisplayPath(path);
+        AutomationProperties.SetName(ContinueIdentity, $"{openAction} · {title} · {displayPath}");
+        ToolTipService.SetToolTip(ContinueIdentity, $"{openAction} · {displayPath}");
         ContinueDetail.Text = detail;
         ContinueImage.IsVideo = !audio;
         ContinueKindGlyph.Glyph = audio ? AudioGlyph : VideoGlyph;
@@ -337,10 +378,15 @@ public sealed partial class MainWindow
     private void PlaybackSnapshotChanged(object? sender, PlaybackSnapshotChangedEventArgs args)
     {
         _options.Observe(args.Snapshot);
+        ObserveStream(args.Snapshot);
         var state = GetTransportState(args.Snapshot);
         if (_lastTransportState == state) return;
         _lastTransportState = state;
-        DispatcherQueue.TryEnqueue(UpdateHeroTransport);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshDesktopLyrics();
+            UpdateHeroTransport();
+        });
     }
 
     private void UpdateHeroTransport()
@@ -372,7 +418,9 @@ public sealed partial class MainWindow
             _ => "\uF5B0"
         };
         AutomationProperties.SetName(ContinueButton, $"{action} · {title}");
-        ToolTipService.SetToolTip(ContinueButton, action);
+        var binding = _heroIsAudio && _heroEntryId.HasValue && state is not (TransportState.Loading or TransportState.Failed)
+            ? _musicKeys[ShortcutAction.PlayPause] : null;
+        ShortcutKeyboard.SetHint(ContinueButton, action, binding, _resources);
     }
 
     private static string FormatPosition(long ticks)
@@ -406,9 +454,19 @@ public sealed class PlayerFileRow(string title, string path, string detail, stri
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public string Title { get; } = title;
+    internal void UpdateTags(LocalTrackTags tags)
+    {
+        Title = tags.Title;
+        if (!string.IsNullOrWhiteSpace(tags.Artist)) Detail = tags.Artist;
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Detail));
+        OnPropertyChanged(nameof(AccessibleName));
+    }
+
+    public string Title { get; private set; } = title;
     public string Path { get; } = path;
-    public string Detail { get; } = detail;
+    public string DisplayPath => Koukei.Mpv.NetworkMedia.DisplayPath(Path);
+    public string Detail { get; private set; } = detail;
     public string Status { get; private set; } = status;
     public bool IsVideo { get; } = isVideo;
     public string Glyph => IsVideo ? MainWindow.VideoGlyph : MainWindow.AudioGlyph;
@@ -419,7 +477,7 @@ public sealed class PlayerFileRow(string title, string path, string detail, stri
     public bool IsCurrent { get; private set; } = current;
     public Visibility CurrentVisibility => IsCurrent ? Visibility.Visible : Visibility.Collapsed;
     public Visibility MetaVisibility => string.IsNullOrEmpty(Meta) ? Visibility.Collapsed : Visibility.Visible;
-    public string AccessibleName => string.Join(", ", new[] { Title, Status, Meta, Detail, Path }.Where(part => !string.IsNullOrWhiteSpace(part)));
+    public string AccessibleName => string.Join(", ", new[] { Title, Status, Meta, Detail, DisplayPath }.Where(part => !string.IsNullOrWhiteSpace(part)));
 
     internal void SetCurrent(bool isCurrent, string label)
     {

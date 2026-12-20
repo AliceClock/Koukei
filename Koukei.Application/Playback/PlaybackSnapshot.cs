@@ -35,6 +35,11 @@ public sealed class PlaybackQueueItem(
     string? preferredAttachmentPath)
 {
     public Guid QueueEntryId { get; init; }
+    internal bool IsOffline { get; init; }
+    internal bool IsLocalFile { get; init; }
+    internal bool ReadFileTags { get; init; }
+    internal CueTrack? Cue { get; init; }
+    internal bool IsResumeTarget { get; init; }
     public Guid? MediaId { get; } = mediaId;
 
     public string Title { get; } = string.IsNullOrWhiteSpace(title)

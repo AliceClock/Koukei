@@ -16,9 +16,30 @@ public sealed partial class WasapiPlaybackTests
     [InlineData(96000, true)]
     [InlineData(48000, false)]
     [InlineData(48000, true, true)]
+    [InlineData(44100, true, false, true)]
+    [InlineData(48000, true, false, true)]
     [Trait("Category", "DeviceAcceptance")]
     [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.20348")]
-    public async Task GaplessOutputMatchesUnsplitRecording(int rate, bool gapless, bool stopAfter = false)
+    public Task GaplessOutputMatchesUnsplitRecording(int rate, bool gapless, bool stopAfter = false,
+        bool cueSheet = false) => CheckSpliceAsync(rate, gapless, stopAfter, cueSheet, 0);
+
+    [Theory]
+    [InlineData(44100, 1)]
+    [InlineData(96000, 1)]
+    [InlineData(48000, 1)]
+    [InlineData(48000, 2)]
+    [InlineData(44100, 2)]
+    [InlineData(44100, 1, "extend")]
+    [InlineData(44100, 1, "cancel")]
+    [InlineData(44100, 1, "successive")]
+    [InlineData(44100, 1, "cue")]
+    [Trait("Category", "DeviceAcceptance")]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.20348")]
+    public Task DynamicAppendMatchesUnsplitRecording(int rate, int initialTracks, string edit = "append") =>
+        CheckSpliceAsync(rate, true, false, edit == "cue", initialTracks, edit);
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.20348")]
+    private static async Task CheckSpliceAsync(int rate, bool gapless, bool stopAfter, bool cueSheet, int initialTracks, string edit = "append")
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("KOUKEI_GAPLESS_ACCEPTANCE") == "1",
             "Set KOUKEI_GAPLESS_ACCEPTANCE=1 to play a quiet synthetic signal and measure this process's output.");
@@ -29,14 +50,25 @@ public sealed partial class WasapiPlaybackTests
         using var temp = new TempDirectory("splice");
         var samples = Signal(rate * 4);
         var other = Signal(rate * 4, seed: 2905);
-        int[] cuts = rate == 44100 && gapless
+        int[] cuts = rate == 44100 && gapless && initialTracks == 0
             ? [0, rate / 2 + 13, rate + 139, rate * 3 / 2 + 53, rate * 2 + 31, rate * 5 / 2 + 257, rate * 3 + 47, rate * 7 / 2 + 7, samples.Length]
             : [0, rate + 139, rate * 5 / 2 + 257, samples.Length];
         var single = Write("reference", 0, samples.Length);
         var tracks = Enumerable.Range(0, cuts.Length - 1).Select(i => Write($"曲目 ;%, {i}", cuts[i], cuts[i + 1])).ToArray();
+        CueTrack[]? cues = null;
+        if (cueSheet)
+        {
+            var sheet = Path.Combine(temp.Path, "reference.cue");
+            File.WriteAllText(sheet, $"FILE \"{Path.GetFileName(single)}\" WAVE\n" +
+                "TRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:01:13\nTRACK 03 AUDIO\nINDEX 01 00:02:37\n");
+            var album = CueSheet.Read(sheet);
+            cues = album.Select(t => t.Track).ToArray();
+            tracks = album.Select(t => t.Path).ToArray();
+            cuts = [.. cues.Select(c => (int)c.Range(rate, samples.Length).Start), samples.Length];
+        }
         var reference = await RecordAsync(temp.Path, [single], gapless, token);
         var split = await RecordAsync(temp.Path, tracks, gapless, token, stopAfter ? single : null,
-            cuts.Zip(cuts.Skip(1), (a, b) => (b - a) / (double)rate).ToArray());
+            cuts.Zip(cuts.Skip(1), (a, b) => (b - a) / (double)rate).ToArray(), cues: cues, initialTracks: initialTracks, edit: edit);
         // Locate the start of the uncut recording using a known signal at the
         // capture rate, independent of the audio device's fixed startup latency.
         var source = Enumerable.Range(0, 48000).Select(i => samples[(int)Math.Round(i * (double)rate / 48000)] / 32768f).ToArray();
@@ -74,7 +106,16 @@ public sealed partial class WasapiPlaybackTests
 
         if (gapless)
         {
-            Assert.Equal(FindLag(reference.Left, split.Left, origin + 12000, origin + 12000, 48000), tailOffset);
+            int offset = FindLag(reference.Left, split.Left, origin + 12000, origin + 12000, 48000);
+            if (initialTracks != 0)
+            {
+                var errors = Enumerable.Range(0, end).Where(i =>
+                    Math.Abs(reference.Left[origin+i] - split.Left[origin+offset+i]) > 1d / 32768 ||
+                    Math.Abs(reference.Right[origin+i] - split.Right[origin+offset+i]) > 1d / 32768).ToArray();
+                TestContext.Current.TestOutputHelper!.WriteLine($"Mismatches={errors.Length} first={errors.FirstOrDefault()} last={errors.LastOrDefault()}");
+                Assert.Empty(errors);
+            }
+            Assert.Equal(offset, tailOffset);
             Assert.All(measurements, result =>
             {
                 Assert.Equal(0, result.Shift);
@@ -107,7 +148,8 @@ public sealed partial class WasapiPlaybackTests
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.20348")]
     private static async Task<ProcessLoopback.Recording> RecordAsync(string folder, string[] paths, bool gapless,
-        CancellationToken token, string? stopAfter = null, double[]? expectedDurations = null, int timeoutSeconds = 9)
+        CancellationToken token, string? stopAfter = null, double[]? expectedDurations = null, int timeoutSeconds = 9,
+        CueTrack[]? cues = null, int initialTracks = 0, string edit = "append")
     {
         using var devices = new WindowsAudioOutputDeviceCatalog();
         using var thumbnails = new MpvThumbnailGenerator();
@@ -116,13 +158,14 @@ public sealed partial class WasapiPlaybackTests
         await using var music = new MpvAudioPlaybackService(new MpvAudioMetadataService(probe), devices, nativeFactory: factory);
         await using var video = new MpvVideoPlaybackService();
         using var options = new PlayerOptionStore(folder);
-        options.Update(o => o with { Gapless = gapless });
+        await options.UpdateAsync(o => o with { Gapless = gapless });
         var history = new PlayerHistory(new PlaybackExchange(folder), options, folder);
         var player = new PlaybackCoordinator(music, video, history, new PlaybackCoordinatorTests.Presentation(),
             new PlaybackCoordinatorTests.Preferences(), options);
         bool armTimer = stopAfter is not null;
         string[] queue = armTimer ? [.. paths, stopAfter!] : paths;
-        var entries = queue.Select(p => new PlaybackQueueEntry(null, Path.GetFileName(p), p, MediaLibraryItemKind.Audio)).ToArray();
+        var entries = queue.Select((p, i) => new PlaybackQueueEntry(null, Path.GetFileName(p), p, MediaLibraryItemKind.Audio)
+            { Cue = cues?[i] }).ToArray();
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finalTrack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var ended = new List<Guid>();
@@ -148,7 +191,41 @@ public sealed partial class WasapiPlaybackTests
         };
         var data = await ProcessLoopback.MeasureAsync(async () =>
         {
-            await player.PlayPlaylistAsync(entries, 0, token);
+            await player.PlayPlaylistAsync(initialTracks > 0 ? entries[..initialTracks] : entries, 0, token);
+            if (initialTracks > 0)
+            {
+                var start = music.Output.SessionId;
+                await Task.Delay(350, token);
+                var before = await music.GetPlaybackStateAsync(token);
+                Assert.Equal(AudioPlaybackStatus.Playing, before.Status);
+                Assert.InRange(before.Position, .01, .9);
+                if (edit is "cancel" or "extend" or "successive")
+                {
+                    var first = edit == "cancel" ? entries[2] : entries[1];
+                    await player.EnqueueItemAsync(first, token);
+                    await Task.Delay(90, token);
+                    Assert.Equal(MpvAudioPlaybackService.ContinuityStatus.Queued, music.Continuity(start));
+                    if (edit == "cancel")
+                    {
+                        await player.RemoveQueueItemAsync(first.QueueEntryId, token);
+                        await Task.Delay(70, token);
+                        Assert.Equal(MpvAudioPlaybackService.ContinuityStatus.Idle, music.Continuity(start));
+                        await player.EnqueuePlaylistAsync(entries[1..], token);
+                    }
+                    else
+                    {
+                        if (edit == "successive")
+                        {
+                            await Task.Delay(950, token);
+                            Assert.Equal(1, player.Snapshot.CurrentIndex);
+                        }
+                        await player.EnqueueItemAsync(entries[2], token);
+                    }
+                }
+                else await player.EnqueuePlaylistAsync(entries[initialTracks..], token);
+                if (edit != "successive") Assert.Equal(start, music.Output.SessionId);
+                TestContext.Current.TestOutputHelper!.WriteLine($"Appended {entries.Length - initialTracks} tracks at {before.Position:F3}s.");
+            }
             if (armTimer)
             {
                 await finalTrack.Task.WaitAsync(TimeSpan.FromSeconds(6), token);
@@ -224,7 +301,27 @@ public sealed partial class WasapiPlaybackTests
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.20348")]
-    private static async Task CheckAlbumAsync(string fixtures, string album)
+    [Theory]
+    [InlineData("lossless-flac16")]
+    [InlineData("lossless-alac24")]
+    [InlineData("lossless-flac24")]
+    [InlineData("lossless-alac16")]
+    [InlineData("mp3-44100")]
+    [InlineData("mp3-48000")]
+    [InlineData("aac-48000")]
+    [InlineData("aac-44100")]
+    [Trait("Category", "DeviceAcceptance")]
+    public async Task DynamicEncodedAppendMatchesOriginal(string album)
+    {
+        var variable = album.StartsWith("lossless-", StringComparison.Ordinal) ? "KOUKEI_LOSSLESS_FIXTURES" : "KOUKEI_GAPLESS_FIXTURES";
+        var fixtures = Environment.GetEnvironmentVariable(variable);
+        Assert.SkipUnless(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348) &&
+            !string.IsNullOrWhiteSpace(fixtures), $"Set {variable} for optional album fixtures.");
+        await CheckAlbumAsync(fixtures!, album, 1);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.20348")]
+    private static async Task CheckAlbumAsync(string fixtures, string album, int initialTracks = 0)
     {
         using var temp = new TempDirectory("encoded-splice");
         var folder = Path.Combine(fixtures, album);
@@ -237,7 +334,7 @@ public sealed partial class WasapiPlaybackTests
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(2 * seconds + 30));
         var token = timeout.Token;
-        var split = await RecordAsync(temp.Path, tracks, true, token, timeoutSeconds: seconds);
+        var split = await RecordAsync(temp.Path, tracks, true, token, timeoutSeconds: seconds, initialTracks: initialTracks);
         var reference = await RecordAsync(temp.Path, [path], true, token, timeoutSeconds: seconds);
         var bytes = File.ReadAllBytes(path);
         int start = bytes.Length - 8 * frames[^1];
@@ -254,6 +351,16 @@ public sealed partial class WasapiPlaybackTests
         }
         for (int i = 0; i < splices.Count; i++)
             TestContext.Current.TestOutputHelper!.WriteLine($"{album} after={i / 2 + 1} channel={(i % 2 == 0 ? "L" : "R")} cut={splices[i]}");
+        if (initialTracks != 0)
+        {
+            var count = (int)Math.Round(frames[^1] * 48000d / rate);
+            var errors = Enumerable.Range(origin, count).Where(i =>
+                Math.Abs(reference.Left[i] - split.Left[i + offset]) > 1d / 32768 ||
+                Math.Abs(reference.Right[i] - split.Right[i + offset]) > 1d / 32768).ToArray();
+            TestContext.Current.TestOutputHelper!.WriteLine(errors.Length == 0 ? "Mismatches=0" :
+                $"Mismatches={errors.Length} first={errors[0] - origin} last={errors[^1] - origin}");
+            Assert.Empty(errors);
+        }
         CheckEdges(reference.Left, split.Left);
         CheckEdges(reference.Right, split.Right);
 

@@ -14,9 +14,22 @@ public sealed partial class MpvVideoPlaybackService
                 return;
             }
 
+            _pauseOwner = null;
+            if (!isPaused && _colorStatus.Comparing)
+            {
+                lock (_colorGate)
+                {
+                    _comparing = false;
+                    UpdateColorOutput();
+                }
+            }
             ThrowIfError(
                 "mpv set pause failed",
                 MpvNative.MpvSetPropertyString(_handle, "pause", isPaused ? "yes" : "no"));
+            _displayPause = null;
+            // mpv can coalesce a short display hold and the following resume
+            // into no observable change. A successful user command still wins.
+            PublishPause(isPaused);
         }, cancellationToken);
     }
 
@@ -27,7 +40,7 @@ public sealed partial class MpvVideoPlaybackService
             throw new ArgumentOutOfRangeException(nameof(seconds), "The seek offset must be finite.");
         }
 
-        return SeekAsync(seconds, "relative+exact", cancellationToken);
+        return SeekAsync(seconds, relative: true, cancellationToken);
     }
 
     public Task SeekAbsoluteAsync(double seconds, CancellationToken cancellationToken = default)
@@ -37,7 +50,7 @@ public sealed partial class MpvVideoPlaybackService
             throw new ArgumentOutOfRangeException(nameof(seconds), "The seek position must be finite.");
         }
 
-        return SeekAsync(Math.Max(0, seconds), "absolute+exact", cancellationToken);
+        return SeekAsync(Math.Max(0, seconds), relative: false, cancellationToken);
     }
 
     public Task SetVolumeAsync(double volume, CancellationToken cancellationToken = default)
@@ -86,24 +99,8 @@ public sealed partial class MpvVideoPlaybackService
         }, token);
     }
 
-    public async Task<string> ScreenshotAsync(CancellationToken cancellationToken = default)
-    {
-        string? path = null;
-        await ExecuteAsync(() =>
-        {
-            if (!_isInitialized || _handle.Handle == IntPtr.Zero || _isShutdown)
-            {
-                throw new InvalidOperationException("There is no active video session.");
-            }
-
-            var screenshotPath = CreateScreenshotPath();
-            ThrowIfError(
-                "mpv screenshot failed",
-                MpvCommandInvoker.Invoke(_handle, "screenshot-to-file", screenshotPath, "video"));
-            path = screenshotPath;
-        }, cancellationToken);
-        return path!;
-    }
+    public Task<string> ScreenshotAsync(CancellationToken cancellationToken = default) =>
+        SavePictureAsync(SessionId, false, token: cancellationToken);
 
     public Task ToggleStatisticsAsync(CancellationToken cancellationToken = default)
     {
@@ -228,36 +225,6 @@ public sealed partial class MpvVideoPlaybackService
 
             ThrowIfError($"mpv {command} failed", MpvCommandInvoker.Invoke(_handle, command, keyName));
         }, cancellationToken);
-    }
-
-    private Task SeekAsync(double value, string mode, CancellationToken cancellationToken)
-    {
-        return ExecuteAsync(() =>
-        {
-            if (!_isInitialized || _handle.Handle == IntPtr.Zero || _isShutdown || !IsPlaybackSeekable())
-            {
-                return;
-            }
-
-            var error = MpvCommandInvoker.Invoke(_handle, "seek", FormatDouble(value), mode);
-            if (error == MpvError.Command)
-            {
-                // A playlist transition can make the file temporarily unseekable before
-                // the observed seekable property reaches the UI. Treat that transient
-                // user action as a no-op instead of surfacing a debugger-breaking error.
-                return;
-            }
-
-            ThrowIfError("mpv seek failed", error);
-        }, cancellationToken);
-    }
-
-    private bool IsPlaybackSeekable()
-    {
-        lock (_playbackStateLock)
-        {
-            return _playbackState.IsSeekable && _playbackState.Duration > 0;
-        }
     }
 
     private Task InvokeCommandAsync(string errorMessage, CancellationToken cancellationToken, params string[] args)

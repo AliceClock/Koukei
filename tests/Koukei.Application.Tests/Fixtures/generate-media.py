@@ -11,6 +11,7 @@ import subprocess
 import wave
 import zlib
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--ffmpeg', required=True)
@@ -58,3 +59,25 @@ run('-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=5:duration=2', '-i', root / '
 for background in ('black', 'white'):
     run('-f', 'lavfi', '-i', f'color={background}:size=96x64:rate=5:duration=1', '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=5:duration=1', '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-c:v', 'mpeg4', '-q:v', '4', root / f'{background}-intro.mp4')
 run('-display_rotation:v:0', '90', '-i', root / 'black-intro.mp4', '-c', 'copy', root / 'rotated.mp4')
+
+# 45 s at 30 fps. The resume targets are half-way between 3 s keyframes.
+# Mux the captions from a temporary directory so sidecar matching cannot hide a failure.
+with TemporaryDirectory() as tmp:
+    captions = Path(tmp) / 'embedded.srt'
+    captions.write_text(''.join(f'{i+1}\n00:00:{3*i:02},000 --> 00:00:{3*i+2:02},900\nCue {i+1}\n\n'
+                                for i in range(15)), encoding='utf-8')
+    run('-f', 'lavfi', '-i', 'testsrc=size=256x144:rate=30:duration=45',
+        '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=45', '-i', captions,
+        '-map', '0:v', '-map', '1:a', '-map', '1:a', '-map', '2:s', '-c:v', 'libx264', '-g', '90',
+        '-sc_threshold', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-crf', '27',
+        '-c:a', 'aac', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn',
+        '-disposition:a:0', 'default', '-disposition:a:1', '0',
+        '-c:s', 'srt', '-disposition:s:0', '0', '-metadata:s:s:0', 'language=eng',
+        root / 'seek-resume.mkv')
+
+# Ten high-contrast cells across the top encode the 30 Hz source frame number,
+# LSB first. Keep every third frame for the first two seconds to exercise VFR.
+run('-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=8',
+    '-vf', "geq=lum='if(lt(Y,45),32+192*mod(floor(N/pow(2,floor(X/32))),2),lum(X,Y))':cb='cb(X,Y)':cr='cr(X,Y)',select='if(lt(n,60),not(mod(n,3)),1)'",
+    '-fps_mode', 'passthrough', '-c:v', 'libx264', '-g', '60', '-sc_threshold', '0',
+    '-pix_fmt', 'yuv420p', '-crf', '27', root / 'preview-frames.mkv')

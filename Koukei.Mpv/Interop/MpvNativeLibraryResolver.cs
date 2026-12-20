@@ -33,7 +33,7 @@ internal static class MpvNativeLibraryResolver
                 [LibraryName]);
             _configurationDirectory = location.DirectoryPath;
             // Koukei selects its pinned runtime and configuration directory. The independent
-            // library owns loading, Client API validation and all upstream native bindings.
+            // library owns loading, Client API validation and export resolution.
             MpvNativeLibrary.Initialize(Path.Combine(location.DirectoryPath, LibraryName));
             _isRegistered = true;
         }

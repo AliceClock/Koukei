@@ -111,9 +111,9 @@
                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Grid ColumnSpacing="{StaticResource KoukeiSpace8}" BorderThickness="{StaticResource KoukeiSectionRule}" BorderBrush="{ThemeResource KoukeiStrokeBrush}">
+                        <Grid x:Name="LyricsTools" ColumnSpacing="{StaticResource KoukeiSpace4}" BorderThickness="{StaticResource KoukeiSectionRule}" BorderBrush="{ThemeResource KoukeiStrokeBrush}">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <SelectorBar x:Name="SideTabs" AutomationProperties.AutomationId="AudioPlayerSideTabs" SelectionChanged="SideTabs_SelectionChanged">
                                 <SelectorBarItem x:Name="LyricsTab" AutomationProperties.AutomationId="AudioPlayerLyricsTab" IsSelected="True" />
@@ -126,13 +126,38 @@
                                     <TextBlock x:Name="FollowLabel" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="LyricsMenuButton" Grid.Column="2" Style="{StaticResource KoukeiIconButtonStyle}">
+                            <Button x:Name="StopLineLoop" Grid.Column="2" Style="{StaticResource KoukeiIconButtonStyle}" Click="StopLineLoop_Click"
+                                    Visibility="Collapsed" AutomationProperties.AutomationId="StopLyricLoop">
+                                <FontIcon Glyph="&#xE8ED;" FontSize="{StaticResource KoukeiTransportGlyphSize}" Foreground="{ThemeResource KoukeiAccentBrush}" />
+                            </Button>
+                            <Button x:Name="LyricsMenuButton" Grid.Column="3" Style="{StaticResource KoukeiIconButtonStyle}">
                                 <FontIcon Glyph="&#xE713;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
                                 <Button.Flyout><MenuFlyout MenuFlyoutPresenterStyle="{StaticResource KoukeiFloatingPresenterStyle}" x:Name="LyricsMenu" Opening="LyricsMenu_Opening" /></Button.Flyout>
                             </Button>
                         </Grid>
-                        <TextBlock x:Name="LyricsSourceText" Grid.Row="1" Style="{StaticResource KoukeiCaptionTextStyle}"
-                                   Foreground="{ThemeResource KoukeiTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <Grid x:Name="LyricSearchBar" Visibility="Collapsed" ColumnSpacing="{StaticResource KoukeiSpace4}" PreviewKeyDown="LyricSearch_KeyDown">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="LyricSearchBox" MinHeight="40" TextChanged="LyricSearch_Changed" MaxLength="256"
+                                     AutomationProperties.AutomationId="LyricSearchBox" CornerRadius="{ThemeResource KoukeiInputRadius}" />
+                            <Button x:Name="PreviousLyricMatch" Grid.Column="1" Style="{StaticResource KoukeiIconButtonStyle}" Click="PreviousLyricMatch_Click">
+                                <FontIcon Glyph="&#xE70E;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                            </Button>
+                            <Button x:Name="NextLyricMatch" Grid.Column="2" Style="{StaticResource KoukeiIconButtonStyle}" Click="NextLyricMatch_Click">
+                                <FontIcon Glyph="&#xE70D;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                            </Button>
+                            <Button x:Name="CloseLyricSearch" Grid.Column="3" Style="{StaticResource KoukeiIconButtonStyle}" Click="CloseLyricSearch_Click">
+                                <FontIcon Glyph="&#xE711;" FontSize="{StaticResource KoukeiTransportGlyphSize}" />
+                            </Button>
+                        </Grid>
+                        <Grid x:Name="LyricDetails" Grid.Row="1" ColumnSpacing="{StaticResource KoukeiSpace8}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LyricsSourceText" Style="{StaticResource KoukeiCaptionTextStyle}"
+                                       Foreground="{ThemeResource KoukeiTextTertiaryBrush}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="LyricCountdown" Grid.Column="1" Style="{StaticResource KoukeiTimeCodeTextStyle}"
+                                       Foreground="{ThemeResource KoukeiAccentBrush}" Visibility="Collapsed" />
+                        </Grid>
                         <TextBlock x:Name="QueueModeText" Grid.Row="1" Style="{StaticResource KoukeiReadingTextStyle}"
                                    Foreground="{ThemeResource KoukeiTextSecondaryBrush}" Visibility="Collapsed"
                                    AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
@@ -194,27 +219,50 @@
                         </ScrollViewer>
                         <Grid x:Name="LyricsBody" Grid.Row="2">
                             <ListView x:Name="LyricsList" FontSize="{StaticResource KoukeiAudioLyricFontSize}" VerticalAlignment="Center" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Lyrics_ItemClick"
-                                      PreviewKeyDown="Lyrics_KeyDown" SizeChanged="LyricsList_SizeChanged"
+                                      PreviewKeyDown="Lyrics_KeyDown" SizeChanged="LyricsList_SizeChanged" ContextRequested="Lyrics_ContextRequested"
                                       HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListView.ItemContainerStyle>
                                     <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                                         <Setter Property="CornerRadius" Value="{StaticResource KoukeiRadiusControl}" />
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="0" />
                                     </Style>
                                 </ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate>
                                     <DataTemplate x:DataType="helpers:AudioLyricLineViewModel">
                                         <!-- The current line: indicator, weight and full opacity together; never colour alone. -->
-                                        <Grid Padding="{StaticResource KoukeiAudioLyricLinePadding}" ColumnSpacing="{StaticResource KoukeiSpace12}" AutomationProperties.Name="{x:Bind Text}">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                            <Grid Width="{StaticResource KoukeiSpace4}">
-                                                <Border x:Name="LyricIndicator" CornerRadius="{StaticResource KoukeiRadiusSmall}"
-                                                        Background="{ThemeResource KoukeiAccentBrush}" Visibility="{x:Bind ActiveIndicatorVisibility, Mode=OneWay}" />
+                                        <Grid Margin="{x:Bind Spacing}" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
+                                            <Grid.RenderTransform><TranslateTransform /></Grid.RenderTransform>
+                                            <Border CornerRadius="{StaticResource KoukeiRadiusControl}" Background="{ThemeResource KoukeiQueueCurrentBrush}"
+                                                    BorderBrush="{ThemeResource KoukeiFocusBrush}" BorderThickness="1" IsHitTestVisible="False"
+                                                    Visibility="{x:Bind MatchVisibility, Mode=OneWay}" />
+                                            <Grid Padding="{StaticResource KoukeiAudioLyricLinePadding}" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <Grid Width="{StaticResource KoukeiSpace4}" VerticalAlignment="Top" Margin="{StaticResource KoukeiLyricIndicatorInset}">
+                                                    <Border x:Name="LyricIndicator" CornerRadius="{StaticResource KoukeiLyricIndicatorRadius}"
+                                                            Height="{StaticResource KoukeiSpace20}"
+                                                            Background="{ThemeResource KoukeiAccentBrush}" Visibility="{x:Bind ActiveIndicatorVisibility, Mode=OneWay}" />
+                                                </Grid>
+                                                <StackPanel x:Name="LyricContent" Grid.Column="1" Spacing="{StaticResource KoukeiSpace4}"
+                                                            helpers:LyricHighlight.Emphasis="{x:Bind FocusOpacity(Reading.Browsing, DisplayOpacity), Mode=OneWay}">
+                                                    <TextBlock x:Name="LyricText" TextAlignment="{x:Bind Alignment}" Text="{x:Bind Text}" TextWrapping="Wrap"
+                                                               FontSize="{Binding FontSize, ElementName=LyricsList}" FontFamily="{x:Bind DisplayFontFamily, Mode=OneWay}"
+                                                               FontWeight="{x:Bind DisplayFontWeight, Mode=OneWay}"
+                                                               helpers:LyricHighlight.Accent="{ThemeResource KoukeiAccentBrush}"
+                                                               helpers:LyricHighlight.Ink="{ThemeResource KoukeiTextPrimaryBrush}"
+                                                               helpers:LyricHighlight.Fill="{x:Bind Fill, Mode=OneWay}" />
+                                                    <TextBlock x:Name="LyricRomanization" TextAlignment="{x:Bind Alignment}" Text="{x:Bind Romanization}"
+                                                               TextWrapping="Wrap" Style="{StaticResource KoukeiBodyTextStyle}" Foreground="{ThemeResource KoukeiTextPrimaryBrush}"
+                                                               Visibility="{x:Bind RomanizationVisibility, Mode=OneWay}" />
+                                                    <TextBlock x:Name="LyricTranslation" TextAlignment="{x:Bind Alignment}" Text="{x:Bind Translation}"
+                                                               TextWrapping="Wrap" Style="{StaticResource KoukeiBodyTextStyle}" FontSize="{StaticResource KoukeiAudioLyricTranslationSize}"
+                                                               FontFamily="{StaticResource KoukeiMediumFontFamily}" FontWeight="Medium" Foreground="{ThemeResource KoukeiTextPrimaryBrush}"
+                                                               Visibility="{x:Bind TranslationVisibility, Mode=OneWay}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Style="{StaticResource KoukeiTimeCodeTextStyle}" Text="{x:Bind TimestampLabel(Reading.ClockVersion), Mode=OneWay}"
+                                                           Foreground="{ThemeResource KoukeiTextTertiaryBrush}" VerticalAlignment="Center"
+                                                           Visibility="{x:Bind Reading.TimestampVisibility, Mode=OneWay}" />
                                             </Grid>
-                                            <TextBlock x:Name="LyricText" Grid.Column="1" TextAlignment="{x:Bind Alignment}" Text="{x:Bind Text}" TextWrapping="Wrap" FontSize="{Binding FontSize, ElementName=LyricsList}"
-                                                       FontFamily="{x:Bind DisplayFontFamily, Mode=OneWay}"
-                                                       FontWeight="{x:Bind DisplayFontWeight, Mode=OneWay}" Opacity="{x:Bind DisplayOpacity, Mode=OneWay}"
-                                                       Foreground="{ThemeResource KoukeiTextPrimaryBrush}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
@@ -262,13 +310,16 @@
                           Style="{StaticResource KoukeiFloatingSurfaceStyle}">
                         <Grid>
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <StackPanel>
+                            <controls:NetworkStrip x:Name="AudioNetwork" />
                             <Grid ColumnSpacing="{StaticResource KoukeiSpace12}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="PositionText" Style="{StaticResource KoukeiTransportTimeTextStyle}" />
-                                <controls:PlayerSeekBar x:Name="SeekBar" Grid.Column="1" ProgressBrush="{ThemeResource KoukeiTimelineProgressBrush}" SmallChange="15"
+                                <controls:PlayerSeekBar x:Name="SeekBar" Grid.Column="1" ProgressBrush="{ThemeResource KoukeiTimelineProgressBrush}"
                                                         SeekStarted="Seek_Started" SeekCompleted="Seek_Completed" SeekCanceled="Seek_Canceled" ValueChanged="Seek_ValueChanged" />
                                 <TextBlock x:Name="DurationText" SizeChanged="DurationText_SizeChanged" Grid.Column="2" Style="{StaticResource KoukeiTransportTimeTextStyle}" />
                             </Grid>
+                            </StackPanel>
                             <Grid x:Name="TransportActions" Grid.Row="1" ColumnSpacing="{StaticResource KoukeiSpace8}" MinHeight="{StaticResource KoukeiTransportPlayButtonSize}"
                                   SizeChanged="TransportActions_SizeChanged">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

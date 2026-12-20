@@ -1,4 +1,5 @@
 using Koukei.UI.Helpers;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -19,19 +20,21 @@ public sealed partial class VideoPlayerView
     private const int CompactControlBarMinWidth = 480;
     private const int NarrowControlBarMinWidth = 360;
     private const int CompactControlBarHeightThreshold = 260;
-    private static readonly TimeSpan PlayerChromeAutoHideDelay = TimeSpan.FromSeconds(2.5);
+    private TimeSpan PlayerChromeAutoHideDelay => TimeSpan.FromMilliseconds(Math.Max(1, Interaction.HideDelayMs));
 
     private bool _isPlayerChromeVisible = true;
     private bool _isPointerOverControlBar;
     private bool _isPointerOverTitleBarDragRegion;
     private CancellationTokenSource? _playerChromeMotionCancellation;
-    private CancellationTokenSource? _playerChromeAutoHideCancellation;
+    private readonly DispatcherQueueTimer _playerChromeTimer;
 
     private void ControlBar_PointerEntered(object sender, PointerRoutedEventArgs args)
     {
         _isPointerOverControlBar = true;
-        _playerChromeAutoHideCancellation?.Cancel();
+        _playerChromeTimer.Stop();
         SetPlayerChromeVisible(true);
+        if (_previewSession == null)
+            WarmSeekPreview(args.GetCurrentPoint(PlaybackSeekBar).Position);
     }
 
     private void RootPanel_GotFocus(object sender, RoutedEventArgs args)
@@ -42,20 +45,15 @@ public sealed partial class VideoPlayerView
             return;
         }
 
-        _playerChromeAutoHideCancellation?.Cancel();
-        SetPlayerChromeVisible(true);
+        // GotFocus can arrive after Window.Deactivated. Keep the hidden
+        // transport hidden and don't arm a second focus transfer in the background.
+        NotifyPlayerInteraction();
     }
 
     private void RootPanel_LostFocus(object sender, RoutedEventArgs args)
     {
         if (_isMiniMode) { DispatcherQueue.TryEnqueue(UpdateMiniControls); return; }
-        _ = DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!HasPlayerChromeKeyboardFocus())
-            {
-                SchedulePlayerChromeAutoHide();
-            }
-        });
+        _ = DispatcherQueue.TryEnqueue(SchedulePlayerChromeAutoHide);
     }
 
     private void ControlBar_PointerExited(object sender, PointerRoutedEventArgs args)
@@ -67,7 +65,7 @@ public sealed partial class VideoPlayerView
     private void TitleBar_PointerEntered(object sender, PointerRoutedEventArgs args)
     {
         SetTitleBarPointerState(sender, isPointerOver: true);
-        _playerChromeAutoHideCancellation?.Cancel();
+        _playerChromeTimer.Stop();
         SetPlayerChromeVisible(true);
     }
 
@@ -89,86 +87,54 @@ public sealed partial class VideoPlayerView
 
     private void NotifyPlayerInteraction()
     {
-        if (_isClosed || _isClosing || !_isWindowActive || _isMiniMode)
-        {
-            return;
-        }
+        if (_isClosed || _isClosing || _isMiniMode) return;
 
-        SetPlayerChromeVisible(true);
+        // Do not reveal a deactivated window's controls, but always time out
+        // controls that were already visible (including the initial view).
+        if (_isWindowActive) SetPlayerChromeVisible(true);
         SchedulePlayerChromeAutoHide();
     }
 
+    private bool HasActivePlayerInteraction =>
+        _isSeeking || HasOpenPlayerFlyout || HasPlayerChromeKeyboardFocus();
+
+    private bool CanAutoHidePlayerChrome =>
+        _isPlayerChromeVisible && !_isClosed && !_isClosing && !_isMiniMode && Interaction.HideDelayMs > 0 &&
+        !_isPointerOverControlBar && !IsPointerOverTitleBar && !HasActivePlayerInteraction;
+
     private void SchedulePlayerChromeAutoHide()
     {
-        if (_isClosed || _isClosing || !_isWindowActive || _isMiniMode)
-        {
-            return;
-        }
-
-        var previous = _playerChromeAutoHideCancellation;
-        previous?.Cancel();
-        previous?.Dispose();
-        _playerChromeAutoHideCancellation = null;
-
-        if (_isPointerOverControlBar ||
-            IsPointerOverTitleBar ||
-            HasOpenPlayerFlyout ||
-            HasPlayerChromeKeyboardFocus())
-        {
-            return;
-        }
-
-        var current = new CancellationTokenSource();
-        _playerChromeAutoHideCancellation = current;
-        _ = HidePlayerChromeAfterDelayAsync(current.Token);
+        _playerChromeTimer.Stop();
+        if (CanAutoHidePlayerChrome) _playerChromeTimer.Start();
     }
 
-    private async Task HidePlayerChromeAfterDelayAsync(CancellationToken cancellationToken)
+    private void PlayerChromeTimer_Tick(DispatcherQueueTimer sender, object args)
     {
-        try
-        {
-            await Task.Delay(PlayerChromeAutoHideDelay, cancellationToken);
-            _ = DispatcherQueue.TryEnqueue(() =>
-            {
-                if (!_isClosed &&
-                    !_isClosing &&
-                    _isWindowActive &&
-                    !_isSeeking &&
-                    !_isPointerOverControlBar &&
-                    !IsPointerOverTitleBar &&
-                    !HasOpenPlayerFlyout &&
-                    !HasPlayerChromeKeyboardFocus() &&
-                    !cancellationToken.IsCancellationRequested)
-                {
-                    HidePlayerChrome(cancelAutoHide: false);
-                }
-            });
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
+        if (!CanAutoHidePlayerChrome) return;
 
-    private void HidePlayerChrome(bool cancelAutoHide)
-    {
-        if (cancelAutoHide)
-        {
-            _playerChromeAutoHideCancellation?.Cancel();
-        }
-
+        // Don't leave keyboard shortcuts routed to an invisible pointer target.
+        if (GetFocusedChromeElement() is { FocusState: FocusState.Pointer })
+            RootPanel.Focus(FocusState.Programmatic);
         SetPlayerChromeVisible(false);
     }
 
     private void SetPlayerChromeVisible(bool isVisible)
     {
         // Leave the subtitle area clear while the user adjusts timing.
-        if (_openPlayerFlyouts.Contains(VideoOptionsFlyout)) isVisible = false;
+        if (_positionMode || _subtitleDrag?.Track != null ||
+            _openPlayerFlyouts.Contains(VideoOptionsFlyout) || _subtitlePanel?.IsOpen == true) isVisible = false;
         if (_isPlayerChromeVisible == isVisible || _isMiniMode)
         {
             return;
         }
 
+        if (!isVisible)
+        {
+            _playerChromeTimer.Stop();
+            HideSeekPreview();
+        }
         _isPlayerChromeVisible = isVisible;
+        UpdatePlaybackCursor();
         var targetOpacity = isVisible ? 1 : 0;
         CancelPlayerChromeMotion();
 
@@ -269,6 +235,7 @@ public sealed partial class VideoPlayerView
     {
         if (_isMiniMode) { UpdateMiniLayout(MiniIsControlStrip); return; }
         UpdateControlBarLayout(args.NewSize.Width, args.NewSize.Height);
+        if (_transcriptSession != Guid.Empty) ResizeTranscript();
     }
 
     private void UpdateControlBarLayout(double windowWidth, double windowHeight)

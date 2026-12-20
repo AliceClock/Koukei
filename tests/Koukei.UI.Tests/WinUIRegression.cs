@@ -10,8 +10,10 @@ using Koukei.Audio;
 using Koukei.UI.Helpers;
 using Koukei.UI.Services;
 using Koukei.Video;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -40,7 +42,7 @@ internal static partial class WinUIRegression
         var log = Environment.GetEnvironmentVariable("KOUKEI_UI_STARTUP_DIAGNOSTICS");
         var part = Environment.GetEnvironmentVariable("KOUKEI_TEST_PART");
         if (string.IsNullOrEmpty(folder) || !Path.GetFileName(folder).StartsWith("winui-", StringComparison.Ordinal) ||
-            Path.GetDirectoryName(log) != folder || part is not ("All" or "Music" or "Video"))
+            Path.GetDirectoryName(log) != folder || part is not ("All" or "Network" or "Queues" or "Settings" or "Music" or "Video" or "Recovery" or "Sleep" or "Preview" or "States" or "Foreground" or "ForegroundVideo" or "LoopKeys" or "MusicKeys" or "MediaControls" or "ShellControls" or "MediaKeys" or "ShellMessages" or "MiniAudio" or "DesktopLyrics" or "MusicSwitch" or "Subtitles" or "Shortcuts" or "VideoPreferences" or "VideoAdvanced" or "Hdr" or "HdrRecovery" or "HdrSleep" or "HdrDisplays" or "HdrHotplug" or "HdrMiniRecovery"))
             throw new InvalidOperationException("Use the isolated Run-WinUIRegression.ps1 launcher.");
 
         var wait = Stopwatch.StartNew();
@@ -59,7 +61,46 @@ internal static partial class WinUIRegression
                 try
                 {
                     var shell = App.MainWindow!;
-                    await shell.WinUIRegressionAsync(files, part);
+                    if (part is "Foreground" or "ForegroundVideo")
+                        await shell.VerifyForegroundAsync(part == "ForegroundVideo");
+                    else if (part == "HdrMiniRecovery")
+                        await shell.VerifyMiniPowerRecoveryAsync();
+                    else if (part == "Hdr")
+                        await shell.VerifyHdrAsync();
+                    else if (part == "VideoPreferences")
+                        await shell.VerifyVideoPreferencesAsync();
+                    else if (part == "VideoAdvanced")
+                        await shell.VerifyVideoAdvancedAsync();
+                    else if (part == "Settings")
+                        await shell.VerifySettingsNavigationAsync();
+                    else if (part is "HdrDisplays" or "HdrHotplug")
+                        await shell.VerifyPhysicalDisplaysAsync(part);
+                    else if (part == "Subtitles")
+                        await shell.VerifySubtitleEditingAsync();
+                    else if (part == "Network")
+                        await shell.VerifyNetworkAsync();
+                    else if (part == "Queues")
+                        await shell.VerifyLocalQueueAsync(files);
+                    else if (part is "MediaControls" or "ShellControls" or "MediaKeys" or "ShellMessages")
+                        await shell.VerifyMediaControlsAsync(files, part);
+                    else if (part == "MiniAudio")
+                        await shell.VerifyMiniAudioAsync(files);
+                    else if (part == "DesktopLyrics")
+                        await shell.VerifyDesktopLyricsAsync(files);
+                    else if (part == "Shortcuts")
+                        await shell.VerifyShortcutsAsync(files);
+                    else if (part == "MusicSwitch")
+                        await shell.VerifyMusicSwitchKeysAsync(files);
+                    else if (part == "MusicKeys")
+                        await shell.VerifyPhysicalMusicKeysAsync(files);
+                    else if (part == "LoopKeys")
+                        await shell.VerifyLoopKeysAsync();
+                    else if (part == "Preview")
+                        await shell.VerifyPreviewAsync();
+                    else if (part is "Recovery" or "Sleep" or "HdrRecovery" or "HdrSleep")
+                        await shell.VerifyPowerRecoveryAsync(files[1], part is "Sleep" or "HdrSleep", part is "HdrRecovery" or "HdrSleep");
+                    else
+                        await shell.WinUIRegressionAsync(files, part);
                     App.WriteStartupDiagnostic("WINUI PASS " + part);
                 }
                 catch (Exception error)
@@ -71,6 +112,8 @@ internal static partial class WinUIRegression
         });
     }
 
+    internal const int SilentFileSampleRate = 48000;
+
     private static string MakeSilentFile(string folder, int n)
     {
         var file = Path.Combine(folder, $"{n:00} · 光景测试曲.wav");
@@ -79,7 +122,7 @@ internal static partial class WinUIRegression
             File.WriteAllText(Path.ChangeExtension(file, ".lrc"),
                 "[00:00.00]第一行随播放点亮\n[00:08.00]第二行的文字与第一行对齐\n[00:16.00]第三行等待切换\n[00:21.00]最后一行");
         }
-        const int rate = 48000;
+        const int rate = SilentFileSampleRate;
         var bytes = n < 3 ? rate * 4 * 24 : rate;
         using var writer = new BinaryWriter(File.Create(file));
         writer.Write("RIFF"u8); writer.Write(bytes + 36); writer.Write("WAVEfmt "u8);
@@ -176,7 +219,6 @@ public sealed partial class MainWindow
         await CaptureShellAsync("welcome");
         var requested = ThemeHelper.RootTheme;
         var highContrast = new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
-        if (!highContrast) await CheckTitleBarIconAsync();
         var dictionaries = Microsoft.UI.Xaml.Application.Current.Resources.MergedDictionaries[1].ThemeDictionaries;
         foreach (var choice in new[] { ElementTheme.Dark, ElementTheme.Light, ElementTheme.Default, requested })
         {
@@ -185,6 +227,7 @@ public sealed partial class MainWindow
             Check(ThemeHelper.RootTheme == choice && (choice == ElementTheme.Default || Root.ActualTheme == choice),
                 $"switch to {choice}, effective {Root.ActualTheme}");
             CheckWordmark(highContrast);
+            if (!highContrast) await CheckTitleBarIconAsync();
             var expected = highContrast ? Visibility.Collapsed : Visibility.Visible;
             Check(GlassAtmosphere.Visibility == expected && !GlassAtmosphere.IsHitTestVisible,
                 $"{choice} glass decorations are {expected} and pass through input");
@@ -197,6 +240,11 @@ public sealed partial class MainWindow
                       UsesColor(WelcomeOpenButton.Background, palette, "KoukeiActionFillBrush"),
                     $"{choice} keeps both window lights subtle and refreshes the primary action");
             }
+        }
+        if (part == "States")
+        {
+            await VerifyStateTransitionsAsync();
+            return;
         }
         if (!highContrast) await CheckGlassButtonAsync((ResourceDictionary)dictionaries[Root.ActualTheme.ToString()]);
         Check(MotionHelper.GetDuration(MotionPreset.Fast).TotalMilliseconds == 120 &&
@@ -332,6 +380,37 @@ public sealed partial class MainWindow
         Check(_videoView != null && _view == ShellView.Video && !Notice.IsOpen,
             Notice.IsOpen ? "video activation failed " + Notice.Message : "video activation");
         await _videoView!.WinUIRegressionVideoAsync();
+        await VerifyVideoResumeAsync(Path.Combine(Path.GetDirectoryName(video)!, "seek-resume.mkv"));
+    }
+
+    private async Task VerifyVideoResumeAsync(string path)
+    {
+        const double target = 16.5;
+        await PlayLocalAsync(new[] { path });
+        await UntilAsync(() => _player.Snapshot.Video is { IsSeekable: true, Position: > 0 }, "resume fixture ready");
+        var session = _player.Snapshot.SessionId;
+        await _player.SetPausedAsync(true, session);
+        await _player.SeekAbsoluteAsync(target, session);
+        await UntilAsync(() => _player.Snapshot.Video is { IsPaused: true, Position: >= target }, "resume marker");
+        await _videoView!.CheckResumeSubtitleAsync(select: true);
+        await VideoPlayerView.CloseCurrentAsync();
+        await _player.FlushPlaybackProgressAsync();
+        var saved = _history.ReadRecent().Single(x => x.Path == path).PositionTicks;
+        Check(saved.HasValue && Math.Abs(TimeSpan.FromTicks(saved.Value).TotalSeconds - target) <= .04,
+            "close records the exact paused position with a selected subtitle");
+
+        await PlayLocalAsync(new[] { path });
+        await UntilAsync(() => _player.Snapshot.SessionId != session &&
+            _player.Snapshot.Video is { IsPaused: false, Position: >= target }, "history position applied");
+        var clock = Stopwatch.StartNew();
+        var start = _player.Snapshot.Video!.Position;
+        await _videoView!.CheckResumeSubtitleAsync(select: false);
+        await Task.Delay(650);
+        var position = _player.Snapshot.Video!.Position;
+        Check(start < target + .3 && Math.Abs(position - start - clock.Elapsed.TotalSeconds) < .1,
+            $"reopening local video restores the selected subtitle and plays continuously from {start:F3} to {position:F3}");
+        await VideoPlayerView.CloseCurrentAsync();
+        await _player.FlushPlaybackProgressAsync();
     }
 
     private async Task CheckMusicAsync(string[] audio)
@@ -346,10 +425,10 @@ public sealed partial class MainWindow
             _player.PlaybackQueue.Count == audio.Length + 1, "append duplicate path without interrupting playback");
         await _player.MoveQueueItemAsync(appended.QueueEntryId, playing.QueueEntryId!.Value, QueuePlacement.After);
         Check(_player.PlaybackQueue[1].QueueEntryId == appended.QueueEntryId, "move appended identity after current");
-        _options.Update(o => o with { RestoreQueue = true });
+        await _options.UpdateAsync(o => o with { RestoreQueue = true });
         Check(ReadState<string[]>("queue")?.SequenceEqual(_player.LocalQueueFiles()) == true,
             "queue snapshot remembers order and duplicate local paths");
-        _options.Update(o => o with { RestoreQueue = false });
+        await _options.UpdateAsync(o => o with { RestoreQueue = false });
         Check(!File.Exists(StatePath("queue")), "turning queue restoration off removes the snapshot");
         await _player.RemoveQueueItemAsync(appended.QueueEntryId);
         Check(_player.Snapshot.SessionId == playing.SessionId, "remove duplicate preserves playback");
@@ -360,6 +439,7 @@ public sealed partial class MainWindow
         page.VerifyQuietStatus();
         await page.VerifyLyricsAsync();
         await CaptureShellAsync("music");
+        await page.VerifyLyricToolsAsync(this);
         await page.VerifyInlineQueueAsync();
         Check(_view == ShellView.Audio && ReferenceEquals(AudioFrame.Content, page), "queue keeps music page open");
         await CaptureShellAsync("music-queue");
@@ -425,8 +505,10 @@ public sealed partial class MainWindow
         await CaptureShellAsync("settings-compact");
         await settings.CheckPreferencesAsync(this);
         await SetTestSizeAsync(1280, 800);
+        await settings.VisitAsync("VideoPage");
         var decoderSettings = FindChild<Controls.VideoPlaybackOptionsControl>(settings)!;
         await decoderSettings.VerifyContextAsync(active: false);
+        await settings.VisitAsync("OutputPage");
         var output = FindChild<Controls.AudioOutputControl>(settings)!;
         await output.VerifyRecoveryAsync(this);
         ReturnFromSettings();
@@ -436,7 +518,7 @@ public sealed partial class MainWindow
         var fixture = new OutputFixture(audio[0]);
         using var session = new AudioPlayerSession(fixture, _player);
         session.Start(Root.DispatcherQueue);
-        var simulated = new Pages.AudioPlayerPage(session, _player, new AudioLyricsPreferenceStore(),
+        var simulated = new Pages.AudioPlayerPage(session, _player, App.Services.GetRequiredService<AudioLyricsPreferenceStore>(),
             new AudioOutputServices(fixture, _player, new AudioOutputPreferenceStore()));
         Grid.SetRow(simulated, 2);
         Root.Children.Add(simulated);
@@ -463,6 +545,14 @@ public sealed partial class MainWindow
 
     internal async Task SetTestSizeAsync(int width, int height)
     {
+        if (AppWindow.Presenter is OverlappedPresenter { State: not OverlappedPresenterState.Restored } presenter)
+        {
+            App.WriteStartupDiagnostic($"Restoring {presenter.State} test presenter before resize to {width} x {height}");
+            presenter.Restore();
+            await UntilAsync(() => presenter.State == OverlappedPresenterState.Restored, "restore test window before resizing");
+            await Task.Delay(170);
+            Root.UpdateLayout();
+        }
         var scale = Root.XamlRoot.RasterizationScale;
         // The title bar is extended into the client. Compensate using the actual XAML root.
         for (int pass = 0; pass < 3; pass++)
@@ -471,10 +561,19 @@ public sealed partial class MainWindow
             var dy = height - Root.ActualHeight;
             if (Math.Abs(dx) < 1 && Math.Abs(dy) < 1) break;
             var current = AppWindow.Size;
-            AppWindow.Resize(new SizeInt32(current.Width + (int)Math.Round(dx * scale),
-                current.Height + (int)Math.Round(dy * scale)));
-            await Task.Delay(170);
+            var target = new SizeInt32(current.Width + (int)Math.Round(dx * scale),
+                current.Height + (int)Math.Round(dy * scale));
+            var prior = Root.ActualSize;
+            AppWindow.Resize(target);
+            // Never apply a second correction to new HWND bounds using stale XAML measurements.
+            var wait = Stopwatch.StartNew();
+            while (Root.ActualSize == prior && wait.ElapsedMilliseconds < 1500)
+                await Task.Delay(25);
             Root.UpdateLayout();
+            App.WriteStartupDiagnostic($"Resize {pass + 1} to {width} x {height} DIP, " +
+                $"presenter={AppWindow.Presenter.Kind}/{(AppWindow.Presenter as OverlappedPresenter)?.State}, " +
+                $"target={target.Width}x{target.Height}px actual={AppWindow.Size.Width}x{AppWindow.Size.Height}px " +
+                $"root={Root.ActualSize} after {wait.ElapsedMilliseconds}ms");
         }
         await Task.Delay(260);
         Root.UpdateLayout();
@@ -483,24 +582,44 @@ public sealed partial class MainWindow
         App.WriteStartupDiagnostic($"Viewport {Root.ActualWidth:0} x {Root.ActualHeight:0} {Root.ActualTheme}");
     }
 
-    private async Task CheckGlassButtonAsync(ResourceDictionary palette)
+    private async Task CheckGlassButtonAsync(ResourceDictionary palette, FocusState? focusChange = null)
     {
         var button = WelcomeOpenButton;
         var face = FindChild<Border>(button, "Face")!;
+        var template = (FrameworkElement)VisualTreeHelper.GetChild(button, 0);
+        var group = VisualStateManager.GetVisualStateGroups(template).Single(g => g.Name == "CommonStates");
         var bounds = ViewBounds(button);
         var previous = FocusManager.GetFocusedElement(Root.XamlRoot) as Control;
         foreach (var (state, key) in new[] { ("Normal", "KoukeiActionFillBrush"), ("PointerOver", "KoukeiActionHoverBrush"),
                      ("Pressed", "KoukeiActionPressedBrush"), ("Disabled", "KoukeiDisabledActionBrush") })
         {
-            if (state == "Disabled") button.IsEnabled = false;
-            else Check(VisualStateManager.GoToState(button, state, false), $"open button enters {state}");
-            await Task.Delay(240);
+            if (state == "Disabled")
+            {
+                button.IsEnabled = false;
+                await UntilAsync(() => group.CurrentState?.Name == state, "native disabled state");
+            }
+            else
+            {
+                // Read the forced setters in this dispatch. The next focus or pointer
+                // event lets ButtonBase recompute CommonStates from the real input.
+                Check(VisualStateManager.GoToState(button, state, false), $"open button enters {state}");
+            }
+            Root.UpdateLayout();
+            Check(group.CurrentState?.Name == state, $"expected {state}, got {group.CurrentState?.Name}");
+            Check(UsesColor(face.Background, palette, key), $"{state} uses {key}");
+            Check(ViewBounds(button).Equals(bounds), $"{state} keeps button bounds");
             if (button.IsEnabled) CheckAccentButton(button, palette);
             else Check(UsesColor(face.BorderBrush, palette, "KoukeiQueueOutlineBrush"), "disabled button drops the glass rim");
-            Check(face.Background is SolidColorBrush brush && brush.Color == ((SolidColorBrush)palette[key]).Color &&
-                  ViewBounds(button).Equals(bounds), $"{state} uses {key} without moving");
+
+            if (state == "Pressed" && focusChange is { } focus)
+            {
+                Check(button.Focus(focus), $"focus open button via {focus}");
+                await UntilAsync(() => group.CurrentState?.Name is "Normal" or "PointerOver", "button resets synthetic press");
+                Check(ViewBounds(button).Equals(bounds), "focus change preserves open button bounds");
+            }
         }
         button.IsEnabled = true;
+        await UntilAsync(() => group.CurrentState?.Name != "Disabled", "button re-enabled");
         Check(button.UseSystemFocusVisuals && button.Focus(FocusState.Keyboard) && button.FocusState == FocusState.Keyboard,
             "open button retains keyboard focus visuals after re-enabling");
         previous?.Focus(FocusState.Programmatic);
@@ -522,7 +641,18 @@ public sealed partial class MainWindow
             byte[] pixels;
             for (var attempt = 0; ; attempt++)
             {
-                await bitmap.RenderAsync(target, width, height);
+                try { await bitmap.RenderAsync(target, width, height); }
+                catch (ArgumentException ex) when (attempt < 5 && ex.HResult == unchecked((int)0x80070057) &&
+                    width > 0 && height > 0 && target.IsLoaded && target.XamlRoot != null)
+                {
+                    // A flyout can still be replacing its composition surface after
+                    // the calibration chart is removed. Use the same bounded retry
+                    // as a transparent first frame, never accept a missing image.
+                    App.WriteStartupDiagnostic($"Waiting for a renderable surface of {name}");
+                    await Task.Delay(120);
+                    bitmap = new RenderTargetBitmap();
+                    continue;
+                }
                 var buffer = await bitmap.GetPixelsAsync();
                 pixels = new byte[buffer.Length];
                 using (var reader = DataReader.FromBuffer(buffer)) reader.ReadBytes(pixels);
@@ -679,7 +809,8 @@ public sealed partial class MainWindow
         ShowSettings();
         await Task.Delay(400);
         var page = (Pages.SettingsPage)SettingsFrame.Content;
-        var end = FindChild<Button>(page, "NoticesButton")!;
+        await page.VisitAsync("InputPage");
+        var end = FindChild<Button>(page, "ShortcutReset")!;
         var scroll = FindChild<ScrollViewer>(page, "SettingsScroll")!;
         scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
         await Task.Delay(250);
@@ -713,6 +844,15 @@ public sealed partial class MainWindow
 
 public sealed partial class VideoPlayerView
 {
+    internal async Task CheckResumeSubtitleAsync(bool select)
+    {
+        var subtitle = (await _player.GetTracksAsync()).Single(t => t.Type == VideoTrackType.Subtitle);
+        if (select)
+            await _playbackCoordinator.ChooseTrackAsync(_player.SessionId, VideoTrackType.Subtitle, subtitle, null);
+        else
+            Check(subtitle.IsSelected, "remembered subtitle selected on reopen");
+    }
+
     internal async Task WinUIRegressionVideoAsync()
     {
         await _player.SetPausedAsync(true);
@@ -769,6 +909,7 @@ public sealed partial class VideoPlayerView
         AttachToHost();
         await Task.Delay(260);
         Check(!_isMiniMode && _swapChainReference == lease && !lease.IsClosed, "same lease restored to full player");
+        Check(_playerChromeTimer.IsRunning, "hide timer restarts on return from mini mode");
         await VerifyVideoOptionsAsync();
         await EnterMiniModeAsync();
         await Task.Delay(300);
@@ -1002,7 +1143,8 @@ public sealed partial class VideoPlayerView
             Check(MiniMenuRetry.Visibility == Visibility.Visible && MiniMenuPlayPause.Visibility == Visibility.Collapsed &&
                 Fits(MiniPlayPauseButton) && MiniPlayPauseIcon.Glyph != glyph &&
                 AutomationProperties.GetName(MiniPlayPauseButton) == MiniMenuRetry.Text &&
-                Equals(ToolTipService.GetToolTip(MiniPlayPauseButton), MiniMenuRetry.Text) &&
+                Equals(ToolTipService.GetToolTip(MiniPlayPauseButton),
+                    string.Format(_resourceLoader.GetString("ShortcutHint"), MiniMenuRetry.Text, _shortcuts[ShortcutAction.PlayPause])) &&
                 !string.IsNullOrWhiteSpace(MiniStatusText.Text) && MiniStatusText.Visibility == Visibility.Visible &&
                 AutomationProperties.GetItemStatus(MiniPlayPauseButton) == MiniStatusText.Text &&
                 AutomationProperties.GetLiveSetting(MiniStatusText) == AutomationLiveSetting.Assertive,
@@ -1034,6 +1176,7 @@ public sealed partial class VideoPlayerView
     {
         ShowVolumeFlyout();
         await UntilAsync(() => VolumeFlyout.IsOpen && VolumeSlider.ActualHeight > 0, "video volume opened");
+        Check(!_playerChromeTimer.IsRunning, "open volume flyout stops the hide timer");
         var presenter = FindPresenter<FlyoutPresenter>(VolumeSlider);
         var saved = VolumeValueText.Text;
         try
@@ -1087,10 +1230,19 @@ public sealed partial class VideoPlayerView
     private async Task VerifyCinemaAsync()
     {
         SetPlayerChromeVisible(true);
+        Check(PlaybackSeekBar.Focus(FocusState.Pointer), "pointer focuses the timeline");
+        // The pointer leaves after a click, but WinUI keeps focus on the timeline.
+        ControlBar_PointerExited(ControlBar, null!);
+        Check(_playerChromeTimer.IsRunning, "pointer exit restarts the hide timer");
+        await Task.Delay(PlayerChromeAutoHideDelay + TimeSpan.FromMilliseconds(500));
+        Check(!_isPlayerChromeVisible && !ControlBar.IsHitTestVisible && !TitleBarChrome.IsHitTestVisible &&
+            ControlBar.Opacity == 0 && TitleBarChrome.Opacity == 0, "idle video hides pointer-focused transport and title");
+        Check(!IsControlBarInputSource(FocusManager.GetFocusedElement(XamlRoot)), "idle video returns focus to the canvas");
+        SetPlayerChromeVisible(true);
         await Task.Delay(240);
         Check(RootPanel.ActualTheme == ElementTheme.Dark && ControlBar.Background is SolidColorBrush,
             "video stage has its own dark controls");
-        Check(FindChild<Image>(AudioFallbackPanel) is { Width: 56, Height: 56 } logo && IsBrandIcon(logo.Source, small: false),
+        Check(FindChild<Image>(AudioFallbackPanel) is { Width: 56, Height: 56 } logo && IsBrandIcon(logo.Source, size: 56, dark: true),
             "video fallback uses the full 56 DIP sunset icon");
         var palette = ThemeHelper.Palette(ElementTheme.Dark);
         Check(new[] { ControlBar, PauseOverlayVisual, SeekPreviewPopup }.All(panel =>
@@ -1116,6 +1268,7 @@ public sealed partial class VideoPlayerView
             "video utility buttons suppress decorative edges");
         Check(PlayPauseButton.Focus(FocusState.Keyboard) && HasPlayerChromeKeyboardFocus(), "video keyboard focus guards chrome");
         await Task.Delay(180);
+        Check(!_playerChromeTimer.IsRunning, "keyboard focus stops the hide timer");
         CheckTimeAxis(CurrentTimeText, DurationText, PlaybackSeekBar);
         Check(PlaybackSeekBar.TrackSizeForTest == 4, "timeline rests at four DIP");
         PlaybackSeekBar.CheckHoverState();
@@ -1159,9 +1312,7 @@ public sealed partial class VideoPlayerView
         if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
             Check(AppWindow.TitleBar.ButtonForegroundColor?.A == 0, "theme refresh keeps hidden captions invisible");
         SetPlayerChromeVisible(true);
-        Check(PlaybackSeekBar.Focus(FocusState.Keyboard), "keyboard can focus timeline");
-        await Task.Delay(100);
-        Check(PlaybackSeekBar.TrackSizeForTest == 6 && HasPlayerChromeKeyboardFocus(), "timeline thickens to six DIP with keyboard focus");
+        await CheckTimelineFocusAsync();
         Check(PlaylistButton.Focus(FocusState.Keyboard), "focus queue before it folds");
         UpdateControlBarLayout(599 + 48, 520);
         Check(PlayerMoreButton.FocusState == FocusState.Keyboard && HasPlayerChromeKeyboardFocus(),
@@ -1255,6 +1406,7 @@ public sealed partial class SettingsPage
 {
     internal async Task CheckPreferencesAsync(MainWindow host)
     {
+        await VisitAsync("PlaybackPage");
         var session = _queue.Snapshot.SessionId;
         PrefRememberSpeed.IsOn = true;
         PrefSeekSeconds.SelectedIndex = 3;
@@ -1265,9 +1417,11 @@ public sealed partial class SettingsPage
             !string.IsNullOrWhiteSpace(AutomationProperties.GetName(PrefResumeVideo)), "playback preference names and session continuity");
         PrefResumeVideo.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
         await Task.Delay(420);
-        Check(PrefRememberSpeed.ActualWidth > 0 && PrefRememberSpeed.TransformToVisual(this)
-            .TransformPoint(new Point(PrefRememberSpeed.ActualWidth, 0)).X <= ActualWidth, "narrow settings leave room for switches");
         await host.CaptureShellAsync("settings-playback");
+        var edge = PrefRememberSpeed.TransformToVisual(this).TransformPoint(new Point(PrefRememberSpeed.ActualWidth, 0)).X;
+        Check(PrefRememberSpeed.ActualWidth > 0 && edge <= ActualWidth,
+            $"narrow settings leave room for switches (width={PrefRememberSpeed.ActualWidth:F1}, right={edge:F1}, page={ActualWidth:F1})");
+        await VisitAsync("MusicPage");
         Check(!PrefFixedExclusiveRate.IsOn && !PrefFixedExclusiveRate.IsEnabled, "exclusive conversion requires explicit gapless opt-in");
         PrefGapless.IsOn = true;
         await UntilAsync(() => PrefFixedExclusiveRate.IsEnabled, "gapless enables exclusive conversion preference");
@@ -1283,6 +1437,7 @@ public sealed partial class SettingsPage
         await UntilAsync(() => !_store.Current.FixedExclusiveRate, "restore native rate");
         PrefGapless.IsOn = false;
         await UntilAsync(() => !_store.Current.Gapless, "restore gapless default");
+        await VisitAsync("PlaybackPage");
         PrefTimer.SelectedIndex = 1;
         await UntilAsync(() => _queue.SleepMinutes == 15, "start timed pause from settings");
         PrefTimer.SelectedIndex = 4;
@@ -1290,9 +1445,11 @@ public sealed partial class SettingsPage
         PrefTimer.SelectedIndex = 0;
         await UntilAsync(() => _queue.SleepMinutes == 0 && _queue.Snapshot.SessionId == session,
             "cancel timer without changing the session");
+        await VisitAsync("TracksPage");
         PrefAudioLanguage.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.19 });
         await Task.Delay(500);
         await host.CaptureShellAsync("settings-tracks");
+        await VisitAsync("MusicPage");
         PrefLyricSize.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.19 });
         await Task.Delay(500);
         await host.CaptureShellAsync("settings-lyrics");
@@ -1306,8 +1463,15 @@ public sealed partial class SettingsPage
 
     internal async Task CheckChoicesAsync(MainWindow host)
     {
-        Check(AboutCard.HeaderIcon is ImageIcon icon && IsBrandIcon(icon.Source, small: true),
-            "about card uses the compact sunset icon");
+        await VisitAsync("AboutPage");
+        var dark = ActualTheme == ElementTheme.Dark && !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+        Check(AboutCard.HeaderIcon is ImageIcon { ActualWidth: 32, ActualHeight: 32 } icon &&
+              IsBrandIcon(icon.Source, size: 32, dark: dark) &&
+              FindChild<Border>(AboutCard, "Details") is { ActualWidth: > 0, ActualHeight: > 0 } details &&
+              details.TransformToVisual(this).TransformPoint(new Point(0, details.ActualHeight)).Y <= ActualHeight,
+            "about card shows the 32 DIP themed icon and keeps the version visible");
+        await host.CaptureShellAsync("settings-about");
+        await VisitAsync("GeneralPage");
         var choices = new[] { SystemThemeChoice, LightThemeChoice, DarkThemeChoice };
         var palette = ThemeHelper.Palette(ActualTheme);
         Check(UsesColor(AboutCard.Background, palette, "KoukeiFrostedGlassBrush") &&
@@ -1354,6 +1518,28 @@ public sealed partial class SettingsPage
 
 public sealed partial class AudioPlayerPage
 {
+    internal Task OpenTestAudioInfoAsync() => ShowAudioInfoAsync();
+
+    internal async Task VerifyDsdFlyoutAsync(string conversion)
+    {
+        OutputFlyout.ShowAt(OutputButton);
+        var control = (Controls.AudioOutputControl)((ScrollViewer)OutputFlyout.Content).Content;
+        await UntilAsync(() => control.IsLoaded && control.ShowsDsd(conversion), "output flyout identifies DSD conversion");
+        if (Environment.GetEnvironmentVariable("KOUKEI_DOP_CHECK") is not { Length: > 0 }) OutputFlyout.Hide();
+    }
+
+    internal async Task VerifyDopSelectionAsync(bool supported)
+    {
+        var control = (Controls.AudioOutputControl)((ScrollViewer)OutputFlyout.Content).Content;
+        var active = supported ? string.Format(_resources.GetString("AudioOutput_DopActive"), "DSD256", 705600)
+            : string.Format(_resources.GetString("AudioOutput_DsdFallback"), "DSD256", 1411200, 352800);
+        await control.SelectDopAsync(active);
+        await UntilAsync(() => _session.State.IsDoP == supported && SpeedButton.IsEnabled != supported &&
+            VolumeButton.IsEnabled != supported && Equals(SpeedButton.Content, "DoP") == supported,
+            "volume and speed controls reflect actual DSD output");
+        OutputFlyout.Hide();
+    }
+
     internal async Task VerifyOutputEntryAsync(MainWindow host, OutputFixture fixture)
     {
         await UntilAsync(() => _loaded && ActualWidth > 0, "isolated music page loaded");
@@ -1435,10 +1621,10 @@ public sealed partial class AudioPlayerPage
         var first = FindChild<TextBlock>((DependencyObject)LyricsList.ContainerFromIndex(0), "LyricText")!;
         var next = FindChild<TextBlock>((DependencyObject)LyricsList.ContainerFromIndex(1), "LyricText")!;
         CheckTimeAxis(PositionText, DurationText, SeekBar);
-        Check(first.FontSize == 22 && next.FontSize == 22 &&
+        Check(first.FontSize == 28 && next.FontSize == 28 &&
               first.FontFamily.Source.Contains("HarmonyOS_SansSC_Semibold.ttf") &&
               next.FontFamily.Source.Contains("HarmonyOS_SansSC_Regular.ttf"),
-            $"wide lyrics use 22 DIP and distinct faces, measured {first.FontSize} and {next.FontSize}");
+            $"wide lyrics use 28 DIP and distinct faces, measured {first.FontSize} and {next.FontSize}");
         var origin = MusicBounds(first).Left;
         Check(Math.Abs(MusicBounds(next).Left - origin) < 1, "lyric text starts on one axis");
         await _queue.SeekAbsoluteAsync(9);
@@ -1525,7 +1711,7 @@ public sealed partial class AudioPlayerPage
         var lyric = FindChild<TextBlock>((DependencyObject)LyricsList.ContainerFromIndex(_activeLine), "LyricText")!;
         Check(TrackTitle.FontSize == (wide ? 32 : 20) && PageTitle.FontSize == (wide ? 28 : 18)
               && TrackTitle.FontFamily.Source.Contains("Nunito-VF.ttf") && PageTitle.FontFamily.Source.Contains("Inter-VF.ttf")
-              && lyric.FontSize == (wide && PageBody.ActualHeight >= 360 ? 22 : 20),
+              && lyric.FontSize == (wide && PageBody.ActualHeight >= 360 ? 28 : 20),
               $"music type responds to available space, title {TrackTitle.FontSize}, lyric {lyric.FontSize}");
         Check(_compact != wide && (Grid.GetColumn(LyricsPanel) == 1) == wide,
             wide ? "short wide music page stays in two columns" : "compact music page stacks its content");
@@ -1554,6 +1740,19 @@ public sealed partial class VideoPlaybackOptionsControl
         Check(ShowSynchronization == active && (Synchronization.Visibility == Visibility.Visible) == active &&
             (ActualDecoder.Text == _text.GetString("VideoOptions_NoVideo")) != active,
             active ? "video session exposes timing with actual decoder" : "global settings explain that no video is playing");
+        var colors = _options.Current.VideoColor;
+        var preset = Array.IndexOf(PresetValues, colors.ToneMapping);
+        Check(ColorSection.Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(ColorStatusText.Text) &&
+            new[] { HdrMode, TonePreset, ToneMapping, HdrPeak, SubtitleWhite }.All(c => !string.IsNullOrWhiteSpace(AutomationProperties.GetName(c))) &&
+            !string.IsNullOrWhiteSpace(AutomationProperties.GetName(DynamicPeak)) && DynamicPeak.IsOn == (colors.PeakDetection == "yes") &&
+            HdrMode.SelectedIndex == (colors.ForceSdr ? 1 : 0) && HdrPeak.IsEnabled == !colors.ForceSdr &&
+            SubtitleWhite.IsEnabled == !colors.ForceSdr && SubtitleWhite.Items.Count == SubtitleWhiteValues.Length &&
+            SubtitleWhite.SelectedIndex == Array.IndexOf(SubtitleWhiteValues, colors.SubtitleWhiteNits) &&
+            TonePreset.Items.Count == PresetValues.Length && TonePreset.SelectedIndex ==
+                (preset >= 0 ? preset : PresetValues.Length - 1) &&
+            ToneMapping.Items.Count == ToneValues.Length && ToneMapping.SelectedIndex == Math.Max(0, Array.IndexOf(ToneValues, colors.ToneMapping)) &&
+            HdrPeak.Items.Count == PeakValues.Length && HdrPeak.SelectedIndex == Array.IndexOf(PeakValues, colors.PeakNits),
+            active ? "video color controls reflect saved preferences" : "global HDR controls expose labels, status and preferences");
         if (active && !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
             Check(FindChild<Border>(ResetDelaysButton, "GlassEdge") is
                     { Visibility: Visibility.Visible, BorderBrush: LinearGradientBrush },
@@ -1566,6 +1765,15 @@ public sealed partial class VideoPlaybackOptionsControl
 
 public sealed partial class AudioOutputControl
 {
+    internal async Task SelectDopAsync(string active)
+    {
+        await UntilAsync(() => IsLoaded && !_updating && !_busy && DsdSelector.IsEnabled, "exclusive DSD selector");
+        DsdSelector.SelectedIndex = (int)DsdOutputMode.Auto;
+        await UntilAsync(() => !_busy, "finish changing DSD output", 10000);
+        Check(ShowsDsd(active) && !OutputFailure.IsOpen, $"DSD output selected · {active}");
+        Check(_store.Load().DsdMode == DsdOutputMode.Auto, "persist DSD preference for selected device");
+    }
+    internal bool ShowsDsd(string conversion) => OutputDetails.Text.Contains("11289600 Hz") && OutputDetails.Text.Contains(conversion);
     internal bool IsDeviceChoiceAvailable => OutputFailure.IsOpen && _recovery == Recovery.ChooseDevice &&
         OutputRecoveryButton.IsEnabled && OutputRecoveryButton.ActualWidth > 0;
     internal bool IsOutputFailureVisible => OutputFailure.IsOpen;
@@ -1578,6 +1786,7 @@ public sealed partial class AudioOutputControl
         foreach (var (code, mode, expected) in new[]
         {
             (AudioOutputFailureCode.DeviceUnavailable, AudioOutputMode.Shared, Recovery.ChooseDevice),
+            (AudioOutputFailureCode.DoPUnavailable, AudioOutputMode.Exclusive, Recovery.Pcm),
             (AudioOutputFailureCode.SampleRateMismatch, AudioOutputMode.Exclusive, Recovery.Conversion),
             (AudioOutputFailureCode.FormatUnavailable, AudioOutputMode.Exclusive, Recovery.Shared),
             (AudioOutputFailureCode.FormatUnavailable, AudioOutputMode.Shared, Recovery.ChooseDevice),
@@ -1626,6 +1835,9 @@ namespace Koukei.UI.Controls
     public sealed partial class PlayerSeekBar
     {
         internal double TrackSizeForTest => TrackBackground.Height;
+
+        internal void PreviewAtFraction(double fraction) =>
+            RaisePreviewRequested(_trackStart + fraction * _trackWidth);
 
         internal void CheckHoverState()
         {

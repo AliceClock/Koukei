@@ -17,6 +17,7 @@ public sealed partial class VideoPlayerView
     private static readonly TimeSpan LoadingFeedbackMinimumVisibleDuration = TimeSpan.FromMilliseconds(180);
     private CancellationTokenSource? _loadingFeedbackCancellation;
     private DateTimeOffset? _loadingFeedbackShownAt;
+    private static WeakReference? s_lastView;
 
     // The coordinator owns the mixed queue and requests the selected file only.
     // UI operations share this gate with close, but never issue queue commands under it.
@@ -34,9 +35,15 @@ public sealed partial class VideoPlayerView
             await s_videoOperationGate.WaitAsync(cancellationToken);
             try
             {
-                var view = s_current is { _isClosed: false, _isClosing: false } current
-                    ? current
-                    : createVideoView();
+                if (s_current is not { _isClosed: false, _isClosing: false } view)
+                {
+                    // A retired XAML tree can stall the managed render thread
+                    // for several frames. Request background cleanup between sessions,
+                    // never while advancing the queue on a live view.
+                    if (s_lastView is { IsAlive: true })
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+                    view = createVideoView();
+                }
                 s_current = view;
                 await view.PlayAsync(selectedItem.Title, selectedItem.FilePath,
                     activationIntent, deferForegroundActivation, cancellationToken);
@@ -83,6 +90,7 @@ public sealed partial class VideoPlayerView
     // An explicit request for this video (当前播放, a queue pick): expand the tile, then come forward.
     private void ShowFullPlayer()
     {
+        if (_desktopVideo != null) RestoreDesktopVideo();
         if (_isMiniMode)
         {
             AttachToHost();
@@ -143,15 +151,18 @@ public sealed partial class VideoPlayerView
         PlaybackSeekBar.CancelSeek();
         _isSeeking = false;
         ResetSeekPreviewSession();
+        _previewStreamId = null;
         _currentMediaPath = filePath;
-        _currentVideoPixelWidth = 0;
-        _currentVideoPixelHeight = 0;
+        var mini = !_isActivated && _usesD3D11Composition ? Host.TakeSuspendedMini(activationIntent) : null;
+        _currentVideoPixelWidth = mini?.Width ?? 0;
+        _currentVideoPixelHeight = mini?.Height ?? 0;
         _shouldApplyInitialVideoSize = true;
         _chapterList = [];
         PlaybackSeekBar.SetChapters(Array.Empty<PlayerSeekBarChapter>());
         NotifyPlayerInteraction();
         ApplyPlaybackState(_playbackState with
         {
+            Network = null,
             Status = VideoPlaybackStatus.Loading,
             ErrorMessage = null,
             IsPaused = false,
@@ -167,7 +178,7 @@ public sealed partial class VideoPlayerView
         {
             // The first video takes over the main window's content; later ones reuse the view.
             // A video the user opens while the 小窗 tile shows brings the full player back.
-            AttachToHost();
+            AttachToHost(restoreMini: mini.HasValue);
         }
 
         if (activationIntent == PlayerActivationIntent.BackgroundContinuation)
@@ -185,9 +196,14 @@ public sealed partial class VideoPlayerView
             string[] playlist = [filePath];
             if (_usesD3D11Composition)
             {
+                // Resolve the current monitor before libmpv creates the renderer,
+                // including when playback is being restored after unlocking.
+                await UpdateVideoDisplayAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 var size = GetCompositionPixelSize();
                 await _player.PlayPlaylistWithD3D11CompositionAsync(
                     playlist, 0, size.Width, size.Height, cancellationToken);
+                if (_isMiniMode) await _player.SetFillOutputAsync(false, cancellationToken);
                 ScheduleCompositionSizeUpdate();
             }
             else
@@ -373,7 +389,9 @@ public sealed partial class VideoPlayerView
         }
 
         _isClosing = true;
+        StopDisplayUpdates();
         VideoOptionsFlyout.Hide();
+        _subtitlePanel?.Hide();
         CancelMiniInteraction();
         UpdatePauseOverlay(isPaused: false);
         CancelLoadingFeedback();
@@ -382,9 +400,7 @@ public sealed partial class VideoPlayerView
         _isSeeking = false;
         CancelForegroundActivationRequest(stopTaskbarFlash: true);
         ResetSeekPreviewSession();
-        _playerChromeAutoHideCancellation?.Cancel();
-        _playerChromeAutoHideCancellation?.Dispose();
-        _playerChromeAutoHideCancellation = null;
+        _playerChromeTimer.Stop();
 
         lock (_compositionResizeLock)
         {
@@ -423,7 +439,7 @@ public sealed partial class VideoPlayerView
     /// Shows the player in the main window (idempotent): it covers the window, title bar included,
     /// and takes over the caption area until it closes.
     /// </summary>
-    private void AttachToHost()
+    private void AttachToHost(bool restoreMini = false)
     {
         if (_isClosed || _isClosing)
         {
@@ -434,7 +450,10 @@ public sealed partial class VideoPlayerView
         var wasMini = _isMiniMode;
         _isAttached = true;
         _isActivated = true;
-        Host.ShowVideoView(this);
+        // Loaded can focus the main video panel. Set the tile state first so
+        // even the initial layout and swap-chain binding stay in mini mode.
+        if (restoreMini) PrepareMiniChrome();
+        Host.ShowVideoView(this, restoreMini);
         if (wasMini)
         {
             ExitMiniMode();
@@ -485,7 +504,7 @@ public sealed partial class VideoPlayerView
 
             _isAttached = false;
             _isMiniMode = false;
-            App.MainWindow?.HideVideoView(this);
+            App.MainWindow?.HideVideoView(this, _currentVideoPixelWidth, _currentVideoPixelHeight);
         }
     }
 
@@ -494,6 +513,8 @@ public sealed partial class VideoPlayerView
     private void OnViewClosed()
     {
         _isClosed = true;
+        DetachVideoPreferences();
+        StopDisplayUpdates();
         _pauseBadgeTimer.Tick -= PauseBadgeTimer_Tick;
         UpdatePauseOverlay(isPaused: false);
         DisposeMiniPlayer();
@@ -505,9 +526,9 @@ public sealed partial class VideoPlayerView
         // close gate is released only after this event handler has unwound.
         _closedCompletion.TrySetResult(true);
         ResetSeekPreviewSession();
-        _playerChromeAutoHideCancellation?.Cancel();
-        _playerChromeAutoHideCancellation?.Dispose();
-        _playerChromeAutoHideCancellation = null;
+        _playerChromeTimer.Stop();
+        _transcriptRead?.Cancel();
+        _playerChromeTimer.Tick -= PlayerChromeTimer_Tick;
         _openPlayerFlyouts.Clear();
         CancelPlayerChromeMotion();
         lock (_compositionResizeLock)
@@ -527,7 +548,8 @@ public sealed partial class VideoPlayerView
 
         ThemeHelper.ThemeChanged -= PlayerWindow_ThemeChanged;
         UnsubscribeSystemAppearanceEvents();
-        RootPanel.KeyDown -= PlayerWindow_RootPanelKeyDown;
+        _shortcuts.Changed -= ShortcutsChanged;
+        KeyDown -= PlayerWindow_KeyDown;
         _player.WindowStateChanged -= PlayerWindow_WindowStateChanged;
         _player.SwapChainChanged -= PlayerWindow_SwapChainChanged;
         _player.PlaybackStateChanged -= PlayerWindow_PlaybackStateChanged;
@@ -547,6 +569,7 @@ public sealed partial class VideoPlayerView
         ReleaseVideoQueueThumbnails();
         if (ReferenceEquals(s_current, this))
         {
+            s_lastView = new(this);
             s_current = null;
         }
 

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Koukei.Mpv.Interop;
 using LibMpv.Managed.Interop;
+using LibMpv.Managed.Rendering;
 
 namespace Koukei.Mpv;
 
@@ -16,11 +17,11 @@ public sealed class MpvThumbnailGenerator : IDisposable
     private static readonly TimeSpan FrameStepTimeout = TimeSpan.FromSeconds(2);
     private const int MaximumOutputDimension = 2048;
     private const int MaximumEncodedBytes = 32 * 1024 * 1024;
-    private const int MaximumRawBytes = MaximumOutputDimension * MaximumOutputDimension * 4;
     private const int MaximumBlankFrameScanCount = 240;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private MpvHandle _handle;
+    private MpvD3D11Renderer? _toneMapper;
     private bool _loadActive;
     private int _disposed;
 
@@ -29,13 +30,17 @@ public sealed class MpvThumbnailGenerator : IDisposable
         string outputPath,
         TimeSpan? position = null,
         int maximumDimension = 512,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        CreateAsync(filePath, outputPath, position, maximumDimension, SdrMapping.Auto, cancellationToken);
+
+    internal Task<string?> CreateAsync(string filePath, string outputPath, TimeSpan? position, int maximumDimension,
+        SdrMapping mapping, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
         ValidateDimension(maximumDimension);
         return RunAsync(token => CreateCore(Path.GetFullPath(filePath), Path.GetFullPath(outputPath),
-            position, maximumDimension, onlyAttachedPicture: false, token), cancellationToken);
+            position, maximumDimension, onlyAttachedPicture: false, token, mapping), cancellationToken);
     }
 
     public Task<byte[]?> ReadAttachedPictureAsync(
@@ -85,13 +90,17 @@ public sealed class MpvThumbnailGenerator : IDisposable
         {
             // Keep the inexpensive mpv context, but do not retain a file handle or decoder
             // between artwork requests (including cancellation and failed frame extraction).
-            try { StopAndReleaseFile(); }
+            try
+            {
+                StopAndReleaseFile();
+                if (_toneMapper is not null) ResetCore();
+            }
             finally { _gate.Release(); }
         }
     }
 
     private string? CreateCore(string filePath, string outputPath, TimeSpan? position,
-        int maximumDimension, bool onlyAttachedPicture, CancellationToken cancellationToken)
+        int maximumDimension, bool onlyAttachedPicture, CancellationToken cancellationToken, SdrMapping? mapping = null)
     {
         if (cancellationToken.IsCancellationRequested || !File.Exists(filePath)) return null;
         var filter = $"lavfi=[scale=w='min({maximumDimension},iw)':h='min({maximumDimension},ih)':force_original_aspect_ratio=decrease]";
@@ -106,6 +115,12 @@ public sealed class MpvThumbnailGenerator : IDisposable
             if (!LoadFile(filePath, cover.Id.ToString(CultureInfo.InvariantCulture), null, filter, cancellationToken)) return null;
         }
         if (!TryGetInt64("current-tracks/video/id", out _) || !WaitForFrame(cancellationToken)) return null;
+        if (attachedTrack is null && MpvRawFrame.NeedsToneMapping(_handle))
+        {
+            ResetCore();
+            EnsureInitialized(mapping ?? SdrMapping.Auto);
+            if (!LoadFile(filePath, "auto", position, filter, cancellationToken) || !WaitForFrame(cancellationToken)) return null;
+        }
 
         if (attachedTrack is null && position is null)
         {
@@ -196,72 +211,32 @@ public sealed class MpvThumbnailGenerator : IDisposable
         return false;
     }
 
-    private bool IsCurrentFrameBlank()
-    {
-        var pointers = new IntPtr[4];
-        var argv = IntPtr.Zero;
-        var result = default(MpvNode);
-        try
-        {
-            pointers[0] = Marshal.StringToCoTaskMemUTF8("screenshot-raw");
-            pointers[1] = Marshal.StringToCoTaskMemUTF8("video");
-            pointers[2] = Marshal.StringToCoTaskMemUTF8("bgra");
-            argv = Marshal.AllocCoTaskMem(pointers.Length * IntPtr.Size);
-            Marshal.Copy(pointers, 0, argv, pointers.Length);
-            Check(MpvNative.MpvCommandRet(_handle, argv, out result), "inspect thumbnail frame");
-            var width = ReadMapValue(result, "w").Int64;
-            var height = ReadMapValue(result, "h").Int64;
-            var stride = ReadMapValue(result, "stride").Int64;
-            var pixels = ReadMapValue(result, "data");
-            if (pixels.Format != MpvFormat.ByteArray || pixels.ByteArray == IntPtr.Zero ||
-                width <= 0 || height <= 0 || width > MaximumOutputDimension || height > MaximumOutputDimension ||
-                stride < width * 4 || stride > MaximumRawBytes / height)
-                throw new InvalidDataException("mpv returned an invalid thumbnail buffer.");
-            var bytes = Marshal.PtrToStructure<MpvByteArray>(pixels.ByteArray);
-            if (bytes.Data == IntPtr.Zero || bytes.Size < (nuint)(stride * height) || bytes.Size > MaximumRawBytes)
-                throw new InvalidDataException("mpv returned a truncated thumbnail buffer.");
+    private bool IsCurrentFrameBlank() =>
+        MpvRawFrame.Read(_handle, MaximumOutputDimension, IsBlank);
 
-            var metrics = new BlankFrameMetrics();
-            var horizontalStep = Math.Max(1, (int)width / 96);
-            var verticalStep = Math.Max(1, (int)height / 54);
-            for (var y = 0; y < height; y += verticalStep)
+    private static bool IsBlank(nint data, int width, int height, int stride)
+    {
+        var metrics = new BlankFrameMetrics();
+        var horizontalStep = Math.Max(1, (int)width / 96);
+        var verticalStep = Math.Max(1, (int)height / 54);
+        for (var y = 0; y < height; y += verticalStep)
+        {
+            metrics.StartRow();
+            for (var x = 0; x < width; x += horizontalStep)
             {
-                metrics.StartRow();
-                for (var x = 0; x < width; x += horizontalStep)
-                {
-                    var offset = checked((int)(y * stride + x * 4));
-                    var b = Marshal.ReadByte(bytes.Data, offset);
-                    var g = Marshal.ReadByte(bytes.Data, offset + 1);
-                    var r = Marshal.ReadByte(bytes.Data, offset + 2);
-                    metrics.Add((r + g + b) / 3, Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)));
-                }
+                var offset = checked((int)(y * stride + x * 4));
+                var b = Marshal.ReadByte(data, offset);
+                var g = Marshal.ReadByte(data, offset + 1);
+                var r = Marshal.ReadByte(data, offset + 2);
+                metrics.Add((r + g + b) / 3, Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)));
             }
-            return metrics.IsBlank();
         }
-        finally
-        {
-            if (result.Format != MpvFormat.None) MpvNative.MpvFreeNodeContents(ref result);
-            if (argv != IntPtr.Zero) Marshal.FreeCoTaskMem(argv);
-            foreach (var pointer in pointers) if (pointer != IntPtr.Zero) Marshal.FreeCoTaskMem(pointer);
-        }
+        return metrics.IsBlank();
     }
 
-    private static MpvNode ReadMapValue(MpvNode map, string key)
+    private void EnsureInitialized(SdrMapping? mapping = null)
     {
-        if (map.Format != MpvFormat.NodeMap || map.List == IntPtr.Zero) return default;
-        var list = Marshal.PtrToStructure<MpvNodeList>(map.List);
-        if (list.Num < 0 || list.Num > 32 || list.Keys == IntPtr.Zero || list.Value == IntPtr.Zero) return default;
-        for (var index = 0; index < list.Num; index++)
-        {
-            var pointer = Marshal.ReadIntPtr(list.Keys, index * IntPtr.Size);
-            if (Marshal.PtrToStringUTF8(pointer) == key)
-                return Marshal.PtrToStructure<MpvNode>(list.Value + index * Marshal.SizeOf<MpvNode>());
-        }
-        return default;
-    }
-
-    private void EnsureInitialized()
-    {
+        bool toneMap = mapping.HasValue;
         if (_handle.Handle != IntPtr.Zero) return;
         MpvNativeLibraryResolver.EnsureRegistered();
         MpvNativeLibraryResolver.ValidateRuntime();
@@ -270,7 +245,7 @@ public sealed class MpvThumbnailGenerator : IDisposable
         foreach (var (key, value) in new (string, string)[]
         {
             ("config", "no"), ("load-scripts", "no"), ("media-controls", "no"),
-            ("idle", "yes"), ("keep-open", "yes"), ("pause", "yes"), ("vo", "null"), ("ao", "null"),
+            ("idle", "yes"), ("keep-open", "yes"), ("pause", "yes"), ("vo", toneMap ? "libmpv" : "null"), ("ao", "null"),
             ("audio", "no"), ("sub", "no"), ("audio-display", "embedded-first"),
             ("cover-art-auto", "no"), ("sub-auto", "no"), ("audio-file-auto", "no"),
             ("input-default-bindings", "no"), ("input-vo-keyboard", "no"), ("osc", "no"),
@@ -279,7 +254,11 @@ public sealed class MpvThumbnailGenerator : IDisposable
             ("demuxer-max-back-bytes", "4MiB"), ("screenshot-jpeg-quality", "82"),
             ("screenshot-png-compression", "3"), ("screenshot-high-bit-depth", "no")
         }) Check(MpvNative.MpvSetOptionString(_handle, key, value), $"set thumbnail option {key}");
+        mapping?.ConfigureThumbnail((key, value) =>
+            Check(MpvNative.MpvSetOptionString(_handle, key, value), $"set thumbnail option {key}"));
         Check(MpvNative.MpvInitialize(_handle), "initialize thumbnail worker");
+        // mpv renders unscaled screenshots into a separate full thumbnail-sized target.
+        if (toneMap) _toneMapper = new MpvD3D11Renderer(_handle, 16, 16);
     }
 
     private bool TryGetInt64(string name, out long value)
@@ -323,6 +302,8 @@ public sealed class MpvThumbnailGenerator : IDisposable
     }
     private void ResetCore()
     {
+        _toneMapper?.Dispose();
+        _toneMapper = null;
         var handle = _handle;
         _handle = default;
         _loadActive = false;

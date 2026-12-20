@@ -11,7 +11,9 @@ public sealed record AudioPlaybackState(
     AudioPlaybackBackend Backend,
     string? ErrorMessage)
 {
+    internal Koukei.Mpv.NetworkStatus? Network { get; init; }
     public Guid SessionId { get; init; }
+    internal bool IsDoP { get; init; }
     public static AudioPlaybackState Empty { get; } = new(
         AudioPlaybackStatus.None,
         Position: 0,

@@ -100,6 +100,7 @@ public partial class App : Microsoft.UI.Xaml.Application
         var services = new ServiceCollection();
         services.AddSingleton(new PlaybackExchange(PlaybackExchange.DefaultRoot));
         services.AddSingleton(options);
+        services.AddSingleton(_ => new ShortcutProfiles(DataLocationHelper.UserDataLocation));
         services.AddSingleton<IPlayerOptions>(p => p.GetRequiredService<PlayerOptionStore>());
         services.AddSingleton(p => new PlayerHistory(p.GetRequiredService<PlaybackExchange>(), p.GetRequiredService<IPlayerOptions>(), DataLocationHelper.UserDataLocation));
         services.AddSingleton<IPlaybackHistory>(p => p.GetRequiredService<PlayerHistory>());
@@ -121,8 +122,9 @@ public partial class App : Microsoft.UI.Xaml.Application
         services.AddSingleton<IAudioPlaybackService>(p => p.GetRequiredService<MpvAudioPlaybackService>());
         services.AddSingleton<IAudioOutputService>(p => p.GetRequiredService<MpvAudioPlaybackService>());
         services.AddSingleton<AudioOutputServices>();
-        services.AddSingleton<IVideoPlaybackService>(p => new MpvVideoPlaybackService(p.GetRequiredService<HardwareDecodingPreferenceStore>().Load()));
-        services.AddSingleton<AudioLyricsPreferenceStore>();
+        services.AddSingleton<IVideoPlaybackService>(p => new MpvVideoPlaybackService(p.GetRequiredService<HardwareDecodingPreferenceStore>().Load(),
+            DataLocationHelper.UserDataLocation, DataLocationHelper.CacheLocation));
+        services.AddSingleton(_ => new AudioLyricsPreferenceStore(DataLocationHelper.UserDataLocation));
         services.AddSingleton<IVideoPreferences, VideoPreferenceStore>();
         services.AddSingleton<AudioPlayerSession>();
         services.AddTransient<VideoPlayerView>();

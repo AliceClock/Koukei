@@ -13,17 +13,26 @@
         whole window, so it is hidden: 打开文件 and the drop hint already name the shortcut.
     -->
     <Grid x:Name="Root" Background="{ThemeResource KoukeiCanvasBrush}" AllowDrop="True"
-          KeyboardAcceleratorPlacementMode="Hidden"
+          KeyboardAcceleratorPlacementMode="Hidden" PreviewKeyDown="Root_PreviewKeyDown"
           DragEnter="Root_DragOver" DragOver="Root_DragOver" Drop="Root_Drop"
           SizeChanged="Root_SizeChanged" ActualThemeChanged="Root_ActualThemeChanged">
         <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="U" Modifiers="Control" Invoked="Network_Invoked"/>
             <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="OpenFiles_Invoked"/>
         </Grid.KeyboardAccelerators>
         <Grid.Resources>
+            <DataTemplate x:Key="QueueSearchTemplate" x:DataType="local:QueueSearchRow">
+                <StackPanel MinHeight="48" Spacing="{StaticResource KoukeiSpace4}" VerticalAlignment="Center"
+                            AutomationProperties.Name="{x:Bind AccessibleName}" ToolTipService.ToolTip="{x:Bind Detail}">
+                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource KoukeiListTitleTextStyle}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{x:Bind Detail}" Style="{StaticResource KoukeiReadingTextStyle}" TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource KoukeiTextSecondaryBrush}"/>
+                </StackPanel>
+            </DataTemplate>
             <!-- Audio keeps square covers. Video previews retain the wider frame. -->
             <DataTemplate x:Key="FileRowTemplate" x:DataType="local:PlayerFileRow">
                 <Grid MinHeight="{StaticResource KoukeiHomeRowMinHeight}"
-                      AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Path}">
+                      AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind DisplayPath}">
                     <!-- Current item: soft accent plate plus an indicator line and a play glyph, never colour alone. -->
                     <Border Background="{ThemeResource KoukeiQueueCurrentBrush}" CornerRadius="{StaticResource KoukeiRadiusControl}"
                             Visibility="{x:Bind CurrentVisibility, Mode=OneWay}"/>
@@ -49,7 +58,7 @@
                             </controls:ArtworkPlaceholder>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace4}">
-                            <TextBlock Text="{x:Bind Title}" Style="{x:Bind helpers:QueueRowActions.TitleStyle(CurrentVisibility), Mode=OneWay}"/>
+                            <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{x:Bind helpers:QueueRowActions.TitleStyle(CurrentVisibility), Mode=OneWay}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}" Margin="{StaticResource KoukeiInlineStatusMargin}" Visibility="{x:Bind StatusVisibility}">
@@ -57,7 +66,7 @@
                                               Foreground="{ThemeResource KoukeiAccentBrush}" VerticalAlignment="Center"/>
                                     <TextBlock Text="{x:Bind Status, Mode=OneWay}" Style="{StaticResource KoukeiReadingTextStyle}" VerticalAlignment="Center"/>
                                 </StackPanel>
-                                <TextBlock Grid.Column="1" Text="{x:Bind Detail}" Style="{StaticResource KoukeiReadingTextStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{x:Bind Detail, Mode=OneWay}" Style="{StaticResource KoukeiReadingTextStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             </Grid>
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -97,7 +106,7 @@
             <Grid x:Name="TitleBarDragRegion" Background="Transparent">
                 <StackPanel x:Name="TitleBarBrand" Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace8}" Margin="{StaticResource KoukeiTitleBarBrandMargin}"
                             VerticalAlignment="Center" IsHitTestVisible="False">
-                    <Image x:Name="TitleBarIcon" Source="ms-appx:///Assets/Koukei-icon-small.svg" Width="{StaticResource KoukeiWorkspaceGlyphSize}" Height="{StaticResource KoukeiWorkspaceGlyphSize}"
+                    <Image x:Name="TitleBarIcon" Source="{ThemeResource KoukeiMicroIconSource}" Width="{StaticResource KoukeiWorkspaceGlyphSize}" Height="{StaticResource KoukeiWorkspaceGlyphSize}"
                            VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
                     <Image x:Name="TitleBarWordmark" Source="{ThemeResource KoukeiTitleBarWordmarkSource}"
                            Width="{StaticResource KoukeiTitleBarWordmarkWidth}" Height="{StaticResource KoukeiTitleBarWordmarkHeight}"
@@ -260,6 +269,7 @@
                                 <TextBlock x:Uid="PlayerHome_WelcomeOpenLabel" Style="{StaticResource KoukeiButtonLabelTextStyle}"/>
                             </StackPanel>
                         </Button>
+                        <Button x:Uid="WelcomeNetwork" AutomationProperties.AutomationId="WelcomeNetwork" Click="Network_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Center" />
                         <Button x:Uid="WelcomeFolder" Click="OpenFolder_Click" Style="{StaticResource KoukeiSubtleButtonStyle}" HorizontalAlignment="Center" />
                     </StackPanel>
                 </ScrollViewer>

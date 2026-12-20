@@ -24,7 +24,7 @@
                     </Grid.RowDefinitions>
                     <Grid>
                         <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace4}">
-                            <Image Source="ms-appx:///Assets/Koukei-icon-small.svg" Width="{StaticResource KoukeiSpace8}"
+                            <Image Source="{ThemeResource KoukeiMicroIconSource}" Width="{StaticResource KoukeiSpace8}"
                                    Height="{StaticResource KoukeiSpace8}" Visibility="{ThemeResource KoukeiTitleBarSvgVisibility}" />
                             <Border Width="{StaticResource KoukeiSpace24}" Height="{StaticResource KoukeiSpace4}" VerticalAlignment="Center"
                                     Background="{ThemeResource KoukeiTextPrimaryBrush}" CornerRadius="{StaticResource KoukeiRadiusSmall}" />

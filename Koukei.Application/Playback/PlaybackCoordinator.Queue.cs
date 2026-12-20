@@ -123,10 +123,14 @@ public sealed partial class PlaybackCoordinator
     public Task PlayQueueItemAsync(Guid queueEntryId, CancellationToken cancellationToken = default) =>
         SelectAndPlayAsync(() => _queue.Select(queueEntryId), cancellationToken, queueEntryId);
 
+    internal Task PlayInBackgroundAsync(Guid id) =>
+        SelectAndPlayAsync(() => _queue.Select(id), default, id, PlayerActivationIntent.BackgroundContinuation);
+
     private async Task SelectAndPlayAsync(
         Func<PlaybackQueueEntry?> select,
         CancellationToken cancellationToken,
-        Guid? requiredEntry = null)
+        Guid? requiredEntry = null,
+        PlayerActivationIntent intent = PlayerActivationIntent.UserInitiated)
     {
         ActivationRequest request;
         lock (_queueLock)
@@ -154,7 +158,7 @@ public sealed partial class PlaybackCoordinator
             RaisePlaybackQueueChanged();
             await ActivateItemAsync(
                 item,
-                PlayerActivationIntent.UserInitiated,
+                intent,
                 cancellationToken);
         }
         finally
@@ -243,13 +247,13 @@ public sealed partial class PlaybackCoordinator
         try
         {
             PlaybackQueueEntry? replacement = null;
-            bool queueIsEmpty;
+            bool stopPlayback;
             lock (_queueLock)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var removedCurrent = _queue.Current?.QueueEntryId == queueEntryId;
                 if (!_queue.Remove(queueEntryId)) return;
-                queueIsEmpty = _queue.IsEmpty;
+                stopPlayback = _queue.IsEmpty || (removedCurrent && replacement is null);
                 if (removedCurrent)
                 {
                     replacement = _queue.Current;
@@ -258,7 +262,7 @@ public sealed partial class PlaybackCoordinator
             }
 
             RaisePlaybackQueueChanged();
-            if (queueIsEmpty)
+            if (stopPlayback)
             {
                 await StopEnginesAsync();
             }
@@ -325,30 +329,62 @@ public sealed partial class PlaybackCoordinator
         }
     }
 
+    internal event EventHandler? LocalFilesUnavailable;
+
+    internal void MarkUnavailable(string path)
+    {
+        lock (_queueLock) if (!_queue.MarkUnavailable(path)) return;
+        RaisePlaybackQueueChanged();
+        LocalFilesUnavailable?.Invoke(this, EventArgs.Empty);
+    }
+
     private async Task<bool> NavigateCoreAsync(
         PlaybackNavigationDirection direction,
         PlayerActivationIntent activationIntent,
         CancellationToken cancellationToken)
     {
+        // Check the planned successor without moving the cursor or consuming shuffle history.
+        // Each missing path is retired once, including duplicates on disconnected drives.
         PlaybackQueueEntry? item;
-        var currentIndexChanged = false;
-        lock (_queueLock)
+        bool currentIndexChanged;
+        var skipped = false;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var previousIndex = _queue.CurrentIndex;
-            item = _queue.Navigate(direction);
-            currentIndexChanged = previousIndex != _queue.CurrentIndex;
-            if (item is not null)
+            while (true)
             {
-                InvalidateActivePlaybackNoLock();
+                cancellationToken.ThrowIfCancellationRequested();
+                PlaybackQueueEntry? candidate;
+                lock (_queueLock) candidate = _queue.PreviewNavigation(direction);
+                if (candidate is null) return false;
+                var available = !candidate.IsLocalFile || await Task.Run(() => File.Exists(candidate.FilePath), cancellationToken);
+                lock (_queueLock)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (_queue.PreviewNavigation(direction)?.QueueEntryId != candidate.QueueEntryId) continue;
+                    if (!available)
+                    {
+                        if (!_queue.MarkUnavailable(candidate.FilePath)) return false;
+                        skipped = true;
+                        continue;
+                    }
+                    var previousIndex = _queue.CurrentIndex;
+                    item = _queue.Navigate(direction);
+                    if (item is null) return false;
+                    currentIndexChanged = previousIndex != _queue.CurrentIndex;
+                    InvalidateActivePlaybackNoLock();
+                    break;
+                }
             }
         }
-
-        if (item is null)
+        finally
         {
-            return false;
+            if (skipped)
+            {
+                RaisePlaybackQueueChanged();
+                LocalFilesUnavailable?.Invoke(this, EventArgs.Empty);
+            }
         }
-        if (currentIndexChanged)
+        if (currentIndexChanged && !skipped)
         {
             RaisePlaybackQueueChanged();
         }

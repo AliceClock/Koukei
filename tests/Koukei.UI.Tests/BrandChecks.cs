@@ -41,9 +41,12 @@ internal static partial class WinUIRegression
         container.UpdateLayout();
     }
 
-    internal static bool IsBrandIcon(ImageSource? source, bool small) =>
-        source is SvgImageSource svg && svg.UriSource?.AbsolutePath ==
-            (small ? "/Assets/Koukei-icon-small.svg" : "/Assets/Koukei-icon.svg");
+    internal static bool IsBrandIcon(ImageSource? source, int size, bool dark)
+    {
+        var variant = size switch { <= 20 => "-micro", <= 32 => "-small", _ => "" };
+        return source is SvgImageSource svg && svg.UriSource?.AbsolutePath ==
+            $"/Assets/Koukei-icon{variant}{(dark ? "-dark" : "")}.svg";
+    }
 
     internal static bool UsesColor(Brush? brush, ResourceDictionary palette, string key) =>
         brush is SolidColorBrush actual && palette[key] is SolidColorBrush expected && actual.Color == expected.Color;
@@ -167,8 +170,9 @@ public sealed partial class MainWindow
 {
     private async Task CheckTitleBarIconAsync()
     {
-        Check(IsBrandIcon(TitleBarIcon.Source, small: true) && TitleBarIcon.Width == 20 && TitleBarIcon.Height == 20,
-            "title bar uses the compact 20 DIP sunset icon");
+        var dark = Root.ActualTheme == ElementTheme.Dark;
+        Check(IsBrandIcon(TitleBarIcon.Source, size: 20, dark: dark) && TitleBarIcon.Width == 20 && TitleBarIcon.Height == 20,
+            $"title bar uses the micro 20 DIP {Root.ActualTheme} icon");
         // A valid URI alone does not prove that WinUI can rasterize the exported SVG.
         var bitmap = new RenderTargetBitmap();
         await bitmap.RenderAsync(TitleBarIcon);
@@ -186,23 +190,23 @@ public sealed partial class MainWindow
             var alpha = pixels.ReadByte();
             if (alpha < 32) continue;
 
-            // Samples are premultiplied BGRA. Check the light-scattering shell, disc,
-            // the white play mark and the two berry-colored waves.
+            // Sample premultiplied BGRA inside each shape, away from the glass rims.
             var x = (i % bitmap.PixelWidth + 0.5) / bitmap.PixelWidth;
             var y = (i / bitmap.PixelWidth + 0.5) / bitmap.PixelHeight;
             var crimson = red - Math.Max(green, blue) > alpha * 0.3;
 
             hasGlass |= x is > 0.09 and < 0.15 && y is > 0.38 and < 0.51 &&
-                alpha is > 64 and < 150 && green > alpha * 0.55;
+                alpha is > 195 and < 247 && Math.Abs(green - blue) < 25 &&
+                (dark ? green < alpha * 0.38 : green > alpha * 0.72);
             hasSun |= x is > 0.26 and < 0.35 && y is > 0.27 and < 0.39 &&
-                alpha is > 140 and < 250 && crimson && red > alpha * 0.78;
+                alpha >= 245 && Math.Abs(red - blue) < 25 && (dark ? green < 110 : green > 210);
             hasPlaySymbol |= x is > 0.45 and < 0.58 && y is > 0.34 and < 0.44 &&
-                alpha >= 240 && red > 230 && green > 230 && blue > 230;
+                alpha >= 240 && crimson && (dark ? red > 225 && green > 85 : red > 130 && green < 65);
             hasUpperWave |= x is > 0.3 and < 0.4 && y is > 0.55 and < 0.63 && alpha > 175 && crimson && blue > green;
             hasLowerWave |= x is > 0.62 and < 0.72 && y is > 0.81 and < 0.88 && alpha > 145 && crimson && blue > green;
         }
         Check(hasGlass && hasSun && hasPlaySymbol && hasUpperWave && hasLowerWave,
-            "title bar renders the play symbol and two glass waves");
+            $"{Root.ActualTheme} icon rendered glass={hasGlass}, disc={hasSun}, play={hasPlaySymbol}, waves={hasUpperWave}/{hasLowerWave}");
     }
 
     private async Task CheckCrimsonHomeAsync(RecentFile recent)

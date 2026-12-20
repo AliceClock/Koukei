@@ -35,7 +35,7 @@ public static class LongTextToolTip
         var title = displayText?.Trim() ?? string.Empty;
         var fileName = string.IsNullOrWhiteSpace(filePath)
             ? string.Empty
-            : Path.GetFileName(filePath);
+            : Path.GetFileName(Koukei.Mpv.NetworkMedia.DisplayPath(filePath));
         if (string.IsNullOrWhiteSpace(fileName))
         {
             return title;

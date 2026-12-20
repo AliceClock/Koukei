@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using Koukei.Audio;
 using Koukei.Application.Playback;
 using Koukei.Video;
@@ -14,11 +15,13 @@ internal sealed class PlayerOptionStore : IPlayerOptions, IDisposable
 {
     private readonly string _file;
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _writers = new(1, 1);
     private readonly Timer _timer;
     private volatile PlayerOptions _current;
     private bool _dirty;
     private bool _disposed;
     public PlayerOptions Current => _current;
+    public int MusicSeekSeconds => Current.SeekSeconds is > 0 and var seconds ? seconds : 15;
     public event EventHandler? Changed;
     public event Action<Exception>? SaveFailed;
 
@@ -36,23 +39,44 @@ internal sealed class PlayerOptionStore : IPlayerOptions, IDisposable
         }
     }
 
-    public void Update(Func<PlayerOptions, PlayerOptions> change)
+    public async Task UpdateAsync(Func<PlayerOptions, PlayerOptions> change)
     {
-        lock (_gate)
+        if (await CommitAsync(change)) Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Keep edits in order, but let transport updates proceed during sharing
+    // conflicts. Each attempt uses the latest audio/video snapshot.
+    private async Task<bool> CommitAsync(Func<PlayerOptions, PlayerOptions>? change)
+    {
+        await _writers.WaitAsync().ConfigureAwait(false);
+        try
         {
-            var next = change(_current);
-            if (next == _current) return;
-            Save(next);
-            _current = next;
+            for (int delay = 15; ; delay *= 2)
+            {
+                lock (_gate)
+                {
+                    if (change == null && !_dirty) return false;
+                    var next = change == null ? _current : change(_current);
+                    if (change != null && next == _current) return false;
+                    try
+                    {
+                        Save(next);
+                        _current = next;
+                        return true;
+                    }
+                    catch (Exception ex) when (PreferenceFile.CanRetry(ex, _file, delay)) { }
+                }
+                await Task.Delay(delay).ConfigureAwait(false);
+            }
         }
-        Changed?.Invoke(this, EventArgs.Empty);
+        finally { _writers.Release(); }
     }
 
     // Progress events are frequent. Only actual changes to transport controls
     // schedule an atomic write, and never block playback on filesystem I/O.
     public void Observe(PlaybackSnapshot snapshot)
     {
-        if (snapshot.Audio is { Status: AudioPlaybackStatus.Playing or AudioPlaybackStatus.Paused } a &&
+        if (snapshot.Audio is { IsDoP: false, Status: AudioPlaybackStatus.Playing or AudioPlaybackStatus.Paused } a &&
             a.SessionId == snapshot.SessionId)
             Remember(true, new(a.Volume, a.IsMuted, a.Speed));
         else if (snapshot.Video is { Status: VideoPlaybackStatus.Playing or VideoPlaybackStatus.Paused } v &&
@@ -75,17 +99,30 @@ internal sealed class PlayerOptionStore : IPlayerOptions, IDisposable
     private void Save(PlayerOptions options)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-        File.WriteAllBytes(_file + ".tmp", JsonSerializer.SerializeToUtf8Bytes(options with
+        var staging = _file + ".tmp";
+        // Retain ownership until the atomic rename. A second instance cannot
+        // overwrite the staged bytes between serialization and replacement.
+        using var stream = new FileStream(staging, FileMode.Create, FileAccess.Write, FileShare.Delete);
+        try
         {
-            Audio = options.Audio.ForStartup(options), Video = options.Video.ForStartup(options)
-        }));
-        File.Move(_file + ".tmp", _file, true);
+            JsonSerializer.Serialize(stream, options with
+            {
+                Audio = options.Audio.ForStartup(options), Video = options.Video.ForStartup(options)
+            });
+            stream.Flush();
+            File.Move(staging, _file, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(staging);
+            throw;
+        }
         _dirty = false;
     }
 
     private void Flush()
     {
-        try { lock (_gate) if (_dirty) Save(_current); }
+        try { CommitAsync(null).GetAwaiter().GetResult(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SaveFailed?.Invoke(ex); }
     }
 

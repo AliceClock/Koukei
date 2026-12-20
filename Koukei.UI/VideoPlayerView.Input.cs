@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml.Media;
 using System;
 using System.Diagnostics;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace Koukei.UI;
@@ -15,14 +14,6 @@ namespace Koukei.UI;
 public sealed partial class VideoPlayerView
 {
     private const long MouseMoveIntervalMilliseconds = 16;
-    private const int VkTab = 0x09;
-    private const int VkEscape = 0x1B;
-    private const int VkShift = 0x10;
-    private const int VkControl = 0x11;
-    private const int VkMenu = 0x12;
-    private const int VkF = 0x46;
-    private const int VkQ = 0x51;
-
     private bool _isVideoMouseButtonDown;
     private long _lastMouseMoveTicks;
     private int _lastMouseMoveX = int.MinValue;
@@ -31,10 +22,16 @@ public sealed partial class VideoPlayerView
     private void HookCompositionInput()
     {
         RootPanel.Loaded += PlayerWindow_RootPanelLoaded;
+        RootPanel.Unloaded += (_, _) => StopDisplayUpdates();
         RootPanel.PointerMoved += PlayerWindow_RootPanelPointerMoved;
         RootPanel.PointerExited += PlayerWindow_RootPanelPointerExited;
         RootPanel.PointerPressed += PlayerWindow_RootPanelPointerPressed;
         RootPanel.PointerReleased += PlayerWindow_RootPanelPointerReleased;
+        RootPanel.PointerCaptureLost += (_, args) =>
+        {
+            if (_buttonDown != null && ReferenceEquals(args.OriginalSource, RootPanel)) CancelVideoClick();
+        };
+        RootPanel.PointerCanceled += (_, _) => { if (_buttonDown != null) CancelVideoClick(); };
         RootPanel.PointerWheelChanged += PlayerWindow_RootPanelPointerWheelChanged;
         RootPanel.RightTapped += PlayerWindow_RootPanelRightTapped;
         VideoPanel.SizeChanged += PlayerWindow_VideoPanelSizeChanged;
@@ -55,7 +52,7 @@ public sealed partial class VideoPlayerView
             {
                 _ = DispatcherQueue.TryEnqueue(() =>
                 {
-                    if (!_isClosed && _isWindowActive)
+                    if (!_isClosed && !_isClosing && _isWindowActive && !_isMiniMode && !HasActivePlayerInteraction)
                     {
                         _ = RootPanel.Focus(FocusState.Programmatic);
                     }
@@ -73,43 +70,10 @@ public sealed partial class VideoPlayerView
 
     private void PlayerWindow_RootPanelLoaded(object sender, RoutedEventArgs args)
     {
+        ScheduleDisplayUpdate();
         NotifyPlayerInteraction();
         FocusPlayerSurface();
         ScheduleCompositionSizeUpdate();
-    }
-
-    private void PlayerWindow_RootPanelKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (_isMiniMode)
-        {
-            HandleMiniKeyDown(args);
-            return;
-        }
-
-        NotifyPlayerInteraction();
-        if (args.Key == Windows.System.VirtualKey.Escape && _isFullScreen)
-        {
-            _ = SetFullScreenAsync(false);
-            args.Handled = true;
-            return;
-        }
-
-        if (!_usesD3D11Composition)
-        {
-            return;
-        }
-
-        if (args.Key == Windows.System.VirtualKey.Tab)
-        {
-            return;
-        }
-
-        if (IsControlBarInputSource(args.OriginalSource))
-        {
-            return;
-        }
-
-        args.Handled = HandleVideoKeyDown((int)args.Key);
     }
 
     private void PlayerWindow_RootPanelPointerMoved(object sender, PointerRoutedEventArgs args)
@@ -126,7 +90,7 @@ public sealed partial class VideoPlayerView
         }
 
         var input = CreateCompositionMouseInput(args, NativeMpvMouseInputKind.Move);
-        SendMpvMouseMove(input.X, input.Y, force: _isVideoMouseButtonDown);
+        MoveVideoPointer(input);
         args.Handled = true;
     }
 
@@ -143,7 +107,7 @@ public sealed partial class VideoPlayerView
             return;
         }
 
-        _ = SendMpvKeyPressAsync("MOUSE_LEAVE");
+        _ = SendMpvMouseLeaveAsync();
         args.Handled = true;
     }
 
@@ -174,9 +138,10 @@ public sealed partial class VideoPlayerView
 
         if (kind is NativeMpvMouseInputKind.LeftDown or NativeMpvMouseInputKind.RightDown or NativeMpvMouseInputKind.MiddleDown)
         {
-            _isVideoMouseButtonDown = true;
             var input = CreateCompositionMouseInput(args, kind);
-            _ = SendMpvMouseButtonAsync(input, GetMouseButtonKeyName(kind), isPressed: true);
+            if (kind == NativeMpvMouseInputKind.RightDown || args.Pointer.PointerDeviceType != PointerDeviceType.Mouse)
+                _ = SendMpvMouseButtonAsync(input, GetMouseButtonKeyName(kind), isPressed: true);
+            else SurfaceButtonDown(input);
         }
 
         args.Handled = true;
@@ -190,12 +155,10 @@ public sealed partial class VideoPlayerView
         }
 
         NotifyPlayerInteraction();
-        if (IsControlBarInputSource(args.OriginalSource))
+        if (_buttonDown == null && IsControlBarInputSource(args.OriginalSource))
         {
             return;
         }
-
-        RootPanel.ReleasePointerCapture(args.Pointer);
 
         var point = args.GetCurrentPoint(VideoPanel);
         var kind = point.Properties.PointerUpdateKind switch
@@ -208,10 +171,12 @@ public sealed partial class VideoPlayerView
 
         if (kind is NativeMpvMouseInputKind.LeftUp or NativeMpvMouseInputKind.RightUp or NativeMpvMouseInputKind.MiddleUp)
         {
-            _isVideoMouseButtonDown = false;
             var input = CreateCompositionMouseInput(args, kind);
-            _ = SendMpvMouseButtonAsync(input, GetMouseButtonKeyName(kind), isPressed: false);
+            if (kind == NativeMpvMouseInputKind.RightUp || args.Pointer.PointerDeviceType != PointerDeviceType.Mouse)
+                _ = SendMpvMouseButtonAsync(input, GetMouseButtonKeyName(kind), isPressed: false);
+            else SurfaceButtonUp(input);
         }
+        RootPanel.ReleasePointerCapture(args.Pointer);
 
         args.Handled = true;
     }
@@ -229,9 +194,9 @@ public sealed partial class VideoPlayerView
             return;
         }
 
-        var input = CreateCompositionMouseInput(args, NativeMpvMouseInputKind.VerticalWheel);
-        ShowVolumeFlyoutFromWheelInput();
-        _ = SendMpvMouseKeyPressAsync(input, input.WheelDelta > 0 ? "WHEEL_UP" : "WHEEL_DOWN");
+        var point = args.GetCurrentPoint(VideoPanel);
+        if (point.Properties.IsHorizontalMouseWheel) return;
+        SurfaceWheel(point.Properties.MouseWheelDelta, args.KeyModifiers);
         args.Handled = true;
     }
 
@@ -257,8 +222,9 @@ public sealed partial class VideoPlayerView
         NativeMpvMouseInputKind kind)
     {
         var point = args.GetCurrentPoint(VideoPanel);
-        var x = Math.Max(0, (int)Math.Round(point.Position.X * GetVideoCompositionScaleX()));
-        var y = Math.Max(0, (int)Math.Round(point.Position.Y * GetVideoCompositionScaleY()));
+        var x = (int)Math.Round(point.Position.X * GetVideoCompositionScaleX());
+        var y = (int)Math.Round(point.Position.Y * GetVideoCompositionScaleY());
+        if (_buttonDown == null) { x = Math.Max(0, x); y = Math.Max(0, y); }
 
         return new NativeMpvMouseInput(kind, x, y, point.Properties.MouseWheelDelta);
     }
@@ -267,7 +233,7 @@ public sealed partial class VideoPlayerView
     {
         for (var current = source as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
         {
-            if (ReferenceEquals(current, ControlBar) ||
+            if (ReferenceEquals(current, FinishPlacement) || ReferenceEquals(current, ControlBar) ||
                 ReferenceEquals(current, PlayerFeedback) ||
                 ReferenceEquals(current, TitleBarChrome))
             {
@@ -278,11 +244,15 @@ public sealed partial class VideoPlayerView
         return false;
     }
 
-    private bool HasPlayerChromeKeyboardFocus()
+    private UIElement? GetFocusedChromeElement()
     {
-        return RootPanel.XamlRoot is not null &&
-            IsControlBarInputSource(FocusManager.GetFocusedElement(RootPanel.XamlRoot));
+        if (RootPanel.XamlRoot is not { } root ||
+            FocusManager.GetFocusedElement(root) is not UIElement focused) return null;
+        return IsControlBarInputSource(focused) ? focused : null;
     }
+
+    private bool HasPlayerChromeKeyboardFocus() =>
+        GetFocusedChromeElement() is { FocusState: FocusState.Keyboard or FocusState.Programmatic };
 
     private static string GetMouseButtonKeyName(NativeMpvMouseInputKind kind)
     {
@@ -293,61 +263,6 @@ public sealed partial class VideoPlayerView
             NativeMpvMouseInputKind.MiddleDown or NativeMpvMouseInputKind.MiddleUp => "MBTN_MID",
             _ => "MBTN_LEFT"
         };
-    }
-
-    private bool HandleVideoKeyDown(int virtualKey)
-    {
-        if (_isClosed)
-        {
-            return true;
-        }
-
-        NotifyPlayerInteraction();
-        if (virtualKey == VkTab)
-        {
-            FocusPlayerControlFromNative(reverse: IsKeyDown(VkShift));
-            return true;
-        }
-
-        var hasModifier = HasMpvModifierKeyDown();
-        if (virtualKey == 0x4C && IsKeyDown(VkControl) && !IsKeyDown(VkMenu) && !IsKeyDown(VkShift))
-        {
-            _ = SetLoopAsync(null, null);
-            return true;
-        }
-        if (!hasModifier && virtualKey is 0x25 or 0x27 && CanSeekCurrentMedia())
-        {
-            var step = GetAdaptiveSeekSeconds(_playbackState.Duration);
-            _ = ExecutePlaybackCommandAsync(() => _player.SeekRelativeAsync(virtualKey == 0x25 ? -step : step));
-            return true;
-        }
-
-        if (!hasModifier && virtualKey == VkQ)
-        {
-            _ = CloseWithAnimationAsync();
-            return true;
-        }
-
-        if (!hasModifier && virtualKey == VkF)
-        {
-            _ = SetFullScreenAsync(!_isFullScreen);
-            return true;
-        }
-
-        if (!hasModifier && virtualKey == VkEscape && _isFullScreen)
-        {
-            _ = SetFullScreenAsync(false);
-            return true;
-        }
-
-        var keyName = GetMpvKeyName(virtualKey);
-        if (keyName is null)
-        {
-            return false;
-        }
-
-        _ = SendMpvKeyPressAsync(ApplyMpvKeyModifiers(virtualKey, keyName));
-        return true;
     }
 
     private void FocusPlayerControlFromNative(bool reverse)
@@ -379,21 +294,21 @@ public sealed partial class VideoPlayerView
         switch (input.Kind)
         {
             case NativeMpvMouseInputKind.Move:
-                SendMpvMouseMove(input.X, input.Y, force: _isVideoMouseButtonDown);
+                MoveVideoPointer(input);
                 break;
             case NativeMpvMouseInputKind.Leave:
-                _ = SendMpvKeyPressAsync("MOUSE_LEAVE");
+                _ = SendMpvMouseLeaveAsync();
                 break;
             case NativeMpvMouseInputKind.LeftDown:
-                _isVideoMouseButtonDown = true;
-                _ = SendMpvMouseButtonAsync(input, "MBTN_LEFT", isPressed: true);
+            case NativeMpvMouseInputKind.MiddleDown:
+                SurfaceButtonDown(input);
                 break;
             case NativeMpvMouseInputKind.LeftUp:
-                _isVideoMouseButtonDown = false;
-                _ = SendMpvMouseButtonAsync(input, "MBTN_LEFT", isPressed: false);
+            case NativeMpvMouseInputKind.MiddleUp:
+                SurfaceButtonUp(input);
                 break;
             case NativeMpvMouseInputKind.LeftDoubleClick:
-                _ = SendMpvMouseKeyPressAsync(input, "MBTN_LEFT_DBL");
+                SurfaceButtonDown(input with { Kind = NativeMpvMouseInputKind.LeftDown });
                 break;
             case NativeMpvMouseInputKind.RightDown:
                 _isVideoMouseButtonDown = true;
@@ -406,20 +321,16 @@ public sealed partial class VideoPlayerView
             case NativeMpvMouseInputKind.RightDoubleClick:
                 _ = SendMpvMouseKeyPressAsync(input, "MBTN_RIGHT_DBL");
                 break;
-            case NativeMpvMouseInputKind.MiddleDown:
-                _isVideoMouseButtonDown = true;
-                _ = SendMpvMouseButtonAsync(input, "MBTN_MID", isPressed: true);
-                break;
-            case NativeMpvMouseInputKind.MiddleUp:
-                _isVideoMouseButtonDown = false;
-                _ = SendMpvMouseButtonAsync(input, "MBTN_MID", isPressed: false);
-                break;
             case NativeMpvMouseInputKind.MiddleDoubleClick:
-                _ = SendMpvMouseKeyPressAsync(input, "MBTN_MID_DBL");
+                SurfaceButtonDown(input with { Kind = NativeMpvMouseInputKind.MiddleDown });
                 break;
             case NativeMpvMouseInputKind.VerticalWheel:
-                ShowVolumeFlyoutFromWheelInput();
-                _ = SendMpvMouseKeyPressAsync(input, input.WheelDelta > 0 ? "WHEEL_UP" : "WHEEL_DOWN");
+                var modifiers = Windows.System.VirtualKeyModifiers.None;
+                if (InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+                    modifiers |= Windows.System.VirtualKeyModifiers.Control;
+                if (InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+                    modifiers |= Windows.System.VirtualKeyModifiers.Shift;
+                SurfaceWheel(input.WheelDelta, modifiers);
                 break;
             case NativeMpvMouseInputKind.HorizontalWheel:
                 _ = SendMpvMouseKeyPressAsync(input, input.WheelDelta > 0 ? "WHEEL_RIGHT" : "WHEEL_LEFT");
@@ -427,15 +338,21 @@ public sealed partial class VideoPlayerView
         }
     }
 
-    private async Task SendMpvKeyPressAsync(string keyName)
+    private async Task SendMpvMouseLeaveAsync()
     {
         try
         {
-            await _player.SendKeyPressAsync(keyName);
+            await _player.SendKeyPressAsync("MOUSE_LEAVE");
         }
         catch
         {
         }
+    }
+
+    private void MoveVideoPointer(NativeMpvMouseInput input)
+    {
+        if (MoveSubtitlePointer(input)) return;
+        SendMpvMouseMove(input.X, input.Y, force: _isVideoMouseButtonDown);
     }
 
     private void SendMpvMouseMove(int x, int y, bool force)
@@ -493,83 +410,6 @@ public sealed partial class VideoPlayerView
         }
     }
 
-    private static string? GetMpvKeyName(int virtualKey)
-    {
-        if (virtualKey is >= 0x30 and <= 0x39)
-        {
-            return ((char)virtualKey).ToString();
-        }
-
-        if (virtualKey is >= 0x41 and <= 0x5A)
-        {
-            return char.ToLowerInvariant((char)virtualKey).ToString();
-        }
-
-        if (virtualKey is >= 0x60 and <= 0x69)
-        {
-            return ((char)('0' + virtualKey - 0x60)).ToString();
-        }
-
-        return virtualKey switch
-        {
-            0x08 => "BS",
-            0x09 => "TAB",
-            0x0D => "ENTER",
-            VkEscape => "ESC",
-            VkShift or VkControl or VkMenu => null,
-            0x20 => "SPACE",
-            0x21 => "PGUP",
-            0x22 => "PGDWN",
-            0x23 => "END",
-            0x24 => "HOME",
-            0x25 => "LEFT",
-            0x26 => "UP",
-            0x27 => "RIGHT",
-            0x28 => "DOWN",
-            0x2D => "INS",
-            0x2E => "DEL",
-            0x6A => "*",
-            0x6B => "+",
-            0x6C => ",",
-            0x6D => "-",
-            0x6E => ".",
-            0x6F => "/",
-            0xBA => ";",
-            0xBB => "+",
-            0xBC => ",",
-            0xBD => "-",
-            0xBE => ".",
-            0xBF => "/",
-            0xC0 => "`",
-            0xDB => "[",
-            0xDC => "\\",
-            0xDD => "]",
-            0xDE => "'",
-            _ => null
-        };
-    }
-
-    private static string ApplyMpvKeyModifiers(int virtualKey, string keyName)
-    {
-        var modifiedKeyName = keyName;
-        if (virtualKey != VkShift && IsKeyDown(VkShift))
-        {
-            modifiedKeyName = $"Shift+{modifiedKeyName}";
-        }
-
-        if (virtualKey != VkMenu && IsKeyDown(VkMenu))
-        {
-            modifiedKeyName = $"Alt+{modifiedKeyName}";
-        }
-
-        if (virtualKey != VkControl && IsKeyDown(VkControl))
-        {
-            modifiedKeyName = $"Ctrl+{modifiedKeyName}";
-        }
-
-        return modifiedKeyName;
-    }
-
     private static bool IsWithin(DependencyObject element, DependencyObject ancestor)
     {
         for (var current = element; current is not null; current = VisualTreeHelper.GetParent(current))
@@ -582,17 +422,4 @@ public sealed partial class VideoPlayerView
 
         return false;
     }
-
-    private static bool HasMpvModifierKeyDown()
-    {
-        return IsKeyDown(VkShift) || IsKeyDown(VkControl) || IsKeyDown(VkMenu);
-    }
-
-    private static bool IsKeyDown(int virtualKey)
-    {
-        return (GetKeyState(virtualKey) & 0x8000) != 0;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern short GetKeyState(int virtualKey);
 }

@@ -1,4 +1,5 @@
 using Koukei.Application.Models;
+using Koukei.Video;
 using Koukei.UI.Helpers;
 using Koukei.UI.Services;
 using Microsoft.UI.Xaml;
@@ -22,6 +23,25 @@ public sealed partial class VideoPlayerView
     private bool _isVideoQueueThumbnailWorkerRunning;
     private CancellationTokenSource? _videoQueueThumbnailCancellation;
     private long _videoQueueThumbnailBatchId;
+    private Koukei.Mpv.SdrMapping _queueMapping = Koukei.Mpv.SdrMapping.Auto;
+
+    private void VideoMappingChanged(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isClosed || _isClosing || _player is not IVideoColorOutput output) return;
+        var mapping = output.ColorStatus.Mapping;
+        if (_queueMapping == mapping) return;
+        _queueMapping = mapping;
+        CancelVideoQueueThumbnailLoading();
+        if (VideoPlaylistList.ItemsPanelRoot is not { } panel) return;
+        // Rebind only realized rows. Supplied artwork and audio covers keep their original pixels.
+        foreach (var row in panel.Children.OfType<ListViewItem>())
+        {
+            if (VideoPlaylistList.ItemFromContainer(row) is not PlayerQueueItem item) continue;
+            if (item.IsVideo && string.IsNullOrWhiteSpace(item.Metadata.ThumbnailPath)) item.ReleaseThumbnailSource();
+            if (item.ThumbnailSource == null && (item.IsVideo || !string.IsNullOrWhiteSpace(item.ThumbnailPath)))
+                QueueVideoQueueThumbnail(item);
+        }
+    });
 
     public ObservableCollection<PlayerQueueItem> PlaybackQueue { get; } = [];
 
@@ -331,13 +351,12 @@ public sealed partial class VideoPlayerView
     {
         try
         {
-            var thumbnailPath = item.ThumbnailPath;
+            var thumbnailPath = item.Metadata.EntryId == Guid.Empty ? item.ThumbnailPath : item.Metadata.ThumbnailPath;
             if (string.IsNullOrWhiteSpace(thumbnailPath) || !File.Exists(thumbnailPath))
             {
-                if (!item.IsVideo) return;
-                var output = PlayerArtworkCache.GetPath(item.FilePath, "poster");
-                thumbnailPath = File.Exists(output) ? output :
-                    await _thumbnailService.CreateVideoThumbnailAsync(item.FilePath, output, cancellationToken);
+                if (!item.IsVideo || Koukei.Mpv.NetworkMedia.IsKey(item.FilePath)) return;
+                var mapping = (_player as IVideoColorOutput)?.ColorStatus.Mapping ?? Koukei.Mpv.SdrMapping.Auto;
+                thumbnailPath = await PlayerArtworkCache.PosterAsync(_thumbnailService, item.FilePath, mapping, cancellationToken);
             }
 
             if (cancellationToken.IsCancellationRequested ||
@@ -410,7 +429,7 @@ public sealed partial class VideoPlayerView
     private async Task PlaySelectedPlaybackQueueItemAsync(PlayerQueueItem item)
     {
         if (!PlaybackQueue.Contains(item)) return;
-        await ExecutePlaybackCommandAsync(() => _playbackCoordinator.PlayQueueItemAsync(item.Metadata.EntryId));
+        await ExecutePlaybackCommandAsync(() => Host.PlayQueueEntryAsync(item.Metadata.EntryId));
     }
 
     private void QueueCommands_Click(object sender, RoutedEventArgs args) =>

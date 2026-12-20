@@ -14,6 +14,7 @@ public sealed record VideoPlaybackState(
     long PlaylistPosition,
     long PlaylistCount)
 {
+    internal Koukei.Mpv.NetworkStatus? Network { get; init; }
     public Guid SessionId { get; init; }
     public VideoPlaybackStatus Status { get; init; }
     public HardwareDecodingMode HardwareDecoding { get; init; } = HardwareDecodingMode.Auto;

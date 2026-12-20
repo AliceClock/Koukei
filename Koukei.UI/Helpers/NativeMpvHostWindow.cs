@@ -11,7 +11,7 @@ internal static class NativeMpvHostWindow
     private static readonly object ClassRegistrationLock = new();
     private static readonly object KeyDownHandlersLock = new();
     private static readonly object MouseInputHandlersLock = new();
-    private static readonly Dictionary<IntPtr, Func<int, bool>> KeyDownHandlers = [];
+    private static readonly Dictionary<IntPtr, Func<int, bool, bool>> KeyDownHandlers = [];
     private static readonly Dictionary<IntPtr, Action<NativeMpvMouseInput>> MouseInputHandlers = [];
     private static readonly WindowProcedure HostWindowProcedure = OnHostWindowMessage;
 
@@ -54,7 +54,7 @@ internal static class NativeMpvHostWindow
 
     public static IntPtr Create(
         IntPtr parentHwnd,
-        Func<int, bool>? keyDownHandler = null,
+        Func<int, bool, bool>? keyDownHandler = null,
         Action<NativeMpvMouseInput>? mouseInputHandler = null)
     {
         if (parentHwnd == IntPtr.Zero)
@@ -162,7 +162,7 @@ internal static class NativeMpvHostWindow
             WmMouseHWheel => NotifyWheelInput(hwnd, wParam, lParam, isHorizontal: true)
                 ? IntPtr.Zero
                 : DefWindowProc(hwnd, message, wParam, lParam),
-            WmKeyDown or WmSysKeyDown => NotifyKeyDown(hwnd, wParam)
+            WmKeyDown or WmSysKeyDown => NotifyKeyDown(hwnd, wParam, (lParam.ToInt64() & (1L << 30)) != 0)
                 ? IntPtr.Zero
                 : DefWindowProc(hwnd, message, wParam, lParam),
             WmChar or WmSysChar => IntPtr.Zero,
@@ -170,15 +170,15 @@ internal static class NativeMpvHostWindow
         };
     }
 
-    private static bool NotifyKeyDown(IntPtr hwnd, IntPtr virtualKey)
+    private static bool NotifyKeyDown(IntPtr hwnd, IntPtr virtualKey, bool repeat)
     {
-        Func<int, bool>? keyDownHandler;
+        Func<int, bool, bool>? keyDownHandler;
         lock (KeyDownHandlersLock)
         {
             KeyDownHandlers.TryGetValue(hwnd, out keyDownHandler);
         }
 
-        return keyDownHandler?.Invoke(virtualKey.ToInt32()) == true;
+        return keyDownHandler?.Invoke(virtualKey.ToInt32(), repeat) == true;
     }
 
     private static bool NotifyMouseInput(

@@ -11,6 +11,7 @@ public sealed class NativePlaybackTests
     [Trait("Category", "NativeIntegration")]
     public async Task CommandsUseRepliesAndEofKeepsTheOriginalSessionIdentity()
     {
+        var testToken = TestContext.Current.CancellationToken;
         var path = Path.Combine(Path.GetTempPath(), "koukei-native-" + Guid.NewGuid() + ".wav");
         WriteWave(path, 44100);
         var id = Guid.NewGuid();
@@ -22,8 +23,8 @@ public sealed class NativePlaybackTests
             session.EventReceived += (_, e) => { if (e.Id == MpvEventId.EndFile && e.EndReason == MpvEndFileReason.Eof) ended.TrySetResult(e); };
             using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.CommandAsync(cancelled.Token, "quit"));
-            await session.CommandAsync(default, "loadfile", path, "replace");
-            var e = await ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await session.CommandAsync(testToken, "loadfile", path, "replace");
+            var e = await ended.Task.WaitAsync(TimeSpan.FromSeconds(10), testToken);
             Assert.Equal(id, e.SessionId);
         }
         finally { File.Delete(path); }
@@ -31,6 +32,7 @@ public sealed class NativePlaybackTests
     [Fact]
     [Trait("Category", "DeviceIntegration")]
     [Trait("Category", "DeviceAcceptance")]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void WindowsDeviceEnumerationUsesStableWasapiEndpointIdentities()
     {
         using var catalog = new WindowsAudioOutputDeviceCatalog();

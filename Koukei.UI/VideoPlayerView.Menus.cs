@@ -19,7 +19,6 @@ namespace Koukei.UI;
 
 public sealed partial class VideoPlayerView
 {
-    private static readonly double[] PlaybackSpeedSteps = [0.5, 0.75, 1, 1.25, 1.5, 2];
     private static readonly string[] ExternalAudioTrackExtensions =
         [".mp3", ".flac", ".aac", ".ogg", ".wav", ".m4a", ".opus", ".wma", ".mka", ".ac3"];
     private static IReadOnlyList<string> ExternalSubtitleTrackExtensions =>
@@ -86,7 +85,7 @@ public sealed partial class VideoPlayerView
             }
         }
 
-        _playerChromeAutoHideCancellation?.Cancel();
+        _playerChromeTimer.Stop();
         SetPlayerChromeVisible(true);
     }
 
@@ -136,8 +135,16 @@ public sealed partial class VideoPlayerView
         {
             MenuFlyoutPresenterStyle = (Style)RootPanel.Resources["PlayerMenuStyle"]
         };
-        flyout.Opened += PlayerFlyout_Opened;
-        flyout.Closed += PlayerFlyout_Closed;
+        if (_isMiniMode)
+        {
+            flyout.Opened += MiniFlyout_Opened;
+            flyout.Closed += MiniFlyout_Closed;
+        }
+        else
+        {
+            flyout.Opened += PlayerFlyout_Opened;
+            flyout.Closed += PlayerFlyout_Closed;
+        }
         return flyout;
     }
 
@@ -160,19 +167,19 @@ public sealed partial class VideoPlayerView
         NotifyPlayerInteraction();
 
         var flyout = CreatePlayerMenuFlyout();
-        foreach (var speed in PlaybackSpeedSteps)
-        {
-            var selectedSpeed = speed;
-            var item = new ToggleMenuFlyoutItem
+        var session = _playbackState.SessionId;
+        PlaybackSpeedMenu.Populate(flyout.Items, _playbackState.Speed, true, _shortcuts,
+            speed => ExecutePlaybackCommandAsync(() => _playbackCoordinator.SetSpeedAsync(speed, session)),
+            () => ExecutePlaybackCommandAsync(async () =>
             {
-                Text = FormatPlaybackSpeed(selectedSpeed),
-                IsChecked = Math.Abs(_playbackState.Speed - selectedSpeed) < 0.01
-            };
-            item.Click += async (_, _) =>
-                await ExecutePlaybackCommandAsync(() => _player.SetSpeedAsync(selectedSpeed));
-            flyout.Items.Add(item);
-        }
-
+                _shortcutDialogOpen = true;
+                try
+                {
+                    if (await PlaybackSpeedMenu.EditAsync(this, _playbackState.Speed) is { } value)
+                        await _playbackCoordinator.SetSpeedAsync(value, session);
+                }
+                finally { _shortcutDialogOpen = false; }
+            }));
         flyout.ShowAt(anchor);
     }
 
@@ -201,6 +208,7 @@ public sealed partial class VideoPlayerView
     private async Task ShowTrackSelectionMenuAsync(Button anchor, VideoTrackType trackType)
     {
         NotifyPlayerInteraction();
+        var mini = _isMiniMode;
         anchor.IsEnabled = false;
 
         var session = _player.SessionId;
@@ -223,13 +231,10 @@ public sealed partial class VideoPlayerView
             }
         }
 
-        if (_isClosed || _isClosing)
-        {
-            return;
-        }
+        if (_isClosed || _isClosing || session != _player.SessionId || mini != _isMiniMode) return;
 
         var tracks = allTracks.Where(track => track.Type == trackType).ToList();
-        var selectedTrack = tracks.FirstOrDefault(track => track.IsSelected);
+        var selectedTrack = tracks.FirstOrDefault(track => track.IsSelected && !track.IsSecondary);
         var selectedName = selectedTrack is null
             ? GetTrackMenuText(
                 trackType == VideoTrackType.Audio ? "PlayerTrack_NotSelected" : "PlayerTrack_SubtitlesOff",
@@ -280,7 +285,8 @@ public sealed partial class VideoPlayerView
                 var item = new ToggleMenuFlyoutItem
                 {
                     Text = FormatTrackName(track, index + 1),
-                    IsChecked = track.IsSelected
+                    IsEnabled = !track.IsSecondary,
+                    IsChecked = track.IsSelected && !track.IsSecondary
                 };
 
                 item.Click += async (_, _) =>
@@ -301,11 +307,40 @@ public sealed partial class VideoPlayerView
         };
         addTrackItem.Click += async (_, _) => await PickAndAddExternalTrackAsync(trackType, session);
         flyout.Items.Add(addTrackItem);
+        if (trackType == VideoTrackType.Subtitle)
+        {
+            var link = new MenuFlyoutItem { Text = _resourceLoader.GetString("PlayerHome_NetworkSubtitleAdd") };
+            link.Click += async (_, _) => await OpenSubtitleUrlAsync(session);
+            flyout.Items.Add(link);
+        }
+        if (trackType == VideoTrackType.Subtitle && _player is IVideoTools)
+            AddSubtitleCommands(flyout, tracks, selectedTrack, session);
 
         flyout.ShowAt(anchor);
     }
 
-    private async Task PickAndAddExternalTrackAsync(VideoTrackType trackType, Guid session)
+    private async Task OpenSubtitleUrlAsync(Guid session)
+    {
+        NotifyPlayerInteraction();
+        var address = new TextBox { PlaceholderText = "https://", MaxLength = 16384, Header = "SRT, VTT, ASS, SSA" };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Content = address,
+            Title = _resourceLoader.GetString("PlayerHome_NetworkSubtitleUrl"),
+            PrimaryButtonText = _resourceLoader.GetString("PlayerHome_NetworkSubtitleAdd"),
+            CloseButtonText = _resourceLoader.GetString("PlayerSettings_Cancel")
+        };
+        try
+        {
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || _isClosed || _isClosing) return;
+            await _playbackCoordinator.AddStreamSubtitleAsync(session, address.Text);
+        }
+        catch (Koukei.Mpv.StreamException ex) { ShowCommandFailure(_resourceLoader.GetString("PlayerHome_Network" + ex.Reason)); }
+        catch (Exception) { ShowCommandFailure(_resourceLoader.GetString("PlayerHome_NetworkSubtitle")); }
+        finally { if (!_isClosed && !_isClosing) FocusPlayerSurface(); }
+    }
+
+    private async Task PickAndAddExternalTrackAsync(VideoTrackType trackType, Guid session, SubtitlePair? pair = null)
     {
         NotifyPlayerInteraction();
 
@@ -334,7 +369,10 @@ public sealed partial class VideoPlayerView
                 return;
             }
 
-            await ExecutePlaybackCommandAsync(() => _playbackCoordinator.ChooseTrackAsync(session, trackType, null, file.Path));
+            if (pair != null)
+                await ExecutePlaybackCommandAsync(() => _playbackCoordinator.ConfigureSubtitlesAsync(session, pair, file.Path));
+            else
+                await ExecutePlaybackCommandAsync(() => _playbackCoordinator.ChooseTrackAsync(session, trackType, null, file.Path));
         }
         catch (Exception ex) { ShowCommandFailure(ex.Message); }
         finally
@@ -369,33 +407,11 @@ public sealed partial class VideoPlayerView
         return string.IsNullOrWhiteSpace(value) ? fallback : value;
     }
 
-    private async void ScreenshotButton_Click(object sender, RoutedEventArgs args)
-    {
-        ScreenshotButton.IsEnabled = false;
-        MoreScreenshotItem.IsEnabled = false;
-        try
-        {
-            await ExecutePlaybackCommandAsync(async () =>
-            {
-                var session = _player.SessionId;
-                var path = await _player.ScreenshotAsync();
-                if (session == _player.SessionId) ShowScreenshotSaved(path);
-            });
-        }
-        finally
-        {
-            if (!_isClosed && !_isClosing)
-            {
-                ScreenshotButton.IsEnabled = true;
-                MoreScreenshotItem.IsEnabled = true;
-            }
-        }
-    }
-
     private void ShowScreenshotSaved(string path)
     {
         if (_isClosed || _isClosing || _isMiniMode) return;
         InfoBarFeedback.Resolve(PlaybackErrorBar, nameof(ShowCommandFailure));
+        ScreenshotFeedbackBar.ActionButton = OpenScreenshotButton;
         OpenScreenshotButton.Tag = path;
         ToolTipService.SetToolTip(OpenScreenshotButton, path);
         using var notice = InfoBarFeedback.Begin(ScreenshotFeedbackBar);
@@ -448,6 +464,7 @@ public sealed partial class VideoPlayerView
     {
         if (_isClosed || _isClosing || _isMiniMode) return;
         NotifyPlayerInteraction();
+        VideoOptionsScroll.Content ??= new VideoPlaybackOptionsControl { Name = "VideoOptions", ShowSynchronization = true };
         VideoOptionsFlyout.ShowAt(TitleBarRoot);
     }
 

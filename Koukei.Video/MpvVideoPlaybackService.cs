@@ -1,4 +1,4 @@
-﻿using Koukei.Mpv;
+using Koukei.Mpv;
 using Koukei.Mpv.Interop;
 using LibMpv.Managed.Interop;
 using LibMpv.Managed.Rendering;
@@ -25,6 +25,7 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
         "pause_indicator_lite.lua"
     };
 
+    private readonly SubtitleFiles _subtitleFiles;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<ulong, TaskCompletionSource<MpvError>> _pendingCommands = new();
     private readonly object _chapterLock = new();
@@ -68,10 +69,13 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
     public Task PrepareLoadAsync(bool startPaused, CancellationToken cancellationToken = default) =>
         ExecuteAsync(() =>
         {
+            _displayPause = null;
+            _pauseOwner = null;
             _startPaused = startPaused;
             if (_isInitialized && !_isShutdown)
             {
                 Property("ab-loop-a", "no");
+                ApplyTransform(new());
                 Property("ab-loop-b", "no");
                 if (_picture != new PictureControls()) ChangePicture(new());
                 Property("panscan", _display.Aspect == 2 ? "1" : "0");
@@ -81,7 +85,13 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
         }, cancellationToken);
 
     public MpvVideoPlaybackService(HardwareDecodingMode hardwareDecoding = HardwareDecodingMode.Auto)
+        : this(hardwareDecoding, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AliceClock", "Koukei"),
+            Path.Combine(Path.GetTempPath(), "Koukei")) { }
+
+    public MpvVideoPlaybackService(HardwareDecodingMode hardwareDecoding, string dataDirectory, string cacheDirectory)
     {
+        _subtitleFiles = new(Path.Combine(dataDirectory, "SubtitleEncodings"), Path.Combine(cacheDirectory, "SubtitleWork"));
+        _subtitleFiles.CleanStaleFiles();
         if (!Enum.IsDefined(hardwareDecoding)) throw new ArgumentOutOfRangeException(nameof(hardwareDecoding));
         _playbackState = VideoPlaybackState.Empty with { HardwareDecoding = hardwareDecoding };
     }
@@ -336,7 +346,8 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
         SetOption("idle", "yes");
         SetOption("keep-open", "yes");
         SetOption("input-default-bindings", "yes");
-        SetOption("input-vo-keyboard", "yes");
+        // Koukei routes keyboard commands. Keep mpv's mouse and wheel bindings.
+        SetOption("input-vo-keyboard", "no");
         ConfigureSidecarLoading();
         _ = TrySetOption("border", "no");
         _ = TrySetOption("title-bar", "no");
@@ -344,8 +355,7 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
         ConfigureBundledScripts();
         SetOption("terminal", "no");
         SetOption("msg-level", "all=warn");
-        SetOption("demuxer-max-bytes", "64MiB");
-        SetOption("demuxer-max-back-bytes", "16MiB");
+        ConfigureDemuxer();
 
         ThrowIfError("mpv initialize failed", MpvNative.MpvInitialize(_handle));
 
@@ -401,6 +411,15 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
         _ = TrySetOption("osd-level", "0");
         _ = TrySetOption("osd-on-seek", "no");
         _ = TrySetOption("load-stats-overlay", "yes");
+    }
+
+    private void ConfigureDemuxer()
+    {
+        // A track switch refreshes demux queues. Without seekable ranges an immediate
+        // seek can discard the first video keyframe and land one GOP too late.
+        SetOption("demuxer-seekable-cache", "yes");
+        SetOption("demuxer-max-bytes", "64MiB");
+        SetOption("demuxer-max-back-bytes", "16MiB");
     }
 
     private void ConfigureSidecarLoading()
@@ -591,6 +610,8 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
         CancelPendingCommands();
         CancelPendingFileLoad();
         StopEventLoop();
+        _displayPause = null;
+        ResetVideoColor();
 
         lock (_outputLifetimeLock)
         {
@@ -609,8 +630,12 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
             }
             _handle = default;
         }
+        _primaryLayer.Reset();
+        _secondaryLayer.Reset();
+        _subtitleFiles.Clear();
         _eventLoopHandle = default;
         _windowHandle = IntPtr.Zero;
+        _network = null;
         _currentFilePath = null;
         _hasRaisedPlaybackEndedForCurrentFile = false;
         _bundledScriptPaths.Clear();
@@ -625,6 +650,7 @@ public sealed partial class MpvVideoPlaybackService : IVideoPlaybackService, IAs
 
     private void CancelPendingCommands(Exception? exception = null)
     {
+        ResetSeek();
         foreach (var entry in _pendingCommands)
         {
             if (_pendingCommands.TryRemove(entry.Key, out var completion))

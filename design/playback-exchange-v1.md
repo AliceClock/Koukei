@@ -8,3 +8,20 @@ Sonar and Koukei exchange UTF-8 JSON files under `%USERPROFILE%\.koukei-sonar\ex
 4. Standalone files opened in Koukei are stored in the player's recent files. Only an entry that was handed off by Sonar can update a library part.
 
 The supported schema version is `1`. The protocol URI carries only an ID. See `Shared/PlaybackExchange.cs` for the wire records and validation.
+
+## Optional network handoff
+
+Local requests keep their original representation. A network entry carries an HTTP(S) URL in `path` and an explicit `network` object. Send the existing `title`, `entryId`, `kind` (1 video or 2 audio) and `positionTicks` on the item. A positive network start is exact, including the first five seconds. The optional fields below belong to `network`.
+
+| Field | Use |
+| --- | --- |
+| `autoDetect` | Probe opaque sources instead of relying on the supplied kind. |
+| `live` | Live video or internet radio, with no history seek. |
+| `userAgent`, `referer` | HTTP request context for this item. |
+| `headers` | String of additional HTTP header lines separated by LF. |
+| `subtitle` | Optional HTTP(S) text subtitle. Local sidecars remain in `subtitles`. |
+| `replaceRequestId` | ID of the original request owning the active network entry. |
+
+For a signed URL renewal send a **new** request ID with a single item, the same entry ID, original request ID in `replaceRequestId`, the new URL and any required headers. Append must be false. The player preserves the active item, position, pause state and original progress routing. A stale request cannot switch to a different item.
+
+The sender writes the request to the existing per-user exchange. Network credentials are visible in that file until consumption. Koukei replaces network paths with non-playable local placeholders and removes the network objects atomically before opening a connection. This leaves the association IDs readable by the v1 progress importer. Use a fresh request for another launch. The sender should remove unconsumed requests if activation fails and avoid putting sensitive content in display fields.

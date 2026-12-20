@@ -20,17 +20,29 @@
     <Using Include="Xunit" />
     <Compile Include="..\..\Shared\PlaybackExchange.cs" Link="PlaybackExchange.cs" />
     <Compile Include="..\AudioDeviceLease.cs;AudioDeviceCollection.cs" />
-    <Compile Include="PlayerOptionsTests.cs" />
-    <Compile Include="ProcessLoopback.cs;GaplessOutputTests.cs;ExclusiveSpliceTests.cs" />
+    <Compile Include="PlayerOptionsTests.cs;ShortcutTests.cs;SubtitleTests.cs;VideoPreferencesAdvancedTests.cs;LocalQueueTests.cs" />
+    <Compile Include="PlaybackEnhancementTests.cs;EmbeddedCaptionTests.cs" />
+    <Compile Include="LyricCalibrationTests.cs;LyricParsingTests.cs;TrackLyricsTests.cs;LyricPreferencesTests.cs" />
+    <Compile Include="LyricWordTests.cs;LyricExportTests.cs;LyricReadingTests.cs" />
+    <Compile Include="DesktopLyricPlacementTests.cs;..\..\Koukei.UI\Services\DesktopLyricPlacement.cs" />
+    <Compile Include="DesktopLyricFrameTests.cs;..\..\Koukei.UI\Services\DesktopLyricFrame.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\AudioLyricsPreferenceStore.cs;..\..\Koukei.UI\Services\AudioPlayerPageModel.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\PlaybackShortcuts.cs;..\..\Koukei.UI\Services\ShortcutStore.cs" />
+    <Compile Include="ProcessLoopback.cs;GaplessOutputTests.cs;ExclusiveSpliceTests.cs;CueOutputTests.cs" />
+    <Compile Include="HighResolutionOutputTests.cs" />
+    <Compile Include="DopOutputTests.cs" />
     <Compile Include="..\..\Koukei.UI\Services\PlayerOptionStore.cs;..\..\Koukei.UI\Services\PlayerHistory.cs" />
+    <Compile Include="..\..\Koukei.UI\Services\PreferenceFile.cs" />
     <Compile Include="AudioSessionTests.cs;EventCompletion.cs;NativePlaybackTests.cs;NativeVideoPlaybackTests.cs;PlaybackCoordinatorTests.cs;PlaybackQueueIdentityTests.cs;TempDirectory.cs;VersionPlaybackQueueTests.cs;WasapiPlaybackTests.cs;PlaybackExchangeTests.cs" />
-    <Compile Include="MpvMediaServicesTests.cs" />
+    <Compile Include="MpvMediaServicesTests.cs;NetworkMediaTests.cs" />
     <Compile Include="ExternalMpvIntegrationTests.cs" />
-    <Compile Include="StandardD3D11RenderingTests.cs" />
+    <Compile Include="StandardD3D11RenderingTests.cs;VideoSeekTests.cs;VideoPreviewTests.cs;VideoColorTests.cs;AdvancedHdrTests.cs" />
+    <Compile Include="VideoGpuLoadTests.cs" />
     <Compile Include="MiniVideoLayoutTests.cs" />
     <Compile Include="PlayerShutdownTests.cs" />
     <Compile Include="..\..\Koukei.UI\Services\PlayerShutdown.cs" Link="PlayerShutdown.cs" />
     <Compile Include="..\..\Koukei.UI\Helpers\MiniVideoLayout.cs" Link="MiniVideoLayout.cs" />
     <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Koukei.UI\Assets\HdrCalibration.mkv" Link="Fixtures\HdrCalibration.mkv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

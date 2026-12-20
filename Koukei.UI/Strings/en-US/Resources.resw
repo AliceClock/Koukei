@@ -4831,6 +4831,10 @@ Library value: {1}</value></data>
   <data name="AudioPage_QueueRepeatAll" xml:space="preserve"><value>Repeat all · The queue restarts after the last track</value></data>
   <data name="AudioPage_QueueShuffleRepeat" xml:space="preserve"><value>Shuffle · The queue reshuffles after the last track</value></data>
   <data name="AudioPage_More" xml:space="preserve"><value>More actions</value></data>
+  <data name="AudioPage_MiniPlayer" xml:space="preserve"><value>Mini player</value></data>
+  <data name="AudioPage_MiniPin" xml:space="preserve"><value>Always on top</value></data>
+  <data name="AudioPage_MiniExpand" xml:space="preserve"><value>Return to full player</value></data>
+  <data name="AudioPage_MiniClose" xml:space="preserve"><value>Close mini player and keep playing</value></data>
   <data name="AudioPage_Previous" xml:space="preserve"><value>Previous track</value></data>
   <data name="AudioPage_Next" xml:space="preserve"><value>Next track</value></data>
   <data name="AudioPage_Rewind" xml:space="preserve"><value>Back 15 seconds</value></data>
@@ -4861,7 +4865,7 @@ Library value: {1}</value></data>
   <data name="AudioPage_Follow" xml:space="preserve"><value>Return to current lyrics</value></data>
   <data name="AudioPage_ChooseLyrics" xml:space="preserve"><value>Choose local lyrics…</value></data>
   <data name="AudioPage_NoLyrics" xml:space="preserve"><value>No lyrics available</value></data>
-  <data name="AudioPage_NoLyricsBody" xml:space="preserve"><value>Choose a local LRC file, or reload from lyrics settings.</value></data>
+  <data name="AudioPage_NoLyricsBody" xml:space="preserve"><value>Choose a local LRC or TXT file, or reload from lyrics settings.</value></data>
   <data name="AudioPage_LoadingLyrics" xml:space="preserve"><value>Loading lyrics…</value></data>
   <data name="AudioPage_LyricsMissing" xml:space="preserve"><value>The selected lyrics file is unavailable</value></data>
   <data name="AudioPage_LyricsReadError" xml:space="preserve"><value>Could not read lyrics</value></data>
@@ -4875,7 +4879,29 @@ Library value: {1}</value></data>
   <data name="AudioPage_OffsetValue" xml:space="preserve"><value>Offset {0:+0.0;-0.0;0.0} s</value></data>
   <data name="AudioPage_Earlier" xml:space="preserve"><value>Lyrics 0.5 s earlier</value></data>
   <data name="AudioPage_Later" xml:space="preserve"><value>Lyrics 0.5 s later</value></data>
-  <data name="AudioPage_ResetOffset" xml:space="preserve"><value>Reset lyrics offset</value></data>
+  <data name="AudioPage_ResetOffset" xml:space="preserve"><value>Reset lyrics timing</value></data>
+  <data name="AudioPage_LyricSource" xml:space="preserve"><value>Lyrics source</value></data>
+  <data name="AudioPage_SameNameLyrics" xml:space="preserve"><value>Matching LRC file</value></data>
+  <data name="AudioPage_LyricEncoding" xml:space="preserve"><value>Lyrics file encoding</value></data>
+  <data name="AudioPage_TranslationEncoding" xml:space="preserve"><value>Translation file encoding</value></data>
+  <data name="AudioPage_EncodingAuto" xml:space="preserve"><value>Detect automatically</value></data>
+  <data name="AudioPage_EncodingUtf8" xml:space="preserve"><value>UTF-8</value></data>
+  <data name="AudioPage_EncodingUtf16Le" xml:space="preserve"><value>UTF-16 LE</value></data>
+  <data name="AudioPage_EncodingUtf16Be" xml:space="preserve"><value>UTF-16 BE</value></data>
+  <data name="AudioPage_EncodingGb18030" xml:space="preserve"><value>Simplified Chinese · GB18030</value></data>
+  <data name="AudioPage_EncodingBig5" xml:space="preserve"><value>Traditional Chinese · Big5</value></data>
+  <data name="AudioPage_EncodingShiftJis" xml:space="preserve"><value>Japanese · Shift JIS</value></data>
+  <data name="AudioPage_EncodingUnavailable" xml:space="preserve"><value>Unable to read these lyrics. Try another encoding.</value></data>
+  <data name="AudioPage_ApplyEncoding" xml:space="preserve"><value>Apply</value></data>
+  <data name="AudioPage_CancelEncoding" xml:space="preserve"><value>Cancel</value></data>
+  <data name="AudioPage_LyricRate" xml:space="preserve"><value>Timing scale {0:0.####}×</value></data>
+  <data name="AudioPage_AlignSelected" xml:space="preserve"><value>Align this line to now</value></data>
+  <data name="AudioPage_CalibrationStart" xml:space="preserve"><value>Set first timing point</value></data>
+  <data name="AudioPage_CalibrationEnd" xml:space="preserve"><value>Set second point and apply</value></data>
+  <data name="AudioPage_CalibrationStarted" xml:space="preserve"><value>First point at {0} · Set the second point on a later line</value></data>
+  <data name="AudioPage_CancelCalibration" xml:space="preserve"><value>Cancel two-point sync</value></data>
+  <data name="AudioPage_InvalidCalibration" xml:space="preserve"><value>Choose two lines at least {0} seconds apart in playback order. Timing must stay within 0.5–2× and the offset within ±30 seconds.</value></data>
+  <data name="AudioPage_OffsetTooLarge" xml:space="preserve"><value>This line is more than 30 seconds away. Check the lyrics and playback position.</value></data>
   <data name="AudioPage_Favorite" xml:space="preserve"><value>Favorite current audio</value></data>
   <data name="AudioPage_Unfavorite" xml:space="preserve"><value>Unfavorite current audio</value></data>
   <data name="AudioPage_Collection" xml:space="preserve"><value>Go to album or series</value></data>
@@ -5459,10 +5485,22 @@ Library value: {1}</value></data>
   <data name="AudioOutput_AllowConversion.Content" xml:space="preserve"><value>Convert sample rate this time</value></data>
   <data name="AudioOutput_DefaultDevice" xml:space="preserve"><value>System default</value></data>
   <data name="AudioOutput_Details" xml:space="preserve"><value>Device: {0} · {7}
-Source: {1} Hz · {2} effective bits · {3} channels
+Source: {1} Hz · {2}-bit · {3} channels
 Submitted to audio API: {4} Hz · {5} · {8} ch
 {6}</value></data>
-  <data name="AudioOutput_Processing" xml:space="preserve"><value>Software volume or speed processing enabled</value></data>
+  <data name="AudioPage_Dop" xml:space="preserve"><value>DoP passthrough at original speed. Use hardware volume.</value></data>
+  <data name="AudioOutput_Dsd.Header" xml:space="preserve"><value>DSD output</value></data>
+  <data name="AudioOutput_Dsd.Description" xml:space="preserve"><value>Select a specific exclusive device first. Use DoP only with a compatible DAC to avoid noise. Lower hardware volume first. DoP bypasses software volume. Auto falls back to PCM if negotiation fails.</value></data>
+  <data name="AudioOutput_DsdSelector.AutomationProperties.Name" xml:space="preserve"><value>DSD output</value></data>
+  <data name="AudioOutput_DsdPcm.Content" xml:space="preserve"><value>Convert to PCM</value></data>
+  <data name="AudioOutput_DsdAuto.Content" xml:space="preserve"><value>Auto (prefer DoP)</value></data>
+  <data name="AudioOutput_DsdStrict.Content" xml:space="preserve"><value>DoP only</value></data>
+  <data name="AudioOutput_DopActive" xml:space="preserve"><value>{0} · DoP passthrough · {1} Hz carrier · Use hardware volume</value></data>
+  <data name="AudioOutput_DsdFallback" xml:space="preserve"><value>DoP unavailable · {0} fallback to PCM · Decoded at {1} Hz · Output at {2} Hz</value></data>
+  <data name="AudioOutput_DopUnavailable" xml:space="preserve"><value>DoP unavailable. Check the device, exclusive format and mute status.</value></data>
+  <data name="AudioOutput_UsePcm" xml:space="preserve"><value>Use PCM this time</value></data>
+  <data name="AudioOutput_DsdToPcm" xml:space="preserve"><value>{0} decoded to {1} Hz PCM → {2} Hz PCM</value></data>
+  <data name="AudioOutput_Processing" xml:space="preserve"><value>Software audio processing enabled</value></data>
   <data name="AudioOutput_NoProcessing" xml:space="preserve"><value>No software volume or speed adjustment</value></data>
   <data name="AudioOutput_DetailsButton.AutomationProperties.Name" xml:space="preserve"><value>Audio output details</value></data>
   <data name="AudioOutput_DetailsButton.ToolTipService.ToolTip" xml:space="preserve"><value>Audio output details</value></data>
@@ -5742,6 +5780,60 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="VideoOptions_Decoder.AutomationProperties.Name" xml:space="preserve"><value>Hardware decoding mode</value></data>
   <data name="VideoOptions_Auto.Content" xml:space="preserve"><value>Automatic</value></data>
   <data name="VideoOptions_Software.Content" xml:space="preserve"><value>Software</value></data>
+  <data name="VideoOptions_HdrCard.Header" xml:space="preserve"><value>HDR output</value></data>
+  <data name="VideoOptions_HdrMode.AutomationProperties.Name" xml:space="preserve"><value>HDR output mode</value></data>
+  <data name="VideoOptions_ForceSdr.Content" xml:space="preserve"><value>Always SDR</value></data>
+  <data name="VideoOptions_GlobalHdr" xml:space="preserve"><value>HDR output for all videos</value></data>
+  <data name="VideoOptions_ColorDetails.Header" xml:space="preserve"><value>HDR details and calibration</value></data>
+  <data name="VideoOptions_Monitor.Header" xml:space="preserve"><value>Use a profile for this display</value></data>
+  <data name="VideoOptions_Profile.AutomationProperties.Name" xml:space="preserve"><value>Use separate HDR settings for this display</value></data>
+  <data name="VideoOptions_LocalHdr" xml:space="preserve"><value>HDR output for this display</value></data>
+  <data name="VideoOptions_ScreenInfo" xml:space="preserve"><value>{0} · Windows HDR {1}&#xA;Reported peak {2} · SDR white {3}</value></data>
+  <data name="VideoOptions_On" xml:space="preserve"><value>on</value></data>
+  <data name="VideoOptions_Off" xml:space="preserve"><value>off</value></data>
+  <data name="VideoOptions_Missing" xml:space="preserve"><value>Unknown</value></data>
+  <data name="VideoOptions_NoIdentity" xml:space="preserve"><value>Display identity unavailable. Using global settings.</value></data>
+  <data name="VideoOptions_QueryFailed" xml:space="preserve"><value>Display information is temporarily unavailable.</value></data>
+  <data name="VideoOptions_ReasonDisplayUnavailable" xml:space="preserve"><value>Display status unavailable. Using SDR tone mapping temporarily.</value></data>
+  <data name="VideoOptions_Metadata" xml:space="preserve"><value>Source　{0}&#xA;Mastering peak {1}&#xA;MaxCLL {2} · MaxFALL {3}</value></data>
+  <data name="VideoOptions_Native" xml:space="preserve"><value>Output　HDR10 · BT.2020 PQ · RGB10A2&#xA;Target {0} ({1}) · Tone mapping {3}&#xA;Text subtitle white {2}</value></data>
+  <data name="VideoOptions_Mapped" xml:space="preserve"><value>Output　SDR · BT.709 · BGRA8&#xA;Tone mapping {0}</value></data>
+  <data name="VideoOptions_Manual" xml:space="preserve"><value>manual</value></data>
+  <data name="VideoOptions_Reported" xml:space="preserve"><value>reported</value></data>
+  <data name="VideoOptions_Fallback" xml:space="preserve"><value>fallback</value></data>
+  <data name="VideoOptions_Drops" xml:space="preserve"><value>Dropped frames　Decoder {0} · Output {1}</value></data>
+  <data name="VideoOptions_Custom" xml:space="preserve"><value>Custom</value></data>
+  <data name="VideoOptions_CustomPeakRow.Header" xml:space="preserve"><value>Peak (100–10,000 nits)</value></data>
+  <data name="VideoOptions_CustomPeak.AutomationProperties.Name" xml:space="preserve"><value>Custom peak brightness in nits</value></data>
+  <data name="VideoOptions_ResetProfile.Content" xml:space="preserve"><value>Reset display to global settings</value></data>
+  <data name="VideoOptions_Calibration.Header" xml:space="preserve"><value>HDR calibration chart</value></data>
+  <data name="VideoOptions_ChartLoading" xml:space="preserve"><value>Loading chart…</value></data>
+  <data name="VideoOptions_ChartHdr" xml:space="preserve"><value>HDR10 · Target peak {0}</value></data>
+  <data name="VideoOptions_ChartSdr" xml:space="preserve"><value>SDR preview. HDR peak brightness cannot be evaluated.</value></data>
+  <data name="VideoOptions_ChartError" xml:space="preserve"><value>Could not load the chart. Collapse and reopen to retry.</value></data>
+  <data name="VideoOptions_ChartLegend.Text" xml:space="preserve"><value>Rows show near-black, grayscale, highlights and colors. The first three brighten left to right. Source highlights are 250, 300, 400, 500, 600, 700, 1000, 1500, 2000 and 4000 nits. Compare adjacent steps. Visual reference only.</value></data>
+  <data name="VideoOptions_ToneCard.Header" xml:space="preserve"><value>HDR to SDR</value></data>
+  <data name="VideoOptions_Tone.AutomationProperties.Name" xml:space="preserve"><value>HDR to SDR tone mapping</value></data>
+  <data name="VideoOptions_ToneValues" xml:space="preserve"><value>Automatic|Mobius|Reinhard|Hable|Clip</value></data>
+  <data name="VideoOptions_PeakCard.Header" xml:space="preserve"><value>HDR target peak</value></data>
+  <data name="VideoOptions_Peak.AutomationProperties.Name" xml:space="preserve"><value>HDR target peak brightness</value></data>
+  <data name="VideoOptions_SubWhiteCard.Header" xml:space="preserve"><value>HDR subtitle brightness</value></data>
+  <data name="VideoOptions_SubWhiteHint.Text" xml:space="preserve"><value>Automatic follows Windows SDR reference white up to 203 nits. Applies to plain text only. Original ASS styles and inline colors are preserved.</value></data>
+  <data name="VideoOptions_SubWhite.AutomationProperties.Name" xml:space="preserve"><value>Plain text subtitle brightness in HDR</value></data>
+  <data name="VideoOptions_Nits" xml:space="preserve"><value>{0} nits</value></data>
+  <data name="VideoOptions_HdrHint" xml:space="preserve"><value>Automatic follows Windows HDR settings and keeps SDR videos in SDR.</value></data>
+  <data name="VideoOptions_SourcePq" xml:space="preserve"><value>HDR (PQ)</value></data>
+  <data name="VideoOptions_SourceHlg" xml:space="preserve"><value>HDR (HLG)</value></data>
+  <data name="VideoOptions_SourceSdr" xml:space="preserve"><value>SDR</value></data>
+  <data name="VideoOptions_Primaries" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="VideoOptions_Depth" xml:space="preserve"><value>{0} · {1}-bit</value></data>
+  <data name="VideoOptions_HdrOutput" xml:space="preserve"><value>{0} → HDR10 · RGB10A2 · {1} nits target peak</value></data>
+  <data name="VideoOptions_SdrOutput" xml:space="preserve"><value>{0} → SDR · BGRA8</value></data>
+  <data name="VideoOptions_ReasonForcedSdr" xml:space="preserve"><value>Always SDR is selected. Tone mapping is active.</value></data>
+  <data name="VideoOptions_ReasonSystemSdr" xml:space="preserve"><value>HDR is off on this display. Tone mapping is active.</value></data>
+  <data name="VideoOptions_ReasonUnsupported" xml:space="preserve"><value>HDR10 is unavailable on this output. Using SDR tone mapping.</value></data>
+  <data name="VideoOptions_ReasonRenderFailed" xml:space="preserve"><value>HDR10 output failed. Switched to SDR.</value></data>
+  <data name="VideoOptions_ColorFailed" xml:space="preserve"><value>Couldn’t apply or save the display settings. Your previous settings were kept.</value></data>
   <data name="VideoOptions_GlobalDecoder" xml:space="preserve"><value>Hardware decoding for all videos</value></data>
   <data name="VideoOptions_NoVideo" xml:space="preserve"><value>Play a video to see the active decoder.</value></data>
   <data name="VideoOptions_ActualDecoder" xml:space="preserve"><value>Active hardware decoder: {0}</value></data>
@@ -5751,8 +5843,8 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="VideoOptions_SubtitleDelay.Header" xml:space="preserve"><value>Subtitle delay (seconds)</value></data>
   <data name="VideoOptions_SubtitleDelay.AutomationProperties.Name" xml:space="preserve"><value>Subtitle delay in seconds</value></data>
   <data name="VideoOptions_Reset.Content" xml:space="preserve"><value>Reset synchronization</value></data>
-  <data name="VideoOptions_Menu.Text" xml:space="preserve"><value>Decoding and synchronization…</value></data>
-  <data name="VideoOptions_Title" xml:space="preserve"><value>Decoding and sync</value></data>
+  <data name="VideoOptions_Menu.Text" xml:space="preserve"><value>Display, decoding and sync…</value></data>
+  <data name="VideoOptions_Title" xml:space="preserve"><value>Display, decoding and sync</value></data>
   <data name="VideoOptions_Close" xml:space="preserve"><value>Close</value></data>
   <data name="VideoOptions_OpenLocation" xml:space="preserve"><value>Open file location</value></data>
   <data name="PlayerWindow_ScreenshotSaved" xml:space="preserve"><value>Screenshot saved</value></data>
@@ -5833,23 +5925,23 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="PlayerHome_Description.Text" xml:space="preserve">
     <value>Your local media player</value>
   </data>
-  <data name="PlayerHome_NowPlaying.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerHome_NowPlaying.AutomationProperties.Name" xml:space="preserve">
     <value>Now playing</value>
   </data>
-  <data name="PlayerHome_NowPlaying.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerHome_NowPlaying.ToolTipService.ToolTip" xml:space="preserve">
     <value>Return to now playing</value>
   </data>
   <data name="PlayerHome_NowPlayingLabel.Text" xml:space="preserve">
     <value>Now playing</value>
   </data>
-  <data name="PlayerHome_Settings.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerHome_Settings.AutomationProperties.Name" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="PlayerHome_Settings.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerHome_Settings.ToolTipService.ToolTip" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="QueueItem_More.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>More actions for this item</value></data>
-  <data name="QueueItem_More.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>More actions</value></data>
+  <data name="QueueItem_More.AutomationProperties.Name" xml:space="preserve"><value>More actions for this item</value></data>
+  <data name="QueueItem_More.ToolTipService.ToolTip" xml:space="preserve"><value>More actions</value></data>
   <data name="QueueItem_Remove" xml:space="preserve"><value>Remove from queue</value></data>
   <data name="PlayerHome_InvalidRequest" xml:space="preserve"><value>The playback request could not be read. Open the file again.</value></data>
   <data name="PlayerHome_FilesUnavailable" xml:space="preserve"><value>No playable video or audio files found. Check the file location and format.</value></data>
@@ -5866,16 +5958,16 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="PlayerHome_Introduction.Text" xml:space="preserve">
     <value>Open your videos and music, or pick up where you left off.</value>
   </data>
-  <data name="PlayerHome_Open.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerHome_Open.AutomationProperties.Name" xml:space="preserve">
     <value>Open files</value>
   </data>
-  <data name="PlayerHome_Open.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerHome_Open.ToolTipService.ToolTip" xml:space="preserve">
     <value>Open video or audio (Ctrl+O)</value>
   </data>
   <data name="PlayerHome_OpenLabel.Text" xml:space="preserve">
     <value>Open files</value>
   </data>
-  <data name="PlayerHome_Tabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerHome_Tabs.AutomationProperties.Name" xml:space="preserve">
     <value>Playback views</value>
   </data>
   <data name="PlayerHome_RecentTab.Text" xml:space="preserve">
@@ -5887,7 +5979,7 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="PlayerHome_RecentHeading.Text" xml:space="preserve">
     <value>Recently played</value>
   </data>
-  <data name="PlayerHome_RecentList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerHome_RecentList.AutomationProperties.Name" xml:space="preserve">
     <value>Recently played</value>
   </data>
   <data name="PlayerHome_RecentEmpty.Text" xml:space="preserve">
@@ -5896,7 +5988,7 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="PlayerHome_QueueHeading.Text" xml:space="preserve">
     <value>Play queue</value>
   </data>
-  <data name="PlayerHome_QueueList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerHome_QueueList.AutomationProperties.Name" xml:space="preserve">
     <value>Play queue</value>
   </data>
   <data name="PlayerHome_QueueEmptyTitle.Text" xml:space="preserve">
@@ -6001,19 +6093,19 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="VideoOptions_SyncCard.Description" xml:space="preserve">
     <value>Negative values play earlier. Positive values play later.</value>
   </data>
-  <data name="PlayerHome_WelcomeOpenButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerHome_WelcomeOpenButton.AutomationProperties.Name" xml:space="preserve">
     <value>Open files</value>
   </data>
-  <data name="PlayerHome_WelcomeOpenButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerHome_WelcomeOpenButton.ToolTipService.ToolTip" xml:space="preserve">
     <value>Open video or audio (Ctrl+O)</value>
   </data>
   <data name="PlayerSettings_Title.Text" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="PlayerSettings_Back.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerSettings_Back.AutomationProperties.Name" xml:space="preserve">
     <value>Back</value>
   </data>
-  <data name="PlayerSettings_Back.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerSettings_Back.ToolTipService.ToolTip" xml:space="preserve">
     <value>Back (Alt+Left)</value>
   </data>
   <data name="PlayerSettings_AppearanceSection.Text" xml:space="preserve">
@@ -6025,7 +6117,7 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="PlayerSettings_ThemeCard.Description" xml:space="preserve">
     <value>Choose light, dark, or follow your Windows setting.</value>
   </data>
-  <data name="PlayerSettings_ThemeChoices.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerSettings_ThemeChoices.AutomationProperties.Name" xml:space="preserve">
     <value>App theme</value>
   </data>
   <data name="PlayerSettings_PlaybackSection.Text" xml:space="preserve">
@@ -6074,7 +6166,7 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
     <value>Clear recently played?</value>
   </data>
   <data name="PlayerSettings_HistoryConfirmBody" xml:space="preserve">
-    <value>This removes the recently played list and its resume positions. The current queue isn’t affected.</value>
+    <value>This clears recent files and resume positions for local and network media. The current queue isn’t affected.</value>
   </data>
   <data name="PlayerSettings_HistoryConfirmButton" xml:space="preserve">
     <value>Clear</value>
@@ -6114,25 +6206,25 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="AudioOutput_Idle" xml:space="preserve">
     <value>The output format appears here while audio is playing.</value>
   </data>
-  <data name="PlayerWindow_BackButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_BackButton.AutomationProperties.Name" xml:space="preserve">
     <value>Back to the in-app mini player</value>
   </data>
-  <data name="PlayerWindow_BackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerWindow_BackButton.ToolTipService.ToolTip" xml:space="preserve">
     <value>Back to the in-app mini player</value>
   </data>
-  <data name="PlayerWindow_MiniPlayer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniPlayer.AutomationProperties.Name" xml:space="preserve">
     <value>In-app video mini player</value>
   </data>
-  <data name="PlayerWindow_MiniExpand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniExpand.AutomationProperties.Name" xml:space="preserve">
     <value>Expand player</value>
   </data>
-  <data name="PlayerWindow_MiniExpand.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerWindow_MiniExpand.ToolTipService.ToolTip" xml:space="preserve">
     <value>Expand player</value>
   </data>
-  <data name="PlayerWindow_MiniClose.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniClose.AutomationProperties.Name" xml:space="preserve">
     <value>Close video</value>
   </data>
-  <data name="PlayerWindow_MiniClose.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerWindow_MiniClose.ToolTipService.ToolTip" xml:space="preserve">
     <value>Close video</value>
   </data>
   <data name="PlayerWindow_MiniTitle.Text" xml:space="preserve">
@@ -6141,37 +6233,37 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="PlayerWindow_MiniTime.Text" xml:space="preserve">
     <value>0:00 / 0:00</value>
   </data>
-  <data name="PlayerWindow_MiniPlayPause.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniPlayPause.AutomationProperties.Name" xml:space="preserve">
     <value>Play or pause</value>
   </data>
-  <data name="PlayerWindow_MiniPlayPause.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Play or pause (Space)</value>
+  <data name="PlayerWindow_MiniPlayPause.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Play or pause</value>
   </data>
-  <data name="PlayerWindow_MiniSeekBar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniSeekBar.AutomationProperties.Name" xml:space="preserve">
     <value>Mini player playback position</value>
   </data>
-  <data name="PlayerWindow_MiniSeekBar.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerWindow_MiniSeekBar.ToolTipService.ToolTip" xml:space="preserve">
     <value>Seek playback position</value>
   </data>
-  <data name="PlayerWindow_MiniVolume.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniVolume.AutomationProperties.Name" xml:space="preserve">
     <value>Adjust mini player volume</value>
   </data>
-  <data name="PlayerWindow_MiniVolume.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerWindow_MiniVolume.ToolTipService.ToolTip" xml:space="preserve">
     <value>Volume</value>
   </data>
-  <data name="PlayerWindow_MiniMute.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniMute.AutomationProperties.Name" xml:space="preserve">
     <value>Mute or unmute</value>
   </data>
-  <data name="PlayerWindow_MiniMute.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Mute or unmute (M)</value>
+  <data name="PlayerWindow_MiniMute.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Mute or unmute</value>
   </data>
-  <data name="PlayerWindow_MiniVolumeSlider.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniVolumeSlider.AutomationProperties.Name" xml:space="preserve">
     <value>Mini player volume</value>
   </data>
-  <data name="PlayerWindow_MiniMore.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+  <data name="PlayerWindow_MiniMore.AutomationProperties.Name" xml:space="preserve">
     <value>More mini player actions</value>
   </data>
-  <data name="PlayerWindow_MiniMore.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+  <data name="PlayerWindow_MiniMore.ToolTipService.ToolTip" xml:space="preserve">
     <value>More actions</value>
   </data>
   <data name="PlayerWindow_MiniMenuTitle.Text" xml:space="preserve">
@@ -6228,8 +6320,8 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="PlayerHome_WelcomeTitle.FontWeight" xml:space="preserve">
     <value>Bold</value>
   </data>
-  <data name="LocalQueueOptions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open folder and manage queue</value></data>
-  <data name="LocalQueueOptions.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Open folder and manage queue</value></data>
+  <data name="LocalQueueOptions.AutomationProperties.Name" xml:space="preserve"><value>Open folder and manage queue</value></data>
+  <data name="LocalQueueOptions.ToolTipService.ToolTip" xml:space="preserve"><value>Open folder and manage queue</value></data>
   <data name="WelcomeFolder.Content" xml:space="preserve"><value>Open folder</value></data>
   <data name="PlayerHome_QueueAdd" xml:space="preserve"><value>Add to queue</value></data>
   <data name="PlayerHome_Folder" xml:space="preserve"><value>Open folder</value></data>
@@ -6246,14 +6338,6 @@ Submitted to audio API: {4} Hz · {5} · {8} ch
   <data name="OptionsReset.Content" xml:space="preserve"><value>Reset</value></data>
   <data name="OptionsClean.Content" xml:space="preserve"><value>Remove missing files</value></data>
   <data name="OptionsKeys.Header" xml:space="preserve"><value>Keyboard shortcuts</value></data>
-  <data name="OptionsKeyText.Text" xml:space="preserve"><value>Ctrl+O    Open files
-Space    Play or pause video
-← / →    Seek in video
-F    Full screen
-Esc    Exit full screen
-Q    Close video
-Ctrl+L    Cancel A-B loop
-Enter    Play queue item or open its menu</value></data>
   <data name="OptionsGeneral.Text" xml:space="preserve"><value>General</value></data>
   <data name="OptionsVideo.Text" xml:space="preserve"><value>Video</value></data>
   <data name="OptionsTracks.Text" xml:space="preserve"><value>Subtitles and audio tracks</value></data>
@@ -6262,27 +6346,27 @@ Enter    Play queue item or open its menu</value></data>
   <data name="OptTimer.Header" xml:space="preserve"><value>Sleep timer</value></data>
   <data name="OptLanguage.Header" xml:space="preserve"><value>Language (restart required)</value></data>
   <data name="OptionsLanguageValues" xml:space="preserve"><value>System|简体中文|English</value></data>
-  <data name="OptRestoreQueue.Text" xml:space="preserve"><value>Restore local queue on startup</value></data>
-  <data name="OptRememberWindow.Text" xml:space="preserve"><value>Remember window size and position</value></data>
-  <data name="OptMinimizeOnClose.Text" xml:space="preserve"><value>Minimize on close (Shift+Close to quit)</value></data>
-  <data name="OptResumeVideo.Text" xml:space="preserve"><value>Resume videos</value></data>
-  <data name="OptResumeAudio.Text" xml:space="preserve"><value>Resume audio</value></data>
-  <data name="OptRememberVolume.Text" xml:space="preserve"><value>Remember volume and mute</value></data>
-  <data name="OptRememberSpeed.Text" xml:space="preserve"><value>Remember playback speed</value></data>
+  <data name="OptRestoreQueue.Header" xml:space="preserve"><value>Restore local queue on startup</value></data>
+  <data name="OptRememberWindow.Header" xml:space="preserve"><value>Remember window size and position</value></data>
+  <data name="OptMinimizeOnClose.Header" xml:space="preserve"><value>Minimize on close (Shift+Close to quit)</value></data>
+  <data name="OptResumeVideo.Header" xml:space="preserve"><value>Resume videos</value></data>
+  <data name="OptResumeAudio.Header" xml:space="preserve"><value>Resume audio</value></data>
+  <data name="OptRememberVolume.Header" xml:space="preserve"><value>Remember volume and mute</value></data>
+  <data name="OptRememberSpeed.Header" xml:space="preserve"><value>Remember playback speed</value></data>
   <data name="OptSeekSeconds.Header" xml:space="preserve"><value>Seek step</value></data>
   <data name="OptionsSeekSecondsValues" xml:space="preserve"><value>Auto|5 s|10 s|15 s|30 s|60 s</value></data>
   <data name="OptionsTimerValues" xml:space="preserve"><value>Off|15 min|30 min|60 min|End of item</value></data>
   <data name="OptAspect.Header" xml:space="preserve"><value>Default aspect ratio</value></data>
   <data name="OptionsAspectValues" xml:space="preserve"><value>Original|Fit|Fill|16∶9|4∶3</value></data>
-  <data name="OptNextEpisode.Text" xml:space="preserve"><value>Play later episodes in the same folder</value></data>
-  <data name="OptMiniOnBack.Text" xml:space="preserve"><value>Show mini player on back</value></data>
+  <data name="OptNextEpisode.Header" xml:space="preserve"><value>Play later episodes in the same folder</value></data>
+  <data name="OptMiniOnBack.Header" xml:space="preserve"><value>Show mini player on back</value></data>
   <data name="OptAudioLanguage.Header" xml:space="preserve"><value>Preferred audio language</value></data>
-  <data name="OptionsAudioLanguageValues" xml:space="preserve"><value>Auto|Chinese|English|Japanese|Korean|French|German|Spanish</value></data>
+  <data name="OptionsAudioLanguageValues" xml:space="preserve"><value>Auto|Chinese|English|Japanese|Korean|French|German|Spanish|Simplified Chinese|Traditional Chinese</value></data>
   <data name="OptSubtitleMode.Header" xml:space="preserve"><value>Subtitle mode</value></data>
   <data name="OptionsSubtitleModeValues" xml:space="preserve"><value>Auto|Preferred language|Off</value></data>
   <data name="OptSubtitleLanguage.Header" xml:space="preserve"><value>Preferred subtitle language</value></data>
-  <data name="OptionsSubtitleLanguageValues" xml:space="preserve"><value>Auto|Chinese|English|Japanese|Korean|French|German|Spanish</value></data>
-  <data name="OptAutoSubtitles.Text" xml:space="preserve"><value>Load matching subtitles</value></data>
+  <data name="OptionsSubtitleLanguageValues" xml:space="preserve"><value>Auto|Chinese|English|Japanese|Korean|French|German|Spanish|Simplified Chinese|Traditional Chinese</value></data>
+  <data name="OptAutoSubtitles.Header" xml:space="preserve"><value>Load matching subtitles</value></data>
   <data name="OptSubtitleSize.Header" xml:space="preserve"><value>Subtitle size</value></data>
   <data name="OptionsSubtitleSizeValues" xml:space="preserve"><value>32|42|55|68|80</value></data>
   <data name="OptSubtitlePosition.Header" xml:space="preserve"><value>Vertical position</value></data>
@@ -6295,10 +6379,46 @@ Enter    Play queue item or open its menu</value></data>
   <data name="OptionsLyricSizeValues" xml:space="preserve"><value>Auto|18|20|22|24|28|32</value></data>
   <data name="OptLyricAlignment.Header" xml:space="preserve"><value>Lyric alignment</value></data>
   <data name="OptionsLyricAlignmentValues" xml:space="preserve"><value>Left|Center|Right</value></data>
-  <data name="OptShowTranslation.Text" xml:space="preserve"><value>Show translated lyrics</value></data>
+  <data name="OptShowTranslation.Header" xml:space="preserve"><value>Show translated lyrics</value></data>
+  <data name="OptShowRomanization.Header" xml:space="preserve"><value>Show romanized lyrics</value></data>
+  <data name="OptShowRomanization.Description" xml:space="preserve"><value>Uses a matching .romaji.lrc or .roma.lrc file.</value></data>
+  <data name="OptHighlightLyricWords.Header" xml:space="preserve"><value>Highlight lyrics word by word</value></data>
+  <data name="OptHighlightLyricWords.Description" xml:space="preserve"><value>Requires an enhanced LRC with word timestamps. Other lyrics highlight by line.</value></data>
+  <data name="OptionsLyricsReading.Header" xml:space="preserve"><value>Lyric reading settings</value></data>
+  <data name="OptLyricFollowPosition.Header" xml:space="preserve"><value>Current line position</value></data>
+  <data name="OptSmoothLyricScrolling.Header" xml:space="preserve"><value>Smooth lyric scrolling</value></data>
+  <data name="OptSmoothLyricScrolling.Description" xml:space="preserve"><value>When Windows animations are off, lyrics jump directly to the current line.</value></data>
+  <data name="OptionsLyricFollowPositionValues" xml:space="preserve"><value>Upper · 25%|Default · 40%|Center · 50%</value></data>
+  <data name="OptLyricSpacing.Header" xml:space="preserve"><value>Lyric line spacing</value></data>
+  <data name="OptionsLyricSpacingValues" xml:space="preserve"><value>Default|+4|+8|+12</value></data>
+  <data name="OptLyricWeight.Header" xml:space="preserve"><value>Lyric font weight</value></data>
+  <data name="OptionsLyricWeightValues" xml:space="preserve"><value>Regular|Medium|Semibold</value></data>
+  <data name="OptLyricOpacity.Header" xml:space="preserve"><value>Inactive line opacity</value></data>
+  <data name="OptionsLyricOpacityValues" xml:space="preserve"><value>60%|70%|80%|90%|100%</value></data>
+  <data name="OptLyricCountdown.Header" xml:space="preserve"><value>Show a countdown during intros and interludes</value></data>
+  <data name="OptDesktopLyrics.Header" xml:space="preserve"><value>Show desktop lyrics</value></data>
+  <data name="OptDesktopLyrics.Description" xml:space="preserve"><value>Shows timed lyrics during music playback. Drag the lyrics to move them. They hide when a video starts.</value></data>
+  <data name="OptionsDesktopLyrics.Header" xml:space="preserve"><value>Desktop lyrics appearance and position</value></data>
+  <data name="OptDesktopLyricsMode.Header" xml:space="preserve"><value>Desktop lyrics layout</value></data>
+  <data name="OptDesktopLyricsMode.Description" xml:space="preserve"><value>Bilingual mode shows the translation when available, otherwise romanization.</value></data>
+  <data name="OptionsDesktopLyricsModeValues" xml:space="preserve"><value>Single line|Current and next lines|Bilingual</value></data>
+  <data name="OptDesktopLyricsTopmost.Header" xml:space="preserve"><value>Keep desktop lyrics on top</value></data>
+  <data name="OptDesktopLyricsLocked.Header" xml:space="preserve"><value>Lock desktop lyrics and allow clicks through</value></data>
+  <data name="OptDesktopLyricsLocked.Description" xml:space="preserve"><value>Clicks go to the window underneath. Turn this off here or unlock from the lyrics menu.</value></data>
+  <data name="OptDesktopLyricsFont.Header" xml:space="preserve"><value>Desktop lyrics font</value></data>
+  <data name="OptDesktopLyricsFontSize.Header" xml:space="preserve"><value>Desktop lyrics font size</value></data>
+  <data name="OptDesktopLyricsColor.Header" xml:space="preserve"><value>Desktop lyrics color</value></data>
+  <data name="OptDesktopLyricsOutline.Header" xml:space="preserve"><value>Outline desktop lyrics</value></data>
+  <data name="OptDesktopLyricsWidth.Header" xml:space="preserve"><value>Desktop lyrics width</value></data>
+  <data name="DesktopLyricsReset.Content" xml:space="preserve"><value>Reset desktop lyrics settings</value></data>
+  <data name="AudioPage_DesktopLyrics" xml:space="preserve"><value>Desktop lyrics</value></data>
+  <data name="AudioPage_LockDesktopLyrics" xml:space="preserve"><value>Lock and allow clicks through</value></data>
+  <data name="AudioPage_ResetDesktopLyricsPosition" xml:space="preserve"><value>Reset desktop lyrics position</value></data>
+  <data name="AudioPage_DesktopLyricsFailed" xml:space="preserve"><value>Could not show desktop lyrics. Check your settings and try again.</value></data>
+  <data name="AudioPage_DesktopLyricsWaiting" xml:space="preserve"><value>Desktop lyrics will appear automatically with timed lyrics.</value></data>
   <data name="OptReplayGain.Header" xml:space="preserve"><value>ReplayGain</value></data>
   <data name="OptionsReplayGainValues" xml:space="preserve"><value>Off|Track|Album</value></data>
-  <data name="OptRecordHistory.Text" xml:space="preserve"><value>Save recent files and resume positions</value></data>
+  <data name="OptRecordHistory.Header" xml:space="preserve"><value>Save recent files and resume positions</value></data>
   <data name="OptionsEqualizer" xml:space="preserve"><value>Equalizer</value></data>
   <data name="OptionsPreset" xml:space="preserve"><value>Presets</value></data>
   <data name="OptionsBands" xml:space="preserve"><value>Bass · 100 Hz|Mid · 1 kHz|Treble · 8 kHz</value></data>
@@ -6311,9 +6431,36 @@ Enter    Play queue item or open its menu</value></data>
   <data name="AudioPage_FineEarlier" xml:space="preserve"><value>Earlier by 0.1 s</value></data>
   <data name="AudioPage_FineLater" xml:space="preserve"><value>Later by 0.1 s</value></data>
   <data name="AudioPage_AlignNow" xml:space="preserve"><value>Align current line to playback</value></data>
+  <data name="ShortcutSearchLyrics" xml:space="preserve"><value>Find lyrics</value></data>
+  <data name="AudioPage_LyricCopied" xml:space="preserve"><value>Lyrics copied</value></data>
+  <data name="AudioPage_LyricCopyFailed" xml:space="preserve"><value>Could not copy lyrics. Try again.</value></data>
+  <data name="AudioPage_LyricExported" xml:space="preserve"><value>Lyrics exported</value></data>
+  <data name="AudioPage_LyricExportFailed" xml:space="preserve"><value>Could not export lyrics. Try another location.</value></data>
+  <data name="AudioPage_LyricExportProtected" xml:space="preserve"><value>Choose a new filename to keep the lyrics and media files intact.</value></data>
+  <data name="AudioPage_LyricFileLrc" xml:space="preserve"><value>LRC with original timing</value></data>
+  <data name="AudioPage_LyricFileCalibrated" xml:space="preserve"><value>LRC with adjusted timing</value></data>
+  <data name="AudioPage_LyricFileText" xml:space="preserve"><value>Plain text</value></data>
+  <data name="AudioPage_ExportLyrics" xml:space="preserve"><value>Export lyrics</value></data>
+  <data name="AudioPage_SearchLyrics" xml:space="preserve"><value>Find lyrics</value></data>
+  <data name="AudioPage_SearchHint" xml:space="preserve"><value>Find original text, translations or romanization</value></data>
+  <data name="AudioPage_NoMatches" xml:space="preserve"><value>No matching lyrics</value></data>
+  <data name="AudioPage_SearchCount" xml:space="preserve"><value>{0} / {1} · ↑ ↓ to browse, Enter to jump</value></data>
+  <data name="AudioPage_PlainSearchCount" xml:space="preserve"><value>{0} / {1} · ↑ ↓ to browse</value></data>
+  <data name="AudioPage_NextMatch" xml:space="preserve"><value>Next match</value></data>
+  <data name="AudioPage_PreviousMatch" xml:space="preserve"><value>Previous match</value></data>
+  <data name="AudioPage_CloseSearch" xml:space="preserve"><value>Close lyric search</value></data>
+  <data name="AudioPage_Countdown" xml:space="preserve"><value>Vocals in {0} s</value></data>
+  <data name="AudioPage_LoopLine" xml:space="preserve"><value>Loop this line</value></data>
+  <data name="AudioPage_StopLineLoop" xml:space="preserve"><value>Stop looping this line</value></data>
+  <data name="AudioPage_LineLoopActive" xml:space="preserve"><value>Looping one line</value></data>
+  <data name="AudioPage_LoopFailed" xml:space="preserve"><value>Could not change the lyric loop. Try again.</value></data>
+  <data name="AudioPage_CopyOriginal" xml:space="preserve"><value>Copy original</value></data>
+  <data name="AudioPage_CopyTranslation" xml:space="preserve"><value>Copy translation</value></data>
+  <data name="AudioPage_CopyTranslated" xml:space="preserve"><value>Copy original and translation</value></data>
+  <data name="AudioPage_RomanizationEncoding" xml:space="preserve"><value>Romanization file encoding</value></data>
   <data name="PlayerHome_TrackUnavailable" xml:space="preserve"><value>A requested audio or subtitle track is unavailable. Choose another in the playback menu.</value></data>
   <data name="VideoDeviceCard.Header" xml:space="preserve"><value>Video audio output</value></data>
-  <data name="VideoDeviceChoice.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video audio output device</value></data>
+  <data name="VideoDeviceChoice.AutomationProperties.Name" xml:space="preserve"><value>Video audio output device</value></data>
   <data name="VideoNavigate.Text" xml:space="preserve"><value>Navigate and loop</value></data>
   <data name="VideoJump.Text" xml:space="preserve"><value>Go to time</value></data>
   <data name="VideoChapters.Text" xml:space="preserve"><value>Chapters</value></data>
@@ -6324,10 +6471,463 @@ Enter    Play queue item or open its menu</value></data>
   <data name="VideoCancelLoop.Text" xml:space="preserve"><value>Clear A-B loop</value></data>
   <data name="VideoAspect.Text" xml:space="preserve"><value>Aspect ratio</value></data>
   <data name="VideoPicture.Text" xml:space="preserve"><value>Picture adjustments</value></data>
-  <data name="VideoTimeFormat" xml:space="preserve"><value>Seconds, mm:ss or hh:mm:ss</value></data>
+  <data name="VideoTimeFormat" xml:space="preserve"><value>Seconds, mm:ss or hh:mm:ss, e.g. 1:23.450</value></data>
   <data name="VideoGo" xml:space="preserve"><value>Go</value></data>
   <data name="VideoPictureLabels" xml:space="preserve"><value>Brightness|Contrast|Saturation|Hue</value></data>
-  <data name="OptGapless.Text" xml:space="preserve"><value>Gapless playback (experimental)</value></data>
-  <data name="GaplessDetails.Text" xml:space="preserve"><value>Preloads the next track in order. Disabled for shuffle and tracks with a resume point.</value></data>
-  <data name="OptFixedExclusiveRate.Text" xml:space="preserve"><value>For gapless exclusive playback, resample later tracks to the first track’s rate</value></data>
+  <data name="OptGapless.Header" xml:space="preserve"><value>Gapless playback (experimental)</value></data>
+  <data name="GaplessDetails.Text" xml:space="preserve"><value>Preloads in queue, shuffle or repeat order. Resume points and exclusive format changes may interrupt playback.</value></data>
+  <data name="OptFixedExclusiveRate.Header" xml:space="preserve"><value>For gapless exclusive playback, resample later tracks to the first track’s rate</value></data>
+  <data name="VideoUndoJump.Text" xml:space="preserve"><value>Undo seek</value></data>
+  <data name="VideoTranscript.Text" xml:space="preserve"><value>Transcript</value></data>
+  <data name="VideoCaptureClean.Text" xml:space="preserve"><value>Save video frame</value></data>
+  <data name="VideoCaptureSubtitles.Text" xml:space="preserve"><value>Save with subtitles</value></data>
+  <data name="VideoCopyClean.Text" xml:space="preserve"><value>Copy video frame</value></data>
+  <data name="VideoCopySubtitles.Text" xml:space="preserve"><value>Copy with subtitles</value></data>
+  <data name="VideoSaveAs.Text" xml:space="preserve"><value>Save frame as…</value></data>
+  <data name="VideoSaveAsSubtitles.Text" xml:space="preserve"><value>Save with subtitles as…</value></data>
+  <data name="VideoClipCopied" xml:space="preserve"><value>Copied to clipboard</value></data>
+  <data name="VideoSecondaryTrack" xml:space="preserve"><value>Secondary subtitles</value></data>
+  <data name="VideoSecondaryOff" xml:space="preserve"><value>Off</value></data>
+  <data name="VideoAddSecondary" xml:space="preserve"><value>Add secondary subtitle file…</value></data>
+  <data name="VideoSwapSubtitles" xml:space="preserve"><value>Swap subtitles</value></data>
+  <data name="VideoDualSync" xml:space="preserve"><value>Adjust dual subtitles</value></data>
+  <data name="VideoPrimaryOffset" xml:space="preserve"><value>Primary delay (s)</value></data>
+  <data name="VideoSecondaryOffset" xml:space="preserve"><value>Secondary delay (s)</value></data>
+  <data name="VideoSecondaryPosition" xml:space="preserve"><value>Secondary position (0 top, 100 bottom)</value></data>
+  <data name="VideoDualHint" xml:space="preserve"><value>Negative delays show subtitles earlier. Image and positioned subtitles may ignore placement.</value></data>
+  <data name="VideoApplyPair" xml:space="preserve"><value>Apply</value></data>
+  <data name="TranscriptSearch.PlaceholderText" xml:space="preserve"><value>Search loaded lines</value></data>
+  <data name="TranscriptSearch.AutomationProperties.Name" xml:space="preserve"><value>Search transcript</value></data>
+  <data name="TranscriptTrack.AutomationProperties.Name" xml:space="preserve"><value>Transcript track</value></data>
+  <data name="TranscriptList.AutomationProperties.Name" xml:space="preserve"><value>Loaded subtitle lines</value></data>
+  <data name="TranscriptPrimary.Content" xml:space="preserve"><value>Primary</value></data>
+  <data name="TranscriptSecondary.Content" xml:space="preserve"><value>Secondary</value></data>
+  <data name="TranscriptLoading" xml:space="preserve"><value>Loading subtitles…</value></data>
+  <data name="TranscriptUnavailable" xml:space="preserve"><value>Select a text subtitle track to view lines.</value></data>
+  <data name="TranscriptEmpty" xml:space="preserve"><value>No matching lines</value></data>
+  <data name="TranscriptLoaded" xml:space="preserve"><value>{0} lines loaded</value></data>
+  <data name="TranscriptCancelLoop" xml:space="preserve"><value>Stop repeating line</value></data>
+  <data name="TranscriptSrt" xml:space="preserve"><value>SubRip subtitles</value></data>
+  <data name="TranscriptPrevious.AutomationProperties.Name" xml:space="preserve"><value>Previous line</value></data>
+  <data name="TranscriptPrevious.ToolTipService.ToolTip" xml:space="preserve"><value>Previous line</value></data>
+  <data name="TranscriptNext.AutomationProperties.Name" xml:space="preserve"><value>Next line</value></data>
+  <data name="TranscriptNext.ToolTipService.ToolTip" xml:space="preserve"><value>Next line</value></data>
+  <data name="TranscriptRepeat.AutomationProperties.Name" xml:space="preserve"><value>Repeat line</value></data>
+  <data name="TranscriptRepeat.ToolTipService.ToolTip" xml:space="preserve"><value>Repeat line</value></data>
+  <data name="TranscriptCopy.AutomationProperties.Name" xml:space="preserve"><value>Copy line</value></data>
+  <data name="TranscriptCopy.ToolTipService.ToolTip" xml:space="preserve"><value>Copy line</value></data>
+  <data name="TranscriptExport.AutomationProperties.Name" xml:space="preserve"><value>Export loaded lines as SRT</value></data>
+  <data name="TranscriptExport.ToolTipService.ToolTip" xml:space="preserve"><value>Export loaded lines as SRT</value></data>
+  <data name="TranscriptRefresh.AutomationProperties.Name" xml:space="preserve"><value>Refresh transcript</value></data>
+  <data name="TranscriptRefresh.ToolTipService.ToolTip" xml:space="preserve"><value>Refresh transcript</value></data>
+  <data name="TranscriptMatches" xml:space="preserve"><value>{0} matches in {1} loaded lines</value></data>
+  <data name="TranscriptEmbedded" xml:space="preserve"><value>{0} lines loaded. Embedded subtitles may be incomplete.</value></data>
+  <data name="VideoLoopRange.Text" xml:space="preserve"><value>Edit A–B loop</value></data>
+  <data name="VideoLoopApply" xml:space="preserve"><value>Apply loop</value></data>
+  <data name="VideoLoopStart" xml:space="preserve"><value>Start A</value></data>
+  <data name="VideoLoopEnd" xml:space="preserve"><value>End B</value></data>
+  <data name="VideoLoopHint" xml:space="preserve"><value>The end must follow the start and cannot exceed {0}.</value></data>
+  <data name="VideoLoopPending" xml:space="preserve"><value>Start A at {0}. Press {1} to mark end B.</value></data>
+  <data name="VideoLoopActive" xml:space="preserve"><value>Looping from {0} to {1}. Press {2} to clear.</value></data>
+  <data name="ShortcutHint" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="VideoLoopPendingUnbound" xml:space="preserve"><value>Start A at {0}. Waiting for end B.</value></data>
+  <data name="VideoLoopActiveUnbound" xml:space="preserve"><value>Looping from {0} to {1}.</value></data>
+  <data name="ShortcutGroupPlayback" xml:space="preserve"><value>Playback</value></data>
+  <data name="ShortcutGroupNavigation" xml:space="preserve"><value>Navigation</value></data>
+  <data name="ShortcutGroupLoop" xml:space="preserve"><value>A–B loop</value></data>
+  <data name="ShortcutGroupTracks" xml:space="preserve"><value>Subtitles and audio</value></data>
+  <data name="ShortcutGroupCapture" xml:space="preserve"><value>Screenshots</value></data>
+  <data name="ShortcutGroupWindow" xml:space="preserve"><value>Window</value></data>
+  <data name="ShortcutPlayPause" xml:space="preserve"><value>Play or pause</value></data>
+  <data name="ShortcutMute" xml:space="preserve"><value>Mute or unmute</value></data>
+  <data name="ShortcutVolumeUp" xml:space="preserve"><value>Volume up</value></data>
+  <data name="ShortcutVolumeDown" xml:space="preserve"><value>Volume down</value></data>
+  <data name="ShortcutRewind" xml:space="preserve"><value>Seek backward</value></data>
+  <data name="ShortcutForward" xml:space="preserve"><value>Seek forward</value></data>
+  <data name="ShortcutUndoSeek" xml:space="preserve"><value>Undo seek</value></data>
+  <data name="ShortcutJumpToTime" xml:space="preserve"><value>Jump to time</value></data>
+  <data name="ShortcutPreviousFrame" xml:space="preserve"><value>Previous frame</value></data>
+  <data name="ShortcutNextFrame" xml:space="preserve"><value>Next frame</value></data>
+  <data name="ShortcutLoopStart" xml:space="preserve"><value>Set loop start A</value></data>
+  <data name="ShortcutLoopEnd" xml:space="preserve"><value>Set loop end B</value></data>
+  <data name="ShortcutLoopCancel" xml:space="preserve"><value>Clear loop</value></data>
+  <data name="ShortcutSubtitleLeft" xml:space="preserve"><value>Move primary subtitles left</value></data>
+  <data name="ShortcutSubtitleRight" xml:space="preserve"><value>Move primary subtitles right</value></data>
+  <data name="ShortcutSecondarySubtitleLeft" xml:space="preserve"><value>Move secondary subtitles left</value></data>
+  <data name="ShortcutSecondarySubtitleRight" xml:space="preserve"><value>Move secondary subtitles right</value></data>
+  <data name="ShortcutSubtitleUp" xml:space="preserve"><value>Move primary subtitles up</value></data>
+  <data name="ShortcutSubtitleDown" xml:space="preserve"><value>Move primary subtitles down</value></data>
+  <data name="ShortcutSubtitleReset" xml:space="preserve"><value>Reset primary position</value></data>
+  <data name="ShortcutSecondarySubtitleUp" xml:space="preserve"><value>Move secondary subtitles up</value></data>
+  <data name="ShortcutSecondarySubtitleDown" xml:space="preserve"><value>Move secondary subtitles down</value></data>
+  <data name="ShortcutSecondarySubtitleReset" xml:space="preserve"><value>Reset secondary position</value></data>
+  <data name="SubPlacement" xml:space="preserve"><value>Subtitle position</value></data>
+  <data name="SubPlacementDrag" xml:space="preserve"><value>Drag to position subtitles</value></data>
+  <data name="SubPlacementFinish" xml:space="preserve"><value>Done</value></data>
+  <data name="SubPlacementPrimary" xml:space="preserve"><value>Primary</value></data>
+  <data name="SubPlacementSecondary" xml:space="preserve"><value>Secondary</value></data>
+  <data name="SubPlacementMissing" xml:space="preserve"><value>Select primary subtitles first.</value></data>
+  <data name="SubPlacementMissingSecond" xml:space="preserve"><value>Select secondary subtitles first.</value></data>
+  <data name="SubPlacementBitmap" xml:space="preserve"><value>Image subtitles use their original position.</value></data>
+  <data name="SubPlacementAss" xml:space="preserve"><value>Choose uniform styling for ASS / SSA first.</value></data>
+  <data name="SubPlacementHelp" xml:space="preserve"><value>Drag the text or either label in any direction. Snap to the center line or press Esc to cancel.</value></data>
+  <data name="SubPlacementFailure" xml:space="preserve"><value>Could not save the subtitle position. The previous position was restored.</value></data>
+  <data name="ShortcutSubtitles" xml:space="preserve"><value>Select subtitles</value></data>
+  <data name="ShortcutAudioTracks" xml:space="preserve"><value>Select audio track</value></data>
+  <data name="ShortcutTranscript" xml:space="preserve"><value>Open transcript</value></data>
+  <data name="ShortcutSaveFrame" xml:space="preserve"><value>Save frame without subtitles</value></data>
+  <data name="ShortcutSaveSubtitledFrame" xml:space="preserve"><value>Save frame with subtitles</value></data>
+  <data name="ShortcutCopyFrame" xml:space="preserve"><value>Copy frame without subtitles</value></data>
+  <data name="ShortcutFullScreen" xml:space="preserve"><value>Toggle full screen</value></data>
+  <data name="ShortcutExpandMini" xml:space="preserve"><value>Expand mini player</value></data>
+  <data name="ShortcutCloseVideo" xml:space="preserve"><value>Close video</value></data>
+  <data name="ShortcutMainOnly" xml:space="preserve"><value>Main player only</value></data>
+  <data name="ShortcutMiniOnly" xml:space="preserve"><value>Mini player only</value></data>
+  <data name="ShortcutAbout" xml:space="preserve"><value>Video and mini player shortcuts are shared. Click the mini player or tab into it to use them.</value></data>
+  <data name="ShortcutFixed" xml:space="preserve"><value>Fixed keys    Ctrl+O opens files, Ctrl+U opens a network address, Alt+← goes back from Now playing or Settings, Tab moves focus, Esc exits full screen or cancels resizing, and Enter activates the focused item.</value></data>
+  <data name="ShortcutSearch" xml:space="preserve"><value>Search actions or shortcuts</value></data>
+  <data name="ShortcutEmpty" xml:space="preserve"><value>No matching shortcuts</value></data>
+  <data name="ShortcutResetAll" xml:space="preserve"><value>Reset video keys</value></data>
+  <data name="ShortcutResetAsk" xml:space="preserve"><value>Reset all video shortcuts?</value></data>
+  <data name="ShortcutResetDetails" xml:space="preserve"><value>Custom and cleared shortcuts will return to their default bindings.</value></data>
+  <data name="ShortcutMore" xml:space="preserve"><value>More options for {0}</value></data>
+  <data name="ShortcutClear" xml:space="preserve"><value>Clear shortcut</value></data>
+  <data name="ShortcutReset" xml:space="preserve"><value>Reset to default</value></data>
+  <data name="ShortcutUnbound" xml:space="preserve"><value>Unassigned</value></data>
+  <data name="ShortcutRecord" xml:space="preserve"><value>Set shortcut · {0}</value></data>
+  <data name="ShortcutInstruction" xml:space="preserve"><value>Press a key combination, then choose Save. Esc cancels.</value></data>
+  <data name="ShortcutInvalid" xml:space="preserve"><value>This shortcut is reserved or unsupported. Try another combination.</value></data>
+  <data name="ShortcutCapture" xml:space="preserve"><value>Press a shortcut</value></data>
+  <data name="ShortcutSave" xml:space="preserve"><value>Save</value></data>
+  <data name="ShortcutConflict" xml:space="preserve"><value>Shortcut already in use</value></data>
+  <data name="ShortcutTransfer" xml:space="preserve"><value>Reassign</value></data>
+  <data name="ShortcutConflictDetails" xml:space="preserve"><value>{0} is assigned to “{1}”.
+
+Reassigning it to “{2}” will leave “{1}” without a shortcut.</value></data>
+  <data name="ShortcutSaveFailed" xml:space="preserve"><value>Could not save shortcuts. Your previous bindings are unchanged.</value></data>
+  <data name="ShortcutLoadFailed" xml:space="preserve"><value>Could not load shortcuts. The defaults are in use.</value></data>
+  <data name="ShortcutScopeLabel" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="ShortcutKeyLabel" xml:space="preserve"><value>{0}, {1}, change shortcut</value></data>
+  <data name="ShortcutProfileLabel" xml:space="preserve"><value>Shortcut profile</value></data>
+  <data name="ShortcutProfileVideo" xml:space="preserve"><value>Video and mini player</value></data>
+  <data name="ShortcutProfileMusic" xml:space="preserve"><value>Music</value></data>
+  <data name="ShortcutMusicAbout" xml:space="preserve"><value>Use these shortcuts on Home or Now playing while listening to music. Lyric timing is available only on Now playing.</value></data>
+  <data name="ShortcutMusicOnly" xml:space="preserve"><value>Now playing only</value></data>
+  <data name="ShortcutGroupQueue" xml:space="preserve"><value>Tracks and queue</value></data>
+  <data name="ShortcutGroupLyrics" xml:space="preserve"><value>Lyrics</value></data>
+  <data name="ShortcutNextTrack" xml:space="preserve"><value>Next track</value></data>
+  <data name="ShortcutPreviousTrack" xml:space="preserve"><value>Previous track</value></data>
+  <data name="ShortcutShuffle" xml:space="preserve"><value>Toggle shuffle</value></data>
+  <data name="ShortcutRepeatMode" xml:space="preserve"><value>Cycle repeat mode</value></data>
+  <data name="ShortcutShowQueue" xml:space="preserve"><value>Show queue</value></data>
+  <data name="ShortcutShowLyrics" xml:space="preserve"><value>Show current lyrics</value></data>
+  <data name="ShortcutLyricsEarlier" xml:space="preserve"><value>Show lyrics 0.1 s earlier</value></data>
+  <data name="ShortcutLyricsLater" xml:space="preserve"><value>Show lyrics 0.1 s later</value></data>
+  <data name="ShortcutLyricsReset" xml:space="preserve"><value>Reset lyric timing</value></data>
+  <data name="ShortcutResetMusic" xml:space="preserve"><value>Reset music keys</value></data>
+  <data name="ShortcutResetMusicAsk" xml:space="preserve"><value>Reset all music shortcuts?</value></data>
+  <data name="SubLight.Text" xml:space="preserve"><value>Light scene</value></data>
+  <data name="SubDark.Text" xml:space="preserve"><value>Dark scene</value></data>
+  <data name="SubExampleHint.Text" xml:space="preserve"><value>Preview only. Rendering depends on subtitle format, installed fonts and video size.</value></data>
+  <data name="SubPreset.Header" xml:space="preserve"><value>Color preset</value></data>
+  <data name="SubPresets" xml:space="preserve"><value>Classic white|Warm yellow|High contrast|Custom</value></data>
+  <data name="SubFonts.Header" xml:space="preserve"><value>Subtitle font</value></data>
+  <data name="SubFonts.PlaceholderText" xml:space="preserve"><value>Search installed fonts</value></data>
+  <data name="SubDefaultFont" xml:space="preserve"><value>System default</value></data>
+  <data name="SubMissingFont" xml:space="preserve"><value>The selected font is missing. An available font will be used.</value></data>
+  <data name="SubTextColor.Text" xml:space="preserve"><value>Text color</value></data>
+  <data name="SubOutlineColor.Text" xml:space="preserve"><value>Outline color</value></data>
+  <data name="SubSecondaryColor.Text" xml:space="preserve"><value>Secondary color</value></data>
+  <data name="SubSecondaryHelp.Text" xml:space="preserve"><value>Separate color applies to external SRT secondary subtitles only.</value></data>
+  <data name="SubFollow" xml:space="preserve"><value>Match primary</value></data>
+  <data name="SubAss.Header" xml:space="preserve"><value>ASS / SSA subtitles</value></data>
+  <data name="SubAssModes" xml:space="preserve"><value>Original styling|Uniform styling</value></data>
+  <data name="SubOriginalHint" xml:space="preserve"><value>Keep the author's fonts, colors, positioning and effects. Switch to uniform styling if the two tracks overlap.</value></data>
+  <data name="SubUniformHint" xml:space="preserve"><value>Show ASS / SSA as plain text without the original layout and effects.</value></data>
+  <data name="SubSessionStyle" xml:space="preserve"><value>Subtitle style</value></data>
+  <data name="SubSessionHint" xml:space="preserve"><value>Position is saved for this video. Other changes apply to this session. Image subtitles keep their original appearance.</value></data>
+  <data name="SubRestore" xml:space="preserve"><value>Reset</value></data>
+  <data name="SubMakeDefault" xml:space="preserve"><value>Set as default</value></data>
+  <data name="SubSaved" xml:space="preserve"><value>Default subtitle style saved</value></data>
+  <data name="SubCodeMenu" xml:space="preserve"><value>Subtitle encoding</value></data>
+  <data name="SubCodePrimary" xml:space="preserve"><value>Primary subtitle encoding</value></data>
+  <data name="SubCodeSecondary" xml:space="preserve"><value>Secondary subtitle encoding</value></data>
+  <data name="SubCodeAuto" xml:space="preserve"><value>Automatic</value></data>
+  <data name="SubCodeReset" xml:space="preserve"><value>Use automatic</value></data>
+  <data name="SubCodeDetected" xml:space="preserve"><value>Detected  {0}</value></data>
+  <data name="SubCodeGuess" xml:space="preserve"><value>Possibly {0}. Check the preview.</value></data>
+  <data name="SubCodeSample" xml:space="preserve"><value>Text preview</value></data>
+  <data name="SubCodeInvalid" xml:space="preserve"><value>Cannot decode these subtitles. Try another encoding.</value></data>
+  <data name="SubCodeError" xml:space="preserve"><value>Could not update the encoding. The original track is still selected.</value></data>
+  <data name="SubCodeEmpty" xml:space="preserve"><value>No dialogue to preview.</value></data>
+  <data name="SubStyleFailure" xml:space="preserve"><value>Unable to apply subtitle styling. Previous settings were retained.</value></data>
+  <data name="SubClose" xml:space="preserve"><value>Close subtitle panel</value></data>
+  <data name="SubApply" xml:space="preserve"><value>Apply</value></data>
+  <data name="SubSamplePrimary" xml:space="preserve"><value>最后的光景</value></data>
+  <data name="SubSampleSecondary" xml:space="preserve"><value>The last light</value></data>
+  <data name="SubResetStyle.Content" xml:space="preserve"><value>Reset subtitle style</value></data>
+  <data name="SubCodeReady" xml:space="preserve"><value>Read this file as {0}</value></data>
+  <data name="OptionsVideoOpening.Header" xml:space="preserve"><value>Playback behavior</value></data>
+  <data name="OptStartPaused.Header" xml:space="preserve"><value>When opening a video</value></data>
+  <data name="OptionsStartPausedValues" xml:space="preserve"><value>Play automatically|Start paused</value></data>
+  <data name="OptResumeRewind.Header" xml:space="preserve"><value>Rewind on resume</value></data>
+  <data name="OptionsResumeRewindValues" xml:space="preserve"><value>Off|2 seconds|3 seconds|5 seconds|10 seconds</value></data>
+  <data name="OptEndAction.Header" xml:space="preserve"><value>At the end of the queue</value></data>
+  <data name="OptionsEndActionValues" xml:space="preserve"><value>Keep last frame|Return home|Close video</value></data>
+  <data name="OptionsVideoWindow.Header" xml:space="preserve"><value>Window and devices</value></data>
+  <data name="OptPauseOnMinimize.Header" xml:space="preserve"><value>When minimized</value></data>
+  <data name="OptionsPauseOnMinimizeValues" xml:space="preserve"><value>Keep playing|Pause</value></data>
+  <data name="OptResumeOnRestore.Header" xml:space="preserve"><value>When the window is restored</value></data>
+  <data name="OptionsResumeOnRestoreValues" xml:space="preserve"><value>Stay paused|Resume playback</value></data>
+  <data name="OptPauseOnLock.Header" xml:space="preserve"><value>When the PC locks</value></data>
+  <data name="OptionsPauseOnLockValues" xml:space="preserve"><value>Keep playing|Pause</value></data>
+  <data name="OptMinimizeOnDisplayLoss.Header" xml:space="preserve"><value>When the playback display disconnects</value></data>
+  <data name="OptionsMinimizeOnDisplayLossValues" xml:space="preserve"><value>Pause on primary|Pause and minimize</value></data>
+  <data name="OptPauseOnDeviceLoss.Header" xml:space="preserve"><value>When audio output disconnects</value></data>
+  <data name="OptionsPauseOnDeviceLossValues" xml:space="preserve"><value>Use system default|Pause</value></data>
+  <data name="OptionsVideoMouse.Header" xml:space="preserve"><value>Mouse actions</value></data>
+  <data name="OptClick.Header" xml:space="preserve"><value>Click video</value></data>
+  <data name="OptionsClickValues" xml:space="preserve"><value>Play or pause|Toggle fullscreen|Toggle mute|Do nothing</value></data>
+  <data name="OptDoubleClick.Header" xml:space="preserve"><value>Double-click video</value></data>
+  <data name="OptionsDoubleClickValues" xml:space="preserve"><value>Play or pause|Toggle fullscreen|Toggle mute|Do nothing</value></data>
+  <data name="OptMiddleClick.Header" xml:space="preserve"><value>Middle-click video</value></data>
+  <data name="OptionsMiddleClickValues" xml:space="preserve"><value>Play or pause|Toggle fullscreen|Toggle mute|Do nothing</value></data>
+  <data name="OptWheel.Header" xml:space="preserve"><value>Mouse wheel</value></data>
+  <data name="OptionsWheelValues" xml:space="preserve"><value>Volume|Zoom|Seek|Do nothing</value></data>
+  <data name="OptCtrlWheel.Header" xml:space="preserve"><value>Ctrl + wheel</value></data>
+  <data name="OptionsCtrlWheelValues" xml:space="preserve"><value>Volume|Zoom|Seek|Do nothing</value></data>
+  <data name="OptShiftWheel.Header" xml:space="preserve"><value>Shift + wheel</value></data>
+  <data name="OptionsShiftWheelValues" xml:space="preserve"><value>Volume|Zoom|Seek|Do nothing</value></data>
+  <data name="OptVolumeStep.Header" xml:space="preserve"><value>Volume step</value></data>
+  <data name="OptionsVolumeStepValues" xml:space="preserve"><value>1%|2%|5%|10%</value></data>
+  <data name="OptionsVideoTransport.Header" xml:space="preserve"><value>Controls and timeline</value></data>
+  <data name="OptHideDelayMs.Header" xml:space="preserve"><value>Auto-hide controls</value></data>
+  <data name="OptionsHideDelayMsValues" xml:space="preserve"><value>1 second|2 seconds|2.5 seconds|3 seconds|5 seconds|Never</value></data>
+  <data name="OptHideCursor.Header" xml:space="preserve"><value>Hide cursor in fullscreen</value></data>
+  <data name="OptionsHideCursorValues" xml:space="preserve"><value>Off|On</value></data>
+  <data name="OptPreview.Header" xml:space="preserve"><value>Timeline preview</value></data>
+  <data name="OptionsPreviewValues" xml:space="preserve"><value>Off|On</value></data>
+  <data name="OptPauseWhileSeeking.Header" xml:space="preserve"><value>While scrubbing</value></data>
+  <data name="OptionsPauseWhileSeekingValues" xml:space="preserve"><value>Keep playing|Pause</value></data>
+  <data name="OptionsTrackRules.Header" xml:space="preserve"><value>Automatic track selection</value></data>
+  <data name="OptSecondAudio.Header" xml:space="preserve"><value>Audio fallback 1</value></data>
+  <data name="OptionsSecondAudioValues" xml:space="preserve"><value>None|Chinese|English|Japanese|Korean|French|German|Spanish|Simplified Chinese|Traditional Chinese</value></data>
+  <data name="OptThirdAudio.Header" xml:space="preserve"><value>Audio fallback 2</value></data>
+  <data name="OptionsThirdAudioValues" xml:space="preserve"><value>None|Chinese|English|Japanese|Korean|French|German|Spanish|Simplified Chinese|Traditional Chinese</value></data>
+  <data name="OptSecondSubtitle.Header" xml:space="preserve"><value>Subtitle fallback 1</value></data>
+  <data name="OptionsSecondSubtitleValues" xml:space="preserve"><value>None|Chinese|English|Japanese|Korean|French|German|Spanish|Simplified Chinese|Traditional Chinese</value></data>
+  <data name="OptThirdSubtitle.Header" xml:space="preserve"><value>Subtitle fallback 2</value></data>
+  <data name="OptionsThirdSubtitleValues" xml:space="preserve"><value>None|Chinese|English|Japanese|Korean|French|German|Spanish|Simplified Chinese|Traditional Chinese</value></data>
+  <data name="OptSource.Header" xml:space="preserve"><value>Subtitle source</value></data>
+  <data name="OptionsSourceValues" xml:space="preserve"><value>Auto|Prefer external|Prefer embedded</value></data>
+  <data name="OptPreferBilingual.Header" xml:space="preserve"><value>Prefer bilingual subtitles</value></data>
+  <data name="OptionsPreferBilingualValues" xml:space="preserve"><value>Off|On</value></data>
+  <data name="OptForcedFallback.Header" xml:space="preserve"><value>Use forced subtitles if no regular match</value></data>
+  <data name="OptionsForcedFallbackValues" xml:space="preserve"><value>Off|On</value></data>
+  <data name="OptPreferOriginal.Header" xml:space="preserve"><value>Prefer original audio</value></data>
+  <data name="OptionsPreferOriginalValues" xml:space="preserve"><value>Off|On</value></data>
+  <data name="OptAvoidCommentary.Header" xml:space="preserve"><value>Avoid commentary audio</value></data>
+  <data name="OptionsAvoidCommentaryValues" xml:space="preserve"><value>Off|On</value></data>
+  <data name="OptRememberSeries.Header" xml:space="preserve"><value>Remember manual track choices</value></data>
+  <data name="OptionsRememberSeriesValues" xml:space="preserve"><value>This file only|Episodes in this folder</value></data>
+  <data name="OptionsSubtitleSearch.Header" xml:space="preserve"><value>External subtitle matching</value></data>
+  <data name="OptScanFolders.Header" xml:space="preserve"><value>Look for matching subtitles in</value></data>
+  <data name="OptionsScanFoldersValues" xml:space="preserve"><value>Video folder only|Also Subs and Subtitles</value></data>
+  <data name="OptPreset.Header" xml:space="preserve"><value>Picture quality</value></data>
+  <data name="OptionsPresetValues" xml:space="preserve"><value>Power saving|Balanced|High quality</value></data>
+  <data name="OptionsRenderAdvanced.Header" xml:space="preserve"><value>Advanced rendering</value></data>
+  <data name="OptUpscale.Header" xml:space="preserve"><value>Upscaling</value></data>
+  <data name="OptionsUpscaleValues" xml:space="preserve"><value>Use preset|Bilinear|Lanczos|Spline36|EWA Lanczos Sharp</value></data>
+  <data name="OptDownscale.Header" xml:space="preserve"><value>Downscaling</value></data>
+  <data name="OptionsDownscaleValues" xml:space="preserve"><value>Use preset|Bilinear|Hermite|Mitchell|Lanczos</value></data>
+  <data name="OptChroma.Header" xml:space="preserve"><value>Chroma upsampling</value></data>
+  <data name="OptionsChromaValues" xml:space="preserve"><value>Use preset|Bilinear|Fast bicubic|Spline36|Lanczos</value></data>
+  <data name="OptDeband.Header" xml:space="preserve"><value>Debanding</value></data>
+  <data name="OptionsDebandValues" xml:space="preserve"><value>Use preset|Off|On</value></data>
+  <data name="OptDeinterlace.Header" xml:space="preserve"><value>Deinterlacing</value></data>
+  <data name="OptionsDeinterlaceValues" xml:space="preserve"><value>Off|Auto|On</value></data>
+  <data name="OptDither.Header" xml:space="preserve"><value>Dithering</value></data>
+  <data name="OptionsDitherValues" xml:space="preserve"><value>Use preset|Auto|Off|8 bit|10 bit</value></data>
+  <data name="OptSync.Header" xml:space="preserve"><value>Frame synchronization</value></data>
+  <data name="OptionsSyncValues" xml:space="preserve"><value>Audio clock|Display sync|Display sync + interpolation</value></data>
+  <data name="OptDisplayIcc.Header" xml:space="preserve"><value>Use display ICC profile for SDR</value></data>
+  <data name="OptionsDisplayIccValues" xml:space="preserve"><value>Off|On</value></data>
+  <data name="VideoTransformMenu.Text" xml:space="preserve"><value>Transform video</value></data>
+  <data name="TransformRotateLeft" xml:space="preserve"><value>Rotate left 90°</value></data>
+  <data name="TransformRotateRight" xml:space="preserve"><value>Rotate right 90°</value></data>
+  <data name="TransformMirrorX" xml:space="preserve"><value>Flip horizontally</value></data>
+  <data name="TransformMirrorY" xml:space="preserve"><value>Flip vertically</value></data>
+  <data name="TransformZoom" xml:space="preserve"><value>Zoom</value></data>
+  <data name="TransformHorizontal" xml:space="preserve"><value>Pan horizontally</value></data>
+  <data name="TransformVertical" xml:space="preserve"><value>Pan vertically</value></data>
+  <data name="TransformCrop" xml:space="preserve"><value>Crop black bars</value></data>
+  <data name="TransformCropValues" xml:space="preserve"><value>No crop|Detect current frame|16∶9|1.85∶1|2.35∶1|2.39∶1|4∶3</value></data>
+  <data name="TransformNoBars" xml:space="preserve"><value>No symmetric bars found. Try a brighter frame.</value></data>
+  <data name="TransformReadFailed" xml:space="preserve"><value>Could not read the current frame. Try again or choose a crop ratio.</value></data>
+  <data name="TransformReset" xml:space="preserve"><value>Reset transforms</value></data>
+  <data name="SettingsCategories.AutomationProperties.Name" xml:space="preserve"><value>Settings categories</value></data>
+  <data name="SettingsCategories.ToolTipService.ToolTip" xml:space="preserve"><value>Settings categories</value></data>
+  <data name="SettingsSearch.PlaceholderText" xml:space="preserve"><value>Search settings</value></data>
+  <data name="SettingsSearch.AutomationProperties.Name" xml:space="preserve"><value>Search settings</value></data>
+  <data name="SettingsInput.Text" xml:space="preserve"><value>Mouse and keys</value></data>
+  <data name="SettingsShortcutTitle.Text" xml:space="preserve"><value>Keyboard shortcuts</value></data>
+  <data name="SettingsVideoOutput.Text" xml:space="preserve"><value>Video audio output</value></data>
+  <data name="SettingsOutput" xml:space="preserve"><value>Audio output</value></data>
+  <data name="SettingsTracks" xml:space="preserve"><value>Subtitles and audio</value></data>
+  <data name="SettingsStorage" xml:space="preserve"><value>Storage and privacy</value></data>
+  <data name="SettingsNoMatch" xml:space="preserve"><value>No matching settings</value></data>
+  <data name="PlayerHome_OpenPlaylist" xml:space="preserve"><value>Open playlist…</value></data>
+  <data name="PlayerHome_SavePlaylist" xml:space="preserve"><value>Save playlist…</value></data>
+  <data name="PlayerHome_InvalidPlaylist" xml:space="preserve"><value>Use an .m3u8 or .m3u file.</value></data>
+  <data name="PlayerHome_SearchQueue" xml:space="preserve"><value>Search queue</value></data>
+  <data name="PlayerHome_SearchHint" xml:space="preserve"><value>Title, artist, album or path</value></data>
+  <data name="PlayerHome_NoMatches" xml:space="preserve"><value>No matching queue items</value></data>
+  <data name="PlayerHome_Offline" xml:space="preserve"><value>Offline</value></data>
+  <data name="PlayerHome_LastQueueItem" xml:space="preserve"><value>Last played</value></data>
+  <data name="PlayerHome_Locate" xml:space="preserve"><value>Locate file…</value></data>
+  <data name="PlayerHome_OfflineCount" xml:space="preserve"><value>Kept {0} offline files in the queue. Reconnect the device and retry from the queue menu.</value></data>
+  <data name="PlayerHome_Reconnect" xml:space="preserve"><value>Retry offline files</value></data>
+  <data name="PlayerHome_OfflineHint" xml:space="preserve"><value>File still offline. Connect the device or locate the file from its menu.</value></data>
+  <data name="PlayerHome_DropNeedsAudio" xml:space="preserve"><value>Play music before dropping lyrics.</value></data>
+  <data name="PlayerHome_DropNeedsVideo" xml:space="preserve"><value>Play a video before dropping subtitles.</value></data>
+  <data name="ShortcutSpeedUp" xml:space="preserve"><value>Increase speed by 0.05×</value></data>
+  <data name="ShortcutSpeedDown" xml:space="preserve"><value>Decrease speed by 0.05×</value></data>
+  <data name="ShortcutSpeedReset" xml:space="preserve"><value>Reset speed</value></data>
+  <data name="SpeedCustom" xml:space="preserve"><value>Custom speed…</value></data>
+  <data name="SpeedRange" xml:space="preserve"><value>Playback speed (0.25–4×)</value></data>
+  <data name="SpeedApply" xml:space="preserve"><value>Apply</value></data>
+  <data name="PlayerHome_CueInvalid" xml:space="preserve"><value>Could not read the cue sheet. Check the track times and referenced audio files.</value></data>
+  <data name="AudioPage_SameRate" xml:space="preserve"><value>Matching source and output sample rates</value></data>
+  <data name="AudioPage_Resampled" xml:space="preserve"><value>Resampling · {0} Hz → {1} Hz</value></data>
+  <data name="AudioPage_GaplessOff" xml:space="preserve"><value>Gapless playback is off</value></data>
+  <data name="AudioPage_GaplessIdle" xml:space="preserve"><value>Gapless playback · No track preloaded</value></data>
+  <data name="AudioPage_GaplessTimeline" xml:space="preserve"><value>Gapless playback · Next track on continuous timeline</value></data>
+  <data name="AudioPage_GaplessQueued" xml:space="preserve"><value>Gapless playback · Next track queued in player</value></data>
+  <data name="AudioPage_GaplessNativeRate" xml:space="preserve"><value>Gapless playback · Exclusive format change required</value></data>
+  <data name="VideoBookmarks.Text" xml:space="preserve"><value>Bookmarks and saved loops</value></data>
+  <data name="VideoSkipParts.Text" xml:space="preserve"><value>Skip intro and credits</value></data>
+  <data name="VideoSavePoint" xml:space="preserve"><value>Bookmark current position</value></data>
+  <data name="VideoSaveRange" xml:space="preserve"><value>Save current A–B loop</value></data>
+  <data name="VideoVisitPoint" xml:space="preserve"><value>Go to bookmark</value></data>
+  <data name="VideoPlayRange" xml:space="preserve"><value>Loop this range</value></data>
+  <data name="VideoRenamePoint" xml:space="preserve"><value>Rename</value></data>
+  <data name="VideoRemovePoint" xml:space="preserve"><value>Delete saved item</value></data>
+  <data name="VideoSaveChange" xml:space="preserve"><value>Save</value></data>
+  <data name="VideoPointName" xml:space="preserve"><value>Name (optional)</value></data>
+  <data name="VideoPoint" xml:space="preserve"><value>Bookmark</value></data>
+  <data name="VideoRange" xml:space="preserve"><value>Loop</value></data>
+  <data name="VideoOpening" xml:space="preserve"><value>Intro duration</value></data>
+  <data name="VideoEnding" xml:space="preserve"><value>Credits duration</value></data>
+  <data name="VideoSameSeason" xml:space="preserve"><value>Apply to this series</value></data>
+  <data name="VideoSkipHelp" xml:space="preserve"><value>Skip from the start and finish before the credits. Enter seconds or h:mm:ss. Durations must total less than the video length. Use 0 to disable either.</value></data>
+  <data name="VideoDisableSkip" xml:space="preserve"><value>Disable skipping</value></data>
+  <data name="VideoTiming" xml:space="preserve"><value>Two-point subtitle sync</value></data>
+  <data name="VideoTimingPrimary" xml:space="preserve"><value>Sync primary subtitles at two points</value></data>
+  <data name="VideoTimingSecondary" xml:space="preserve"><value>Sync secondary subtitles at two points</value></data>
+  <data name="VideoFirstCue" xml:space="preserve"><value>First cue time</value></data>
+  <data name="VideoFirstVideo" xml:space="preserve"><value>First video time</value></data>
+  <data name="VideoLastCue" xml:space="preserve"><value>Second cue time</value></data>
+  <data name="VideoLastVideo" xml:space="preserve"><value>Second video time</value></data>
+  <data name="VideoTimingReset" xml:space="preserve"><value>Reset timing</value></data>
+  <data name="VideoTimingHelp" xml:space="preserve"><value>Enter the original and matching video times for two cues in order, in seconds or h:mm:ss. The interval ratio must be 0.5 to 2. Saved for this file only. Track delay is added separately.</value></data>
+  <data name="OptMinimizeToTray.Header" xml:space="preserve"><value>Minimize to the notification area</value></data>
+  <data name="OptHideSystemMediaDetails.Header" xml:space="preserve"><value>Hide titles and artwork in Windows media controls</value></data>
+  <data name="OptRememberMiniPin.Header" xml:space="preserve"><value>Remember music mini player pinning</value></data>
+  <data name="PlayerHome_ReconnectFolder" xml:space="preserve"><value>Reconnect files from the same folder</value></data>
+  <data name="PlayerHome_ReconnectMatches" xml:space="preserve"><value>Found {1} other offline entries with matching names in {0}. Reconnect them too?</value></data>
+  <data name="PlayerHome_ReconnectAll" xml:space="preserve"><value>Reconnect all</value></data>
+  <data name="PlayerHome_ReconnectOne" xml:space="preserve"><value>Selected only</value></data>
+  <data name="PlayerHome_RestoreWindow" xml:space="preserve"><value>Show Koukei</value></data>
+  <data name="PlayerHome_Quit" xml:space="preserve"><value>Quit Koukei</value></data>
+  <data name="PlayerHome_PrevItem" xml:space="preserve"><value>Previous</value></data>
+  <data name="PlayerHome_NextItem" xml:space="preserve"><value>Next</value></data>
+  <data name="PlayerHome_ShellPlay" xml:space="preserve"><value>Play</value></data>
+  <data name="PlayerHome_ShellPause" xml:space="preserve"><value>Pause</value></data>
+  <data name="ShortcutPreviousItem" xml:space="preserve"><value>Previous item</value></data>
+  <data name="ShortcutNextItem" xml:space="preserve"><value>Next item</value></data>
+  <data name="ShortcutPreviousChapter" xml:space="preserve"><value>Previous chapter</value></data>
+  <data name="ShortcutNextChapter" xml:space="preserve"><value>Next chapter</value></data>
+  <data name="ShortcutEditMusicLoop" xml:space="preserve"><value>Edit A–B loop</value></data>
+  <data name="ShortcutSaveMusicPoint" xml:space="preserve"><value>Bookmark current position</value></data>
+  <data name="AudioPage_Points" xml:space="preserve"><value>Music bookmarks</value></data>
+  <data name="AudioPage_Jump" xml:space="preserve"><value>Go to time</value></data>
+  <data name="AudioPage_Range" xml:space="preserve"><value>Edit A–B loop</value></data>
+  <data name="AudioPage_CancelRange" xml:space="preserve"><value>Cancel loop</value></data>
+  <data name="AudioPage_Point" xml:space="preserve"><value>Bookmark current position</value></data>
+  <data name="AudioPage_SaveRange" xml:space="preserve"><value>Save loop range</value></data>
+  <data name="AudioPage_BookmarkDelete" xml:space="preserve"><value>Delete this bookmark?</value></data>
+  <data name="PlayerHome_EditQueue" xml:space="preserve"><value>Edit queue</value></data>
+  <data name="PlayerHome_MoveSelectionUp" xml:space="preserve"><value>Move selection up</value></data>
+  <data name="PlayerHome_MoveSelectionDown" xml:space="preserve"><value>Move selection down</value></data>
+  <data name="PlayerHome_RemoveSelection" xml:space="preserve"><value>Remove selected items except current</value></data>
+  <data name="PlayerHome_SelectAll" xml:space="preserve"><value>Select all</value></data>
+  <data name="PlayerHome_QueueEditHint" xml:space="preserve"><value>Drag or select multiple items to reorder. Removal keeps the current item. Save to apply.</value></data>
+  <data name="PlayerHome_QueueChanged" xml:space="preserve"><value>The queue changed. Reopen the editor to try again.</value></data>
+  <data name="AudioPage_GaplessReplayGain" xml:space="preserve"><value>Preloaded individually to preserve per-file ReplayGain</value></data>
+  <data name="AudioPage_GaplessEdited" xml:space="preserve"><value>Queue changed. Playback will switch at the end of this track.</value></data>
+  <data name="PlaybackPreset.Header" xml:space="preserve"><value>Playback preferences</value></data>
+  <data name="PlaybackPresetActions.Content" xml:space="preserve"><value>Import or export</value></data>
+  <data name="ExportPreset.Text" xml:space="preserve"><value>Export playback preferences</value></data>
+  <data name="ImportPreset.Text" xml:space="preserve"><value>Import playback preferences</value></data>
+  <data name="PresetInvalid" xml:space="preserve"><value>Invalid Koukei playback preset. Your settings have been preserved.</value></data>
+  <data name="PresetConfirm" xml:space="preserve"><value>Replace playback, video, subtitle, lyric and effects preferences? Devices, current volume and speed, privacy, history, shortcuts and window settings will be kept.</value></data>
+  <data name="VideoStreams.Text" xml:space="preserve"><value>Video stream</value></data>
+  <data name="VideoResetFileTracks.Text" xml:space="preserve"><value>Reset tracks and timing for this file</value></data>
+  <data name="VideoResetFileDetails" xml:space="preserve"><value>Use global or series preferences for audio and subtitles next time. Current playback, bookmarks, intro and credits are kept.</value></data>
+  <data name="VideoForget" xml:space="preserve"><value>Reset</value></data>
+  <data name="VideoCaptureHdr.Text" xml:space="preserve"><value>Save original HDR frame (16-bit PNG)</value></data>
+  <data name="VideoOptions_TonePresets" xml:space="preserve"><value>Auto|Balanced|Highlights|Bright|Custom</value></data>
+  <data name="VideoOptions_TonePreset.AutomationProperties.Name" xml:space="preserve"><value>HDR to SDR preset</value></data>
+  <data name="VideoOptions_CurveCard.Header" xml:space="preserve"><value>Custom curve</value></data>
+  <data name="VideoOptions_CurveAmountCard.Header" xml:space="preserve"><value>Curve parameter (%)</value></data>
+  <data name="VideoOptions_CurveAmount.PlaceholderText" xml:space="preserve"><value>0 for default</value></data>
+  <data name="VideoOptions_CurveAmount.AutomationProperties.Name" xml:space="preserve"><value>Curve parameter, 0 for default or 1 to 99 percent</value></data>
+  <data name="VideoOptions_DynamicCard.Header" xml:space="preserve"><value>Dynamic peak detection</value></data>
+  <data name="VideoOptions_Dynamic.AutomationProperties.Name" xml:space="preserve"><value>Dynamic peak detection for HDR sources</value></data>
+  <data name="VideoOptions_DynamicHint.Text" xml:space="preserve"><value>Adapt HDR10 and SDR mapping to scene brightness. Uses more GPU time and can make still previews differ slightly.</value></data>
+  <data name="VideoOptions_CompareSdr" xml:space="preserve"><value>Preview SDR mapping</value></data>
+  <data name="VideoOptions_CompareHdr" xml:space="preserve"><value>Preview HDR10</value></data>
+  <data name="VideoOptions_CompareAuto" xml:space="preserve"><value>Compare with Auto</value></data>
+  <data name="VideoOptions_CompareEnd" xml:space="preserve"><value>Return to current settings</value></data>
+  <data name="VideoOptions_CompareHint" xml:space="preserve"><value>Pause to compare the same frame.</value></data>
+  <data name="VideoOptions_CompareActive" xml:space="preserve"><value>Temporary preview. Resume or close the panel to restore.</value></data>
+  <data name="VideoOptions_Dv" xml:space="preserve"><value>Dolby Vision · Profile {0}. Using the decoded signal without dynamic metadata passthrough.</value></data>
+  <data name="VideoOptions_Dv5" xml:space="preserve"><value>Dolby Vision · Profile {0}. No HDR10-compatible base layer. Colors may be incorrect.</value></data>
+  <data name="VideoOptions_HdrPlus" xml:space="preserve"><value>HDR10+ scene data detected. Using PQ mapping without dynamic metadata passthrough.</value></data>
+  <data name="PlayerHome_Network" xml:space="preserve"><value>Open network address…    Ctrl+U</value></data>
+  <data name="PlayerHome_NetworkTitle" xml:space="preserve"><value>Open network address</value></data>
+  <data name="PlayerHome_NetworkUrl" xml:space="preserve"><value>Media URL</value></data>
+  <data name="PlayerHome_NetworkType" xml:space="preserve"><value>Play as</value></data>
+  <data name="PlayerHome_NetworkAuto" xml:space="preserve"><value>Automatic</value></data>
+  <data name="PlayerHome_NetworkVideo" xml:space="preserve"><value>Video</value></data>
+  <data name="PlayerHome_NetworkAudio" xml:space="preserve"><value>Music</value></data>
+  <data name="PlayerHome_NetworkLive" xml:space="preserve"><value>Live stream</value></data>
+  <data name="PlayerHome_NetworkRadio" xml:space="preserve"><value>Internet radio</value></data>
+  <data name="PlayerHome_NetworkFields" xml:space="preserve"><value>Custom headers, one per line (Name: value)</value></data>
+  <data name="PlayerHome_NetworkHttp" xml:space="preserve"><value>HTTP options</value></data>
+  <data name="PlayerHome_NetworkCaution" xml:space="preserve"><value>Use trusted sources only. Redirects and media segments may send headers to other servers. The URL and headers stay in this queue only.</value></data>
+  <data name="PlayerHome_NetworkBadUrl" xml:space="preserve"><value>Enter an HTTP or HTTPS URL without embedded credentials.</value></data>
+  <data name="PlayerHome_NetworkBadHttp" xml:space="preserve"><value>Check the Referer URL and avoid duplicate, reserved or invalid headers.</value></data>
+  <data name="PlayerHome_NetworkPlay" xml:space="preserve"><value>Play</value></data>
+  <data name="PlayerHome_NetworkNotSaved" xml:space="preserve"><value>Only local files are included in saved playlists.</value></data>
+  <data name="PlayerHome_NetworkGoLive" xml:space="preserve"><value>Go live</value></data>
+  <data name="PlayerHome_NetworkConnected" xml:space="preserve"><value>Connected</value></data>
+  <data name="PlayerHome_NetworkNoSeek" xml:space="preserve"><value>Not seekable</value></data>
+  <data name="PlayerHome_NetworkBuffering" xml:space="preserve"><value>Buffering</value></data>
+  <data name="PlayerHome_NetworkBuffered" xml:space="preserve"><value>{0:0.0} s buffered</value></data>
+  <data name="PlayerHome_NetworkConnecting" xml:space="preserve"><value>Connecting…</value></data>
+  <data name="PlayerHome_NetworkRetry" xml:space="preserve"><value>Stream interrupted. Check your connection or reopen the URL.</value></data>
+  <data name="WelcomeNetwork.Content" xml:space="preserve"><value>Open network address</value></data>
+  <data name="PlayerSettings_NetworkPositions" xml:space="preserve"><value>Saved network playback positions ({0})</value></data>
+  <data name="PlayerHome_NetworkSubtitleUrl" xml:space="preserve"><value>Subtitle URL</value></data>
+  <data name="PlayerHome_NetworkSubtitleAdd" xml:space="preserve"><value>Add online subtitles</value></data>
+  <data name="PlayerHome_NetworkAccess" xml:space="preserve"><value>Access denied. Check authorization and request headers.</value></data>
+  <data name="PlayerHome_NetworkExpired" xml:space="preserve"><value>This link may have expired. Try a fresh URL.</value></data>
+  <data name="PlayerHome_NetworkMissing" xml:space="preserve"><value>Media not found on the server. Check the URL.</value></data>
+  <data name="PlayerHome_NetworkTimeout" xml:space="preserve"><value>The request timed out. Check your connection and retry.</value></data>
+  <data name="PlayerHome_NetworkCertificate" xml:space="preserve"><value>Cannot verify the server certificate. Check the system clock or contact the provider.</value></data>
+  <data name="PlayerHome_NetworkFormat" xml:space="preserve"><value>Unknown media format. Use a supported direct media URL.</value></data>
+  <data name="PlayerHome_NetworkSubtitle" xml:space="preserve"><value>Could not load subtitles. Check the file, format and permissions.</value></data>
+  <data name="PlayerHome_NetworkDash" xml:space="preserve"><value>Unsupported DASH manifest. Use unencrypted single-period MP4 on demand.</value></data>
+  <data name="PlayerHome_NetworkStale" xml:space="preserve"><value>The active item changed. The URL was not updated.</value></data>
 </root>

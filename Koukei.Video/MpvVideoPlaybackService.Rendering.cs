@@ -33,7 +33,7 @@ public sealed partial class MpvVideoPlaybackService
         }, cancellationToken);
     }
 
-    public Task PlayPlaylistWithD3D11CompositionAsync(
+    public async Task PlayPlaylistWithD3D11CompositionAsync(
         IReadOnlyList<string> filePaths,
         int startIndex,
         int pixelWidth,
@@ -43,13 +43,40 @@ public sealed partial class MpvVideoPlaybackService
         ValidatePlaylistArguments(filePaths, startIndex);
         ValidateCompositionSize(pixelWidth, pixelHeight);
 
-        return ExecuteAsync(() =>
+        var startup = await ExecuteAsync(() =>
         {
             var normalizedPaths = ValidatePlaylistFiles(filePaths);
             EnsureD3D11CompositionInitialized(pixelWidth, pixelHeight);
+            // On an HDR display the first decoded frame can replace the initial
+            // SDR chain. Keep the audio clock from running ahead of that frame.
+            if (!_startPaused && _monitor.HdrEnabled && !_colorOptions.ForDisplay(_monitor.MonitorKey).ForceSdr)
+            {
+                _displayPause = new DisplayPause(this, SessionId);
+                Property("pause", "yes");
+            }
             LoadPlaylistCore(normalizedPaths, startIndex);
             TryNotifyDisplaySwapChainChanged(_handle);
-        }, cancellationToken);
+            return _displayPause;
+        }, cancellationToken).ConfigureAwait(false);
+        if (startup == null) return;
+        await using (startup.ConfigureAwait(false))
+        {
+            await WaitForCurrentFileLoadedAsync(cancellationToken).ConfigureAwait(false);
+            // The renderer also counts black redraws on the provisional SDR
+            // surface. Wait for mpv's first decoded frame and a fresh present
+            // on the negotiated target, under the same bounded startup hold.
+            var until = Environment.TickCount64 + 350;
+            while (startup.IsCurrent && !startup.PlaybackReady && Environment.TickCount64 < until)
+                await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            var before = PresentedFrames;
+            if (startup.PlaybackReady && await startup.RedrawAsync().ConfigureAwait(false))
+            {
+                while (startup.IsCurrent && PresentedFrames == before && Environment.TickCount64 < until)
+                    await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            await startup.ResumeAsync().ConfigureAwait(false);
+        }
     }
 
     public Task SetD3D11CompositionSizeAsync(
@@ -95,6 +122,13 @@ public sealed partial class MpvVideoPlaybackService
             _displaySwapChain = 0;
 
             SetOption("vo", "libmpv");
+            SetOption("screenshot-format", "png");
+            SetOption("screenshot-tag-colorspace", "no");
+            SetOption("screenshot-high-bit-depth", "no");
+            _transform = new();
+            _appliedRendering = _renderOptions.Properties(_monitor, hdr: false);
+            foreach (var (key, value) in _appliedRendering)
+                if (key != "icc-profile" || value.Length != 0) SetOption(key, value);
             RestorePlaybackControls(controls);
             SetOption("idle", "yes");
             SetOption("keep-open", "yes");
@@ -105,8 +139,7 @@ public sealed partial class MpvVideoPlaybackService
             _ = TrySetOption("load-scripts", "no");
             SetOption("terminal", "no");
             SetOption("msg-level", "all=warn");
-            SetOption("demuxer-max-bytes", "64MiB");
-            SetOption("demuxer-max-back-bytes", "16MiB");
+            ConfigureDemuxer();
 
             ThrowIfError("mpv initialize failed", MpvNative.MpvInitialize(_handle));
 
@@ -149,6 +182,9 @@ public sealed partial class MpvVideoPlaybackService
         SwapChainReference reference;
         Guid sessionId;
         long generation;
+        // A resize can race a format switch. Do not publish the new chain
+        // until the matching status (used for host fallback) is available.
+        lock (_colorGate)
         lock (_outputLifetimeLock)
         {
             if (_outputClosing || _playbackMode != MpvPlaybackMode.D3D11Composition ||

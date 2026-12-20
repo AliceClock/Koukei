@@ -18,7 +18,7 @@ public sealed class PlayerQueueItem : INotifyPropertyChanged
 
     // Newly projected rows defer disk access and bitmap creation until realization.
     internal PlayerQueueItem(PlaybackQueueItem item)
-        : this(item.MediaId, item.Title, item.FilePath, item.Kind,
+        : this(item.MediaId, QueueRowActions.DisplayTitle(item), item.FilePath, item.Kind,
             stableKey: item.QueueEntryId.ToString("N"), isCurrent: item.IsCurrent)
     {
         _thumbnailPath = item.ThumbnailPath;
@@ -39,7 +39,7 @@ public sealed class PlayerQueueItem : INotifyPropertyChanged
                 return false;
 
             Metadata = metadata;
-            UpdateTitle(item.Title);
+            UpdateTitle(QueueRowActions.DisplayTitle(item));
         }
 
         SetIsCurrent(item.IsCurrent);

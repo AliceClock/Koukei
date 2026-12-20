@@ -19,8 +19,7 @@ using Windows.System;
 namespace Koukei.UI.Pages;
 
 /// <summary>
-/// 设置: appearance, playback, audio output, storage and privacy, about. Each group edits an
-/// existing preference store or service; the page itself holds no settings state.
+/// One settings shell owns the return route, feedback and preference bindings.
 /// </summary>
 public sealed partial class SettingsPage : Page
 {
@@ -36,7 +35,7 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
-        SizeChanged += (_, _) => UpdateNoticeHeight();
+        SizeChanged += (_, _) => { UpdateNavigationWidth(); UpdateNoticeHeight(); };
         // ElementTheme order: Default (follow Windows), Light, Dark.
         _themeChoices = [SystemThemeChoice, LightThemeChoice, DarkThemeChoice];
         SystemThemeLabel.Text = T("PlayerHome_SystemTheme");
@@ -52,6 +51,11 @@ public sealed partial class SettingsPage : Page
         DataLocationText.Text = DataLocationHelper.UserDataLocation;
         SelectTheme(ThemeHelper.RootTheme);
         InitializeOptions();
+        ShortcutVideoTab.Text = T("ShortcutProfileVideo");
+        ShortcutMusicTab.Text = T("ShortcutProfileMusic");
+        AutomationProperties.SetName(ShortcutTabs, T("ShortcutProfileLabel"));
+        ShortcutTabs.SelectionChanged += ShortcutProfileChanged;
+        InitializeNavigation();
     }
 
     private string T(string key) => _resources.GetString(key);
@@ -61,16 +65,27 @@ public sealed partial class SettingsPage : Page
         _lifetime?.Cancel();
         _lifetime?.Dispose();
         _queue.TimerChanged -= SleepTimerChanged;
+        _store.Changed -= DesktopLyricsOptionsChanged;
+        _profiles.Music.Changed -= ShortcutBindingsChanged;
+        _profiles.Video.Changed -= ShortcutBindingsChanged;
         _lifetime = new CancellationTokenSource();
         _queue.TimerChanged += SleepTimerChanged;
-        RefreshHistory();
-        _ = RefreshCacheAsync(_lifetime.Token);
+        _store.Changed += DesktopLyricsOptionsChanged;
+        RefreshOptions();
+        _profiles.Music.Changed += ShortcutBindingsChanged;
+        _profiles.Video.Changed += ShortcutBindingsChanged;
+        UpdateNavigationWidth();
+        SelectCategory(Location.Category);
         BackButton.Focus(FocusState.Programmatic);
     }
 
     private void Page_Unloaded(object sender, RoutedEventArgs args)
     {
+        RememberCategory();
         _queue.TimerChanged -= SleepTimerChanged;
+        _store.Changed -= DesktopLyricsOptionsChanged;
+        _profiles.Music.Changed -= ShortcutBindingsChanged;
+        _profiles.Video.Changed -= ShortcutBindingsChanged;
         _lifetime?.Cancel();
         _lifetime?.Dispose();
         _lifetime = null;
@@ -83,7 +98,7 @@ public sealed partial class SettingsPage : Page
     private void Back_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
-        Shell?.ReturnFromSettings();
+        if (!EditingShortcut) Shell?.ReturnFromSettings();
     }
 
     // 外观 ---------------------------------------------------------------------------------------
@@ -140,7 +155,13 @@ public sealed partial class SettingsPage : Page
             1 => T("PlayerSettings_HistoryOne"),
             _ => string.Format(CultureInfo.CurrentCulture, T("PlayerSettings_HistoryMany"), count)
         };
-        ClearHistoryButton.IsEnabled = count > 0;
+        var streams = _history.NetworkPositionCount;
+        if (streams > 0)
+        {
+            var positions = string.Format(CultureInfo.CurrentCulture, T("PlayerSettings_NetworkPositions"), streams);
+            HistoryDescription.Text = count == 0 ? positions : HistoryDescription.Text + " " + positions;
+        }
+        ClearHistoryButton.IsEnabled = count > 0 || streams > 0;
     }
 
     private async void ClearHistory_Click(object sender, RoutedEventArgs args) => await ConfirmClearHistoryAsync();

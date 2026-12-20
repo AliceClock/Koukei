@@ -1,180 +1,191 @@
 using Koukei.Mpv;
 using Koukei.Mpv.Interop;
 using LibMpv.Managed.Interop;
+using LibMpv.Managed.Rendering;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Koukei.Video;
 
-internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
+// A private, paused, video-only mpv instance. Commands and event reads have one
+// owner, including teardown. Never issue a preview seek on the playback handle.
+internal sealed class MpvSeekPreviewThumbnailGenerator(int maximumDimension = 320, bool hdrSource = false,
+    bool sourceGeometry = false, long? streamId = null, SdrMapping? mapping = null) : IDisposable
 {
-    private static readonly TimeSpan GatePollingInterval = TimeSpan.FromMilliseconds(25);
-    private static readonly TimeSpan FrameReadyTimeout = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private MpvHandle _handle;
+    private MpvD3D11Renderer? _toneMapper;
+    private bool _toneMap = hdrSource;
     private string? _loadedFilePath;
     private (long Size, long ModifiedTicks)? _loadedFileStamp;
-    private bool _isInitialized;
-    private bool _isDisposed;
+    private volatile bool _disposed;
 
-    public async Task<string?> CreateAsync(
-        string filePath,
-        string outputPath,
-        TimeSpan position,
+    // Only callers explicitly requesting a file use the legacy JPEG export.
+    public Task<string?> CreateAsync(string filePath, string outputPath, TimeSpan position,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        return ReadAsync(filePath, position.TotalSeconds, true,
+            _ => WriteJpeg(Path.GetFullPath(outputPath), cancellationToken), cancellationToken);
+    }
 
-        if (_isDisposed ||
-            cancellationToken.IsCancellationRequested ||
-            !await TryEnterGateAsync(cancellationToken).ConfigureAwait(false))
-        {
-            return null;
-        }
+    internal Task<VideoPreviewFrame?> CaptureAsync(string filePath, double target, bool exact,
+        CancellationToken token) => ReadAsync(filePath, target, exact, actual =>
+            MpvRawFrame.Read(_handle, maximumDimension, (data, w, h, stride) =>
+                new VideoPreviewFrame(target, actual, exact, w, h, MpvRawFrame.CopyRows(data, w, h, stride))), token);
 
+    // Black bars are measured on the decoded frame before aspect correction,
+    // rotation, output cropping and color management. No active VO is touched.
+    internal static async Task<CapturedPicture?> ReadCropSourceAsync(string file, double position, CancellationToken token)
+    {
+        using var reader = new MpvSeekPreviewThumbnailGenerator(sourceGeometry: true);
+        return await reader.ReadAsync(file, position, true, _ =>
+            MpvRawFrame.Read(reader._handle, 16384, (data, w, h, stride) =>
+                new CapturedPicture(w, h, MpvRawFrame.CopyRows(data, w, h, stride))), token).ConfigureAwait(false);
+    }
+
+    private async Task<T?> ReadAsync<T>(string filePath, double target, bool exact, Func<double, T?> read,
+        CancellationToken token) where T : class
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        if (_disposed || token.IsCancellationRequested || !double.IsFinite(target)) return null;
+        try { await _gate.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return null; }
         try
         {
-            return await Task.Run(
-                () => CreateCore(
-                    Path.GetFullPath(filePath),
-                    Path.GetFullPath(outputPath),
-                    position,
-                    cancellationToken),
-                CancellationToken.None).ConfigureAwait(false);
+            return await Task.Run(() =>
+            {
+                if (_disposed || token.IsCancellationRequested) return null;
+                try
+                {
+                    var info = new FileInfo(filePath);
+                    if (!info.Exists) { ResetCore(); return null; }
+                    var stamp = (info.Length, info.LastWriteTimeUtc.Ticks);
+                    target = Math.Max(0, target);
+                    double? lateFrame = null;
+                    for (var attempt = 0; attempt < (exact ? 2 : 1); attempt++)
+                    {
+                        if (token.IsCancellationRequested) break;
+                        EnsureInitialized();
+                        if (attempt != 0 && MpvNative.MpvSetPropertyString(_handle, "hr-seek-framedrop", "no") != MpvError.Success)
+                        {
+                            ResetCore();
+                            return null;
+                        }
+                        var load = !string.Equals(info.FullName, _loadedFilePath, StringComparison.OrdinalIgnoreCase)
+                            || _loadedFileStamp != stamp;
+                        var time = FormatDouble(target);
+                        var result = load
+                            ? MpvCommandInvoker.Invoke(_handle, "loadfile", info.FullName, "replace", "-1",
+                                $"start={time},pause=yes,hr-seek={(exact ? "yes" : "no")}")
+                            : MpvCommandInvoker.Invoke(_handle, "seek", time, exact ? "absolute+exact" : "absolute+keyframes");
+                        if (result == MpvError.Success && WaitForFrame(load, token, out var actual))
+                        {
+                            if (load && !sourceGeometry && !_toneMap && MpvRawFrame.NeedsToneMapping(_handle))
+                            {
+                                // Callers without playback metadata discover this on the first
+                                // frame. Reopen once with color management, preserving seek retries.
+                                ResetCore();
+                                _toneMap = true;
+                                attempt--;
+                                continue;
+                            }
+                            // A variable-rate gap can exceed the nominal period. Accept a late
+                            // frame only when a clean load without decoder skipping confirms it.
+                            if (exact && !IsExactLanding(target, actual) &&
+                                !(lateFrame.HasValue && Math.Abs(lateFrame.Value - actual) < .0005))
+                            {
+                                if (actual > target) lateFrame = actual;
+                                ResetCore();
+                                continue;
+                            }
+                            if (attempt != 0) MpvNative.MpvSetPropertyString(_handle, "hr-seek-framedrop", "yes");
+                            _loadedFilePath = info.FullName;
+                            _loadedFileStamp = stamp;
+                            return token.IsCancellationRequested ? null : read(actual);
+                        }
+                        // A canceled seek may still deliver PlaybackRestart. Never
+                        // reuse its event queue for the next target.
+                        ResetCore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"mpv seek preview failed: {ex.Message}");
+                    ResetCore();
+                }
+                return null;
+            }).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        finally { _gate.Release(); }
+    }
+
+    public async Task ReleaseResourcesAsync(CancellationToken token = default)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
         {
-            Debug.WriteLine($"mpv seek preview generation failed for '{filePath}': {ex.Message}");
-            ResetCore();
-            return null;
+            if (_handle.Handle != 0) await Task.Run(ResetCore).ConfigureAwait(false);
         }
-        finally
-        {
-            _gate.Release();
-        }
+        finally { _gate.Release(); }
     }
 
     public void Dispose()
     {
-        if (_isDisposed)
-        {
-            return;
-        }
-
+        _disposed = true;
         _gate.Wait();
-        try
-        {
-            if (_isDisposed)
-            {
-                return;
-            }
-
-            _isDisposed = true;
-            ResetCore();
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        try { ResetCore(); }
+        finally { _gate.Release(); }
     }
 
-    public async Task ReleaseResourcesAsync(CancellationToken cancellationToken = default)
+    private bool WaitForFrame(bool load, CancellationToken token, out double actual)
     {
-        if (_isDisposed)
+        actual = 0;
+        var started = false;
+        var ready = false;
+        var deadline = Stopwatch.GetTimestamp() + 2 * Stopwatch.Frequency;
+        while (!token.IsCancellationRequested && Stopwatch.GetTimestamp() < deadline)
         {
-            return;
-        }
-
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (!_isDisposed)
+            var ptr = MpvNative.MpvWaitEvent(_handle, .01);
+            if (ptr == 0) continue;
+            switch (Marshal.PtrToStructure<MpvEvent>(ptr).EventId)
             {
-                ResetCore();
-            }
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private async Task<bool> TryEnterGateAsync(CancellationToken cancellationToken)
-    {
-        while (!_isDisposed && !cancellationToken.IsCancellationRequested)
-        {
-            if (await _gate.WaitAsync(GatePollingInterval).ConfigureAwait(false))
-            {
-                if (_isDisposed || cancellationToken.IsCancellationRequested)
-                {
-                    _gate.Release();
+                case MpvEventId.StartFile when load:
+                    started = true;
+                    break;
+                case MpvEventId.FileLoaded when started && load:
+                case MpvEventId.Seek when !load:
+                    ready = true;
+                    break;
+                case MpvEventId.PlaybackRestart when ready:
+                    if (!TryGetPropertyFlag("seeking", out var seeking) || seeking ||
+                        !TryGetPropertyFlag("pause", out var paused) || !paused ||
+                        !TryGetPropertyDouble("time-pos", out actual) || !double.IsFinite(actual)) return false;
+                    return true;
+                case MpvEventId.EndFile when !load || started:
+                case MpvEventId.Shutdown:
+                case MpvEventId.QueueOverflow:
                     return false;
-                }
-
-                return true;
             }
         }
-
         return false;
     }
 
-    private string? CreateCore(
-        string filePath,
-        string outputPath,
-        TimeSpan position,
-        CancellationToken cancellationToken)
+    private bool IsExactLanding(double target, double actual)
     {
-        if (_isDisposed || cancellationToken.IsCancellationRequested || !File.Exists(filePath))
-        {
-            return null;
-        }
+        // hr-seek returns the first eligible frame, or the final frame at EOF.
+        // A VFR interval can be longer than the stream's nominal frame period.
+        var period = TryGetPropertyDouble("container-fps", out var fps) && fps > 0 ? 1 / fps : 0;
+        if (actual >= target - .005 && (period == 0 || actual <= target + period + .002)) return true;
+        if (TryGetPropertyFlag("eof-reached", out var eof) && eof) return true;
+        if (TryGetPropertyDouble("duration", out var duration) && duration > 0 &&
+            target >= duration - period && actual >= duration - Math.Max(period * 2, .1)) return true;
+        return false;
+    }
 
-        EnsureInitialized();
-        DrainPendingEvents();
-
-        var fileFacts = new FileInfo(filePath);
-        var stamp = (fileFacts.Length, fileFacts.LastWriteTimeUtc.Ticks);
-        var isNewFile = !string.Equals(_loadedFilePath, filePath, StringComparison.OrdinalIgnoreCase) || _loadedFileStamp != stamp;
-        var targetPosition = Math.Max(0, position.TotalSeconds);
-        MpvError commandError;
-        if (isNewFile)
-        {
-            commandError = MpvCommandInvoker.Invoke(
-                _handle,
-                "loadfile",
-                filePath,
-                "replace",
-                "-1",
-                $"start={FormatDouble(targetPosition)},pause=yes");
-            if (commandError == MpvError.Success)
-            {
-                _loadedFilePath = filePath;
-                _loadedFileStamp = stamp;
-            }
-        }
-        else
-        {
-            commandError = MpvCommandInvoker.Invoke(
-                _handle,
-                "seek",
-                FormatDouble(targetPosition),
-                "absolute+exact");
-        }
-
-        if (commandError != MpvError.Success ||
-            !WaitForFrameReady(isNewFile, targetPosition, cancellationToken) ||
-            cancellationToken.IsCancellationRequested)
-        {
-            if (isNewFile && commandError != MpvError.Success)
-            {
-                _loadedFilePath = null;
-            }
-
-            return null;
-        }
-
+    private string? WriteJpeg(string outputPath, CancellationToken cancellationToken)
+    {
         var outputDirectory = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrWhiteSpace(outputDirectory))
         {
@@ -186,7 +197,7 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
             $"{Path.GetFileNameWithoutExtension(outputPath)}.{Guid.NewGuid():N}.tmp.jpg");
         try
         {
-            commandError = MpvCommandInvoker.Invoke(
+            var commandError = MpvCommandInvoker.Invoke(
                 _handle,
                 "screenshot-to-file",
                 temporaryPath,
@@ -220,19 +231,11 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
 
     private void EnsureInitialized()
     {
-        if (_isInitialized && _handle.Handle != IntPtr.Zero)
-        {
-            return;
-        }
-
-        ResetCore();
+        if (_handle.Handle != 0) return;
         MpvNativeLibraryResolver.EnsureRegistered();
         MpvNativeLibraryResolver.ValidateRuntime();
         _handle = MpvNative.MpvCreate();
-        if (_handle.Handle == IntPtr.Zero)
-        {
-            throw new MpvException("mpv_create returned a null handle for seek previews.");
-        }
+        if (_handle.Handle == 0) throw new MpvException("Could not create the mpv preview context.");
 
         SetOption("config", "no");
         SetOption("load-scripts", "no");
@@ -240,10 +243,11 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
         SetOption("idle", "yes");
         SetOption("keep-open", "yes");
         SetOption("pause", "yes");
-        SetOption("vo", "null");
+        SetOption("vo", _toneMap ? "libmpv" : "null");
         SetOption("ao", "null");
         SetOption("audio", "no");
         SetOption("sub", "no");
+        if (streamId.HasValue) SetOption("vid", streamId.Value.ToString(CultureInfo.InvariantCulture));
         SetOption("input-default-bindings", "no");
         SetOption("input-vo-keyboard", "no");
         SetOption("osc", "no");
@@ -255,76 +259,18 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
         SetOption("cache", "no");
         SetOption("demuxer-max-bytes", "16MiB");
         SetOption("demuxer-max-back-bytes", "4MiB");
-        SetOption("vf", "scale=320:-2");
+        SetOption("autoload-files", "no");
+        SetOption("audio-display", "no");
+        SetOption("vd-lavc-threads", "3");
+        if (sourceGeometry) SetOption("video-rotate", "no");
+        else SetOption("vf", $"lavfi=[scale=w='min({maximumDimension},iw)':h='min({maximumDimension},ih)':force_original_aspect_ratio=decrease]");
+        SetOption("screenshot-high-bit-depth", "no");
+        if (_toneMap) (mapping ?? SdrMapping.Auto).ConfigureThumbnail(SetOption);
         SetOption("screenshot-format", "jpg");
         SetOption("screenshot-jpeg-quality", "82");
-
-        var initializeError = MpvNative.MpvInitialize(_handle);
-        if (initializeError != MpvError.Success)
-        {
-            throw new MpvException("mpv seek preview initialization failed", initializeError);
-        }
-
-        _isInitialized = true;
-    }
-
-    private bool WaitForFrameReady(
-        bool isNewFile,
-        double targetPosition,
-        CancellationToken cancellationToken)
-    {
-        var deadline = Stopwatch.GetTimestamp() +
-            (long)(FrameReadyTimeout.TotalSeconds * Stopwatch.Frequency);
-        var hasStartedTargetFile = !isNewFile;
-        var hasRestartedPlayback = false;
-
-        while (!cancellationToken.IsCancellationRequested &&
-            Stopwatch.GetTimestamp() < deadline)
-        {
-            var eventPointer = MpvNative.MpvWaitEvent(_handle, 0.05);
-            if (eventPointer == IntPtr.Zero)
-            {
-                continue;
-            }
-
-            var mpvEvent = Marshal.PtrToStructure<MpvEvent>(eventPointer);
-            switch (mpvEvent.EventId)
-            {
-                case MpvEventId.StartFile:
-                    hasStartedTargetFile = true;
-                    break;
-                case MpvEventId.PlaybackRestart when hasStartedTargetFile:
-                    hasRestartedPlayback = true;
-                    break;
-                case MpvEventId.EndFile when hasStartedTargetFile:
-                case MpvEventId.Shutdown:
-                    if (mpvEvent.EventId == MpvEventId.Shutdown)
-                    {
-                        _isInitialized = false;
-                    }
-
-                    _loadedFilePath = null;
-                    return false;
-            }
-
-            if (hasRestartedPlayback && IsAtTargetPosition(targetPosition))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private bool IsAtTargetPosition(double targetPosition)
-    {
-        if (TryGetPropertyFlag("seeking", out var isSeeking) && isSeeking)
-        {
-            return false;
-        }
-
-        return TryGetPropertyDouble("time-pos", out var actualPosition) &&
-            Math.Abs(actualPosition - targetPosition) <= 1;
+        var error = MpvNative.MpvInitialize(_handle);
+        if (error != MpvError.Success) throw new MpvException("mpv seek preview initialization failed", error);
+        if (_toneMap) _toneMapper = new MpvD3D11Renderer(_handle, 16, 16);
     }
 
     private bool TryGetPropertyDouble(string name, out double value)
@@ -353,31 +299,6 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
         return false;
     }
 
-    private void DrainPendingEvents()
-    {
-        for (var i = 0; i < 256; i++)
-        {
-            var eventPointer = MpvNative.MpvWaitEvent(_handle, 0);
-            if (eventPointer == IntPtr.Zero)
-            {
-                return;
-            }
-
-            var mpvEvent = Marshal.PtrToStructure<MpvEvent>(eventPointer);
-            if (mpvEvent.EventId == MpvEventId.None)
-            {
-                return;
-            }
-
-            if (mpvEvent.EventId == MpvEventId.Shutdown)
-            {
-                _isInitialized = false;
-                _loadedFilePath = null;
-                return;
-            }
-        }
-    }
-
     private void SetOption(string name, string value)
     {
         var error = MpvNative.MpvSetOptionString(_handle, name, value);
@@ -389,6 +310,8 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
 
     private void ResetCore()
     {
+        _toneMapper?.Dispose();
+        _toneMapper = null;
         if (_handle.Handle != IntPtr.Zero)
         {
             try
@@ -405,11 +328,11 @@ internal sealed class MpvSeekPreviewThumbnailGenerator : IDisposable
 
         _handle = default;
         _loadedFilePath = null;
-        _isInitialized = false;
+        _loadedFileStamp = null;
     }
 
     private static string FormatDouble(double value)
     {
-        return value.ToString("0.###", CultureInfo.InvariantCulture);
+        return value.ToString("0.######", CultureInfo.InvariantCulture);
     }
 }

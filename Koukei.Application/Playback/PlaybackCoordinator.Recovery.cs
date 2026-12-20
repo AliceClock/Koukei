@@ -8,10 +8,17 @@ public sealed partial class PlaybackCoordinator
 {
     private sealed record RecoverySnapshot(PlaybackQueueEntry Item, AudioPlaybackState? Audio,
         VideoPlaybackState? Video, bool IsPaused, bool WasStarted, long Generation,
-        IReadOnlyList<VideoTrackInfo> Tracks);
+        IReadOnlyList<VideoTrackInfo> Tracks, VideoDisplayOptions? Display, VideoTransform? Transform);
     private RecoverySnapshot? _recovery;
     private bool _suspended;
     private (Guid? Media, Guid? Version, Guid? Part, string Path, Guid? Request)? _synchronizationKey;
+
+    // The active snapshot is cleared on suspend. Only the saved, still-current
+    // video should delay recovery while the Windows desktop is locked.
+    internal bool HasPendingVideoRecovery
+    {
+        get { lock (_queueLock) return _suspended && _recovery?.Item.Kind == MediaLibraryItemKind.Video; }
+    }
 
     public async Task SuspendAsync(CancellationToken token = default)
     {
@@ -42,7 +49,8 @@ public sealed partial class PlaybackCoordinator
                 if (generation != _activationGeneration) return;
                 _recovery = new(item, audio, video, audio?.Status == AudioPlaybackStatus.Paused || video?.IsPaused == true,
                     audio?.Status is AudioPlaybackStatus.Playing or AudioPlaybackStatus.Paused || video?.Status is VideoPlaybackStatus.Playing or VideoPlaybackStatus.Paused,
-                    generation, tracks);
+                    generation, tracks, (_videoPlaybackService as ISubtitlePresentation)?.CurrentDisplay,
+                    (_videoPlaybackService as MpvVideoPlaybackService)?.Transform);
                 InvalidateActivePlaybackNoLock();
             }
             await StopEnginesAsync();
@@ -92,13 +100,13 @@ public sealed partial class PlaybackCoordinator
         return position;
     }
 
-    private async Task<double> RestoreVideoAsync(PlaybackQueueEntry item, RecoverySnapshot recovery, VideoPlaybackState state, CancellationToken token)
+    private async Task RestoreVideoTracksAsync(PlaybackQueueEntry item, RecoverySnapshot recovery, CancellationToken token)
     {
         var available = await _videoPlaybackService.GetTracksAsync(token);
-        foreach (var selected in recovery.Tracks.Where(x => x.IsSelected))
+        foreach (var selected in recovery.Tracks.Where(x => x.IsSelected && !x.IsSecondary))
         {
             var match = available.FirstOrDefault(x => x.Type == selected.Type &&
-                (selected.ExternalPath is not null ? string.Equals(x.ExternalPath, selected.ExternalPath, StringComparison.OrdinalIgnoreCase) : selected.FfIndex is not null && x.FfIndex == selected.FfIndex));
+                (selected.ExternalPath is not null ? string.Equals(x.ExternalPath, selected.ExternalPath, StringComparison.OrdinalIgnoreCase) : x.ExternalPath == null && selected.FfIndex is not null && x.FfIndex == selected.FfIndex));
             if (match is null && selected.ExternalPath is { } path && System.IO.File.Exists(path))
             {
                 if (selected.Type == VideoTrackType.Audio) await _videoPlaybackService.AddAudioTrackAsync(path, token);
@@ -110,11 +118,6 @@ public sealed partial class PlaybackCoordinator
             if (match.Type == VideoTrackType.Audio) await _videoPlaybackService.SelectAudioTrackAsync(match.Id, token);
             else await _videoPlaybackService.SelectSubtitleTrackAsync(match.Id, token);
         }
-        if (!recovery.Tracks.Any(x => x.Type == VideoTrackType.Subtitle && x.IsSelected)) await _videoPlaybackService.SelectSubtitleTrackAsync(null, token);
-        var position = recovery.Video?.Position ?? recovery.Item.PlaybackPosition?.TotalSeconds ?? 0;
-        position = state.IsSeekable && state.Duration > 0 ? Math.Clamp(position, 0, state.Duration) : 0;
-        if (position > 0) await _videoPlaybackService.SeekAbsoluteAsync(position, token);
-        await _videoPlaybackService.SetPausedAsync(recovery.IsPaused, token);
-        return position;
+        if (!recovery.Tracks.Any(x => x.Type == VideoTrackType.Subtitle && x.IsSelected && !x.IsSecondary)) await _videoPlaybackService.SelectSubtitleTrackAsync(null, token);
     }
 }

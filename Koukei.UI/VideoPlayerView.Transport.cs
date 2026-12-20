@@ -228,7 +228,7 @@ public sealed partial class VideoPlayerView
         }
 
         var seekSeconds = GetAdaptiveSeekSeconds(_playbackState.Duration);
-        await ExecutePlaybackCommandAsync(() => _player.SeekRelativeAsync(-seekSeconds));
+        await ExecutePlaybackCommandAsync(() => JumpAsync(-seekSeconds, relative: true));
     }
 
     private async void ForwardButton_Click(object sender, RoutedEventArgs args)
@@ -239,7 +239,7 @@ public sealed partial class VideoPlayerView
         }
 
         var seekSeconds = GetAdaptiveSeekSeconds(_playbackState.Duration);
-        await ExecutePlaybackCommandAsync(() => _player.SeekRelativeAsync(seekSeconds));
+        await ExecutePlaybackCommandAsync(() => JumpAsync(seekSeconds, relative: true));
     }
 
     private bool HasPlaybackFailure =>
@@ -462,18 +462,25 @@ public sealed partial class VideoPlayerView
     {
         var previous = _playbackState;
         _playbackState = state;
+        CheckEnding(previous, state);
+        _monitorProbe?.Observe(state);
         if (previous.SessionId != state.SessionId)
         {
-            _loopA = _loopB = null;
+            if (_previewSession != null) ResetSeekPreviewSession();
+            VideoSessionChanged(state.SessionId);
+            if (_transcriptSession != Guid.Empty) TranscriptFlyout.Hide();
+            _subtitlePanel?.Hide();
+            UpdateLoopRange(null, null);
             _pictureControls = new();
             _aspectOverride = null;
         }
+        if (_transcriptSession == state.SessionId && _transcriptSession != Guid.Empty) UpdateCurrentLine(state.Position);
         var failed = HasPlaybackFailure;
         // Progress ticks must not reopen a dismissed failure or restart the pause badge.
         if (state.SessionId != previous.SessionId || state.ErrorMessage != previous.ErrorMessage ||
             (state.Status == VideoPlaybackStatus.Failed) != (previous.Status == VideoPlaybackStatus.Failed))
         {
-            if (failed) ShowPlaybackFailure(state.ErrorMessage ?? string.Empty);
+            if (failed) ShowPlaybackFailure(state.Network != null ? Host.StreamMessage(state.SessionId) : state.ErrorMessage ?? string.Empty);
             else InfoBarFeedback.Resolve(PlaybackErrorBar, nameof(ShowPlaybackFailure));
         }
         var pauseChanged = state.IsPaused != previous.IsPaused;
@@ -484,14 +491,19 @@ public sealed partial class VideoPlayerView
         try
         {
             var duration = double.IsFinite(state.Duration) && state.Duration > 0 ? state.Duration : 0;
-            var position = double.IsFinite(state.Position) ? Math.Clamp(state.Position, 0, duration > 0 ? duration : 1) : 0;
+            var position = double.IsFinite(state.Position) ? Math.Clamp(state.Position, 0, state.IsSeekable && duration > 0 ? duration : double.MaxValue) : 0;
             var canSeek = state.IsSeekable && duration > 0 && !_isClosing;
 
             PlaybackSeekBar.Maximum = Math.Max(1, duration);
+            if (!canSeek && _previewGesture != null) HideSeekPreview();
             PlaybackSeekBar.IsEnabled = canSeek;
+            VideoNetwork.Update(failed ? null : state.Network, canSeek);
+            PlaybackSeekBar.BufferedUntil = canSeek && state.Network is { } cache ? position + cache.Seconds : 0;
+            if (state.Network is { } source && source.Title != previous.Network?.Title && _currentMediaPath != null)
+                ApplyDisplayedMediaTitle(source.Title, _currentMediaPath);
             if (!_isSeeking)
             {
-                PlaybackSeekBar.Value = position;
+                PlaybackSeekBar.Value = state.Network != null && !canSeek ? 0 : position;
             }
 
             var engineVolume = Math.Clamp(state.Volume, 0, 100);
@@ -509,7 +521,7 @@ public sealed partial class VideoPlayerView
                 _lastAudibleVolume = Math.Clamp(engineVolume, 1, 100);
             }
             CurrentTimeText.Text = FormatTime(_isSeeking ? PlaybackSeekBar.Value : position);
-            DurationText.Text = FormatTime(duration);
+            DurationText.Text = state.Network != null && !canSeek ? "—" : FormatTime(duration);
             SpeedText.Text = FormatPlaybackSpeed(state.Speed);
             var canResume = state.IsPaused || state.Status is VideoPlaybackStatus.Stopped or VideoPlaybackStatus.Failed;
             SetPlayPauseSymbol(canResume ? Symbol.Play : Symbol.Pause);

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics;
@@ -26,6 +27,7 @@ public sealed partial class VideoPlayerView
     private SizeInt32 _lastCompositionPixelSize;
     private SizeInt32 _pendingCompositionPixelSize;
     private SwapChainReference? _swapChainReference;
+    private (Guid SessionId, long Generation) _boundVideoOutput;
     private int _currentVideoPixelHeight;
     private int _currentVideoPixelWidth;
 
@@ -68,10 +70,8 @@ public sealed partial class VideoPlayerView
     {
         if (_usesD3D11Composition && !_isClosed && !_isClosing)
         {
-            if (_swapChainReference is not null)
-            {
-                SetVideoPanelSwapChain(_swapChainReference);
-            }
+            ScheduleDisplayUpdate();
+            _ = RebindVideoSurfaceAsync();
 
             ScheduleCompositionSizeUpdate();
         }
@@ -85,10 +85,10 @@ public sealed partial class VideoPlayerView
         }
 
         var lease = args.AcquireReference();
+        var output = (args.SessionId, args.OutputGeneration);
         if (!DispatcherQueue.TryEnqueue(() =>
         {
-            if (args.SessionId != _player.SessionId || args.OutputGeneration != _player.OutputGeneration ||
-                _isClosed || _isClosing)
+            if (!IsCurrentVideoOutput(output))
             {
                 lease.Dispose();
                 return;
@@ -100,15 +100,65 @@ public sealed partial class VideoPlayerView
             catch (Exception ex)
             {
                 lease.Dispose();
-                ShowPlaybackFailure(ex.Message);
+                _ = HandleSurfaceBindingFailureAsync(output, ex);
                 return;
             }
 
             var previous = _swapChainReference;
             _swapChainReference = lease;
+            _boundVideoOutput = output;
             previous?.Dispose();
             AudioFallbackPanel.Visibility = Visibility.Collapsed;
         })) lease.Dispose();
+    }
+
+    private bool IsCurrentVideoOutput((Guid SessionId, long Generation) output) =>
+        !_isClosed && !_isClosing && output.SessionId == _player.SessionId &&
+        output.Generation == _player.OutputGeneration;
+
+    private Task RebindVideoSurfaceAsync(bool enteringMini = false)
+    {
+        // The renderer may already have replaced the lease while its UI event is queued.
+        var output = _boundVideoOutput;
+        if (_swapChainReference is null || !IsCurrentVideoOutput(output)) return Task.CompletedTask;
+        try
+        {
+            SetVideoPanelSwapChain(_swapChainReference);
+            return Task.CompletedTask;
+        }
+        catch (Exception error)
+        {
+            return HandleSurfaceBindingFailureAsync(output, error, enteringMini);
+        }
+    }
+
+    private async Task HandleSurfaceBindingFailureAsync(
+        (Guid SessionId, long Generation) output, Exception error, bool enteringMini = false)
+    {
+        if (!IsCurrentVideoOutput(output)) return;
+        // WinRT can project a rejected surface as E_INVALIDARG or an unsupported operation.
+        // Keep unrelated layout and visual-tree errors on the usual reporting path.
+        if (error is COMException or ArgumentException or NotSupportedException &&
+            _player is IVideoColorOutput { ColorStatus.Hdr10: true } color)
+        {
+            try
+            {
+                if (await color.RejectHdrSurfaceAsync(output.SessionId, output.Generation)) return;
+            }
+            catch (Exception fallbackError)
+            {
+                Debug.WriteLine($"Cannot switch the rejected HDR surface to SDR: {fallbackError.Message}");
+            }
+            if (!IsCurrentVideoOutput(output)) return;
+        }
+
+        if (enteringMini)
+        {
+            if (!_isMiniMode) return;
+            ExitMiniMode();
+            ReportPlaybackError(error);
+        }
+        else ShowPlaybackFailure(error.Message);
     }
 
     private void SetVideoPanelSwapChain(SwapChainReference? reference)
@@ -133,6 +183,13 @@ public sealed partial class VideoPlayerView
 
     private SizeInt32 GetCompositionPixelSize()
     {
+        // WinUI's extended title bar can leave the XAML root one physical row
+        // short at 150% DPI. In full screen the client is the video viewport.
+        if (_isFullScreen && !_isMiniMode && _desktopVideo is null &&
+            AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen &&
+            AppWindow.ClientSize is { Width: > 0, Height: > 0 } client)
+            return client;
+
         var pixelWidth = VideoPanel.ActualWidth > 0
             ? (int)Math.Round(VideoPanel.ActualWidth * GetVideoCompositionScaleX())
             : AppWindow.Size.Width;
@@ -320,5 +377,6 @@ public sealed partial class VideoPlayerView
         SetVideoPanelSwapChain(null);
         _swapChainReference.Dispose();
         _swapChainReference = null;
+        _boundVideoOutput = default;
     }
 }

@@ -11,9 +11,24 @@ internal enum MediaKind { Video = 1, Audio = 2 }
 internal enum UpdateKind { Started = 1, Position = 2, Completed = 3 }
 
 internal sealed record LibraryPart(Guid MediaId, Guid VersionId, Guid PartId, Guid FileId);
+internal sealed class NetworkInput
+{
+    public string? UserAgent { get; init; }
+    public string? Referer { get; init; }
+    public string? Headers { get; init; }
+    public string? Subtitle { get; init; }
+    public bool Live { get; init; }
+    public bool AutoDetect { get; init; }
+    public Guid? ReplaceRequestId { get; init; }
+}
+
 internal sealed record QueueItem(Guid EntryId, string Path, MediaKind Kind, string Title, string? Artist,
     string? Album, string? Artwork, long? PositionTicks, string? Attachment, string[] Subtitles,
-    int? AudioTrack, int? SubtitleTrack, bool DisableSubtitles, Guid? SequenceId, LibraryPart? Part);
+    int? AudioTrack, int? SubtitleTrack, bool DisableSubtitles, Guid? SequenceId, LibraryPart? Part)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NetworkInput? Network { get; init; }
+}
 internal sealed record PlayRequest(int Version, Guid Id, Guid LibraryId, int StartIndex, bool Append, QueueItem[] Items);
 internal sealed record PlaybackUpdate(int Version, Guid RequestId, Guid EntryId, Guid SessionId,
     long Sequence, DateTimeOffset StartedAt, UpdateKind Kind, long? PositionTicks);
@@ -52,10 +67,33 @@ internal sealed class PlaybackExchange(string root)
             request.Items is not { Length: > 0 } || request.StartIndex < 0 ||
             request.StartIndex >= request.Items.Length || request.Items.Any(item => item is null ||
                 item.EntryId == Guid.Empty || string.IsNullOrWhiteSpace(item.Title) ||
-                !IsMediaPath(item.Path) || !Enum.IsDefined(item.Kind) || item.PositionTicks < 0 ||
+                !(item.Network == null ? IsMediaPath(item.Path) : IsNetworkPath(item.Path) &&
+                    (item.Network.Subtitle == null || IsNetworkPath(item.Network.Subtitle)) &&
+                    (item.Network.ReplaceRequestId == null || item.Network.ReplaceRequestId != Guid.Empty && !request.Append && request.Items.Length == 1)) || !Enum.IsDefined(item.Kind) || item.PositionTicks < 0 ||
                 item.Subtitles is null || item.Subtitles.Any(path => !IsMediaPath(path))) ||
             request.Items.Select(item => item.EntryId).Distinct().Count() != request.Items.Length)
             throw new InvalidDataException("The playback request is invalid or uses an incompatible version.");
+        return request;
+    }
+
+    private static bool IsNetworkPath(string? path) =>
+        path is { Length: > 0 and <= 16384 } && !path.Any(char.IsControl) && !path.Contains('\\') &&
+        Uri.TryCreate(path, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" &&
+        uri.UserInfo.Length == 0 && uri.Host.Length > 0;
+
+    // The sender still needs the original request and library IDs to import
+    // progress. Remove one-use credentials before any connection is made.
+    public async Task<PlayRequest> ConsumeRequestAsync(Guid id, CancellationToken token = default)
+    {
+        var request = await ReadRequestAsync(id, token);
+        if (request.Items.Any(i => i.Network != null))
+        {
+            var retained = request.Items.Select(i => i.Network == null ? i : i with
+            {
+                Network = null, Path = Path.Combine(Path.GetFullPath(root), "consumed", i.EntryId.ToString("N"))
+            }).ToArray();
+            await WriteRequestAsync(request with { Items = retained }, token);
+        }
         return request;
     }
 

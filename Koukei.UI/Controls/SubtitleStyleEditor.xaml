@@ -1,0 +1,89 @@
+<UserControl
+    x:Class="Koukei.UI.Controls.SubtitleStyleEditor"
+    Foreground="{ThemeResource KoukeiTextPrimaryBrush}"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Spacing="{StaticResource KoukeiSpace8}">
+        <StackPanel x:Name="Examples" Spacing="8">
+            <Grid ColumnSpacing="8" RowSpacing="8" x:Name="Scenes" SizeChanged="ScenesChanged">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border RequestedTheme="Light" CornerRadius="{StaticResource KoukeiRadiusCard}" Background="{ThemeResource KoukeiCanvasFallbackBrush}" Padding="6">
+                    <Grid Height="132">
+                        <TextBlock x:Uid="SubLight" Style="{StaticResource KoukeiCaptionTextStyle}" HorizontalAlignment="Center" Margin="0,4"/>
+                        <Grid x:Name="BrightScene" Margin="0,24,0,0"/>
+                    </Grid>
+                </Border>
+                <Border Grid.Column="1" RequestedTheme="Dark" CornerRadius="{StaticResource KoukeiRadiusCard}" Background="{ThemeResource KoukeiSurfaceBrush}" Padding="6">
+                    <Grid Height="132">
+                        <TextBlock x:Uid="SubDark" Style="{StaticResource KoukeiCaptionTextStyle}" HorizontalAlignment="Center" Margin="0,4"/>
+                        <Grid x:Name="DarkScene" Margin="0,24,0,0"/>
+                    </Grid>
+                </Border>
+            </Grid>
+            <TextBlock x:Uid="SubExampleHint" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <ComboBox x:Name="Preset" AutomationProperties.AutomationId="SubtitlePreset" x:Uid="SubPreset" HorizontalAlignment="Stretch" Style="{StaticResource KoukeiGlassComboBoxStyle}"/>
+        <AutoSuggestBox x:Name="Fonts" x:Uid="SubFonts" AutomationProperties.AutomationId="SubtitleFont"
+                        MinHeight="40" LostFocus="FontFieldLeft" TextBoxStyle="{StaticResource KoukeiSearchInputTextBoxStyle}" QueryIcon="Find" TextChanged="SearchFonts" QuerySubmitted="UseFont"
+                        SuggestionChosen="FontChosen" GotFocus="SuggestFonts"/>
+        <InfoBar x:Name="FontWarning" IsClosable="False" Severity="Informational"/>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="SizeLabel" Style="{StaticResource KoukeiButtonLabelTextStyle}" TextWrapping="Wrap"/>
+            <TextBlock Grid.Column="1" x:Name="SizeValue" Style="{StaticResource KoukeiReadingTextStyle}"/>
+        </Grid>
+        <Slider x:Name="PrefSubtitleSize" AutomationProperties.AutomationId="PrefSubtitleSize" Minimum="24" Maximum="96" StepFrequency="1" MinHeight="40" Margin="0,-6,0,0"/>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Uid="SubTextColor" VerticalAlignment="Center" Style="{StaticResource KoukeiBodyTextStyle}" TextWrapping="Wrap"/>
+            <Button Grid.Column="1" x:Name="TextColorButton" AutomationProperties.AutomationId="SubTextColor" Style="{StaticResource KoukeiSecondaryButtonStyle}" Click="ChooseColor">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Border x:Name="TextColorSample" Width="18" Height="18" CornerRadius="9" BorderThickness="1" BorderBrush="{ThemeResource KoukeiTextTertiaryBrush}"/>
+                    <TextBlock x:Name="TextColorText" Style="{StaticResource KoukeiReadingTextStyle}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+        </Grid>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Uid="SubOutlineColor" VerticalAlignment="Center" Style="{StaticResource KoukeiBodyTextStyle}" TextWrapping="Wrap"/>
+            <Button Grid.Column="1" x:Name="OutlineColorButton" AutomationProperties.AutomationId="SubOutlineColor" Style="{StaticResource KoukeiSecondaryButtonStyle}" Click="ChooseColor">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Border x:Name="OutlineColorSample" Width="18" Height="18" CornerRadius="9" BorderThickness="1" BorderBrush="{ThemeResource KoukeiTextTertiaryBrush}"/>
+                    <TextBlock x:Name="OutlineColorText" Style="{StaticResource KoukeiReadingTextStyle}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+        </Grid>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="OutlineLabel" Style="{StaticResource KoukeiButtonLabelTextStyle}" TextWrapping="Wrap"/>
+            <TextBlock Grid.Column="1" x:Name="OutlineValue" Style="{StaticResource KoukeiReadingTextStyle}"/>
+        </Grid>
+        <Slider x:Name="PrefSubtitleOutline" AutomationProperties.AutomationId="PrefSubtitleOutline" Minimum="0" Maximum="8" StepFrequency="1" MinHeight="40" Margin="0,-6,0,0"/>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="BackgroundLabel" Style="{StaticResource KoukeiButtonLabelTextStyle}" TextWrapping="Wrap"/>
+            <TextBlock Grid.Column="1" x:Name="BackgroundValue" Style="{StaticResource KoukeiReadingTextStyle}"/>
+        </Grid>
+        <Slider x:Name="PrefSubtitleBackground" AutomationProperties.AutomationId="PrefSubtitleBackground" Minimum="0" Maximum="100" StepFrequency="1" MinHeight="40" Margin="0,-6,0,0"/>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="PositionLabel" Style="{StaticResource KoukeiButtonLabelTextStyle}" TextWrapping="Wrap"/>
+            <TextBlock Grid.Column="1" x:Name="PositionValue" Style="{StaticResource KoukeiReadingTextStyle}"/>
+        </Grid>
+        <Slider x:Name="PrefSubtitlePosition" AutomationProperties.AutomationId="PrefSubtitlePosition" Minimum="0" Maximum="100" StepFrequency="1" MinHeight="40" Margin="0,-6,0,0"/>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Uid="SubSecondaryColor" VerticalAlignment="Center" Style="{StaticResource KoukeiBodyTextStyle}" TextWrapping="Wrap"/>
+            <Button Grid.Column="1" x:Name="SecondaryColorButton" AutomationProperties.AutomationId="SubSecondaryColor" Style="{StaticResource KoukeiSecondaryButtonStyle}" Click="ChooseColor">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Border x:Name="SecondaryColorSample" Width="18" Height="18" CornerRadius="9" BorderThickness="1" BorderBrush="{ThemeResource KoukeiTextTertiaryBrush}"/>
+                    <TextBlock x:Name="SecondaryColorText" Style="{StaticResource KoukeiReadingTextStyle}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+        </Grid>
+        <TextBlock x:Uid="SubSecondaryHelp" Style="{StaticResource KoukeiCaptionTextStyle}" TextWrapping="Wrap"/>
+        <ComboBox x:Name="AssPolicy" AutomationProperties.AutomationId="SubtitleAssPolicy" x:Uid="SubAss" HorizontalAlignment="Stretch" Style="{StaticResource KoukeiGlassComboBoxStyle}"/>
+        <TextBlock x:Name="AssTip" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap"/>
+    </StackPanel>
+</UserControl>

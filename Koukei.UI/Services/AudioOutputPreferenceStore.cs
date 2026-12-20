@@ -11,7 +11,9 @@ internal sealed class AudioOutputPreferenceStore
         try {
             if (!File.Exists(PathName)) return new();
             var value = JsonSerializer.Deserialize<AudioOutputPreferences>(File.ReadAllText(PathName));
-            return value is not null && !string.IsNullOrWhiteSpace(value.DeviceId) && Enum.IsDefined(value.Mode) ? value : new();
+            if (value == null || string.IsNullOrWhiteSpace(value.DeviceId) || !Enum.IsDefined(value.Mode)) return new();
+            return Enum.IsDefined(value.DsdMode) && value.DeviceId != "auto" && value.Mode == AudioOutputMode.Exclusive
+                ? value : value with { DsdMode = DsdOutputMode.Pcm };
         } catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) {
             App.WriteStartupDiagnostic("Audio output preferences could not be read; using defaults.", ex); return new();
         }

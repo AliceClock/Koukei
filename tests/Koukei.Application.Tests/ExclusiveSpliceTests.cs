@@ -69,18 +69,19 @@ public sealed partial class WasapiPlaybackTests
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static async Task<string[]> ExclusiveChecksums(string path, int rate, int samples, PreparedAudio[] following)
+    private static async Task<string[]> ExclusiveChecksums(string path, int rate, int samples,
+        PreparedAudio[] following, CueTrack? firstCue = null, AudioOutputPreferences? endpoint = null)
     {
         var token = TestContext.Current.CancellationToken;
         using var folder = new TempDirectory("exclusive-checksums");
         using var devices = new WindowsAudioOutputDeviceCatalog();
         var log = Path.Combine(folder.Path, "pcm.log");
         var monitor = new ChecksumFactory(log);
-        await using (var service = new MpvAudioPlaybackService(new Metadata(), devices, new(Mode: AudioOutputMode.Exclusive), monitor))
+        await using (var service = new MpvAudioPlaybackService(new Metadata(), devices, endpoint ?? new(Mode: AudioOutputMode.Exclusive), monitor))
         {
             var ends = Channel.CreateUnbounded<Guid>();
             service.PlaybackEnded += (_, args) => ends.Writer.TryWrite(args.Request.SessionId);
-            await service.PlayAsync(new(path) { Following = following }, token);
+            await service.PlayAsync(new(path) { Cue = firstCue, Following = following }, token);
             var first = service.Output;
             TestContext.Current.TestOutputHelper!.WriteLine($"exclusive {rate} {first.ApiOutput} {first.Status}");
             Assert.Equal(AudioOutputMode.Exclusive, first.EffectiveMode);
@@ -90,7 +91,7 @@ public sealed partial class WasapiPlaybackTests
             var sessions = new HashSet<Guid> { first.SessionId };
             foreach (var next in following)
             {
-                Assert.True(await service.TryContinueAsync(next.EntryId, new(next.Path), token));
+                Assert.True(await service.TryContinueAsync(next.EntryId, new(next.Path) { Cue = next.Cue }, token));
                 Assert.True(sessions.Add(service.Output.SessionId));
                 Assert.Equal(service.Output.SessionId, await ends.Reader.ReadAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(6), token));
             }
@@ -105,16 +106,126 @@ public sealed partial class WasapiPlaybackTests
         TestContext.Current.TestOutputHelper!.WriteLine($"exclusive {rate}: {checksums.Length} PCM blocks");
         Assert.DoesNotContain(lines, line => line.Contains("underrun", StringComparison.OrdinalIgnoreCase));
         Assert.Single(lines, line => line.Contains("Accepted as") && line.Contains("(exclusive)"));
-        Assert.True(checksums.Sum(m => int.Parse(m.Groups[1].Value)) >= samples);
+        var frames = checksums.Sum(m => int.Parse(m.Groups[1].Value));
+        TestContext.Current.TestOutputHelper!.WriteLine($"PCM frames={frames}, source={samples}, padding={frames - samples}");
+        Assert.True(frames >= samples);
         return checksums.Select(m => m.Value).ToArray();
+    }
+
+    [Theory]
+    [InlineData(44100, false, 1)]
+    [InlineData(48000, false, 2)]
+    [InlineData(96000, true, 1)]
+    [Trait("Category", "DeviceAcceptance")]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public async Task ExclusiveAppendKeepsAllSamples(int rate, bool fixedRate, int initial)
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("KOUKEI_EXCLUSIVE_SPLICE") == "1",
+            "Opt in with KOUKEI_EXCLUSIVE_SPLICE=1.");
+        var token = TestContext.Current.CancellationToken;
+        using var temp = new TempDirectory("exclusive-append");
+        var left = Signal(rate * 3);
+        var right = Signal(left.Length, 128);
+        int[] cuts = [0, rate + 139, rate * 2 + 89, left.Length];
+        var queue = cuts.Zip(cuts.Skip(1), (a, b) => new PlaybackQueueEntry(null, a.ToString(),
+            WriteMarker(temp.Path, a.ToString(), rate, left, right, a, b), MediaLibraryItemKind.Audio)).ToArray();
+        using var devices = new WindowsAudioOutputDeviceCatalog();
+        var log = Path.Combine(temp.Path, "append.log");
+        var monitor = new AppendMonitor(log);
+        await using var player = new MpvAudioPlaybackService(new Metadata(), devices, new(Mode: AudioOutputMode.Exclusive), monitor);
+        await using var video = new MpvVideoPlaybackService();
+        using var options = new PlayerOptionStore(temp.Path);
+        await options.UpdateAsync(o => o with { Gapless = true, FixedExclusiveRate = fixedRate });
+        var history = new PlayerHistory(new PlaybackExchange(temp.Path), options, temp.Path);
+        var coordinator = new PlaybackCoordinator(player, video, history, new PlaybackCoordinatorTests.Presentation(),
+            new PlaybackCoordinatorTests.Preferences(), options);
+        var ended = Channel.CreateUnbounded<(string Path, AudioOutputSnapshot Output)>();
+        player.PlaybackEnded += (_, args) => ended.Writer.TryWrite((args.Request.FilePath, player.Output));
+        await coordinator.PlayPlaylistAsync(queue[..initial], 0, token);
+        await Task.Delay(350, token);
+        var before = await player.GetPlaybackStateAsync(token);
+        Assert.InRange(before.Position, .01, .9);
+        await coordinator.EnqueuePlaylistAsync(queue[initial..], token);
+        Assert.Equal(before.SessionId, player.Output.SessionId);
+        foreach (var item in queue)
+        {
+            var result = await ended.Reader.ReadAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(6), token);
+            Assert.Equal(item.FilePath, result.Path);
+            Assert.Equal(AudioOutputMode.Exclusive, result.Output.EffectiveMode);
+            Assert.Equal(AudioOutputStatus.Ready, result.Output.Status);
+            Assert.Equal(rate, result.Output.ApiOutput?.SampleRate);
+        }
+        await coordinator.StopAllAsync(token);
+        Assert.Equal(1, monitor.Opens);
+        var lines = File.ReadAllLines(log);
+        Assert.DoesNotContain(lines, line => line.Contains("underrun", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(lines, line => line.Contains("Accepted as") && line.Contains("(exclusive)"));
+        var blocks = lines.Select(line => Regex.Match(line, @"nb_samples:(\d+) checksum:([0-9A-Fa-f]+)"))
+            .Where(match => match.Success).ToArray();
+        int frames = 0;
+        foreach (var block in blocks)
+        {
+            // ashowinfo's packed S16 checksum uses Adler-32 with initial value zero.
+            // Compare each variable-sized block to the independent source, including
+            // the exact point where a filter change could drop or repeat samples.
+            uint a = 0, b = 0;
+            void Byte(byte value) { a = (a + value) % 65521; b = (b + a) % 65521; }
+            void Sample(short value) { Byte((byte)value); Byte((byte)(value >> 8)); }
+            var count = int.Parse(block.Groups[1].Value);
+            for (int i = 0; i < count; i++, frames++)
+            {
+                Sample(frames < left.Length ? left[frames] : (short)0);
+                Sample(frames < right.Length ? right[frames] : (short)0);
+            }
+            var expected = (b << 16) | a;
+            Assert.True(expected == Convert.ToUInt32(block.Groups[2].Value, 16),
+                $"PCM divergence at block [{frames-count},{frames}): {block.Value}, expected={expected:X8}");
+        }
+        TestContext.Current.TestOutputHelper!.WriteLine($"Exclusive {rate} initial={initial} fixed={fixedRate} " +
+            $"appendAt={before.Position:F3} source={left.Length} padding={frames-left.Length} blocks={blocks.Length} opens=1");
+        Assert.Equal(left.Length + rate / 10, frames);
+    }
+
+    private sealed class AppendMonitor(string log, string probe = "aformat=sample_fmts=s16,ashowinfo") : IAudioNativeSessionFactory
+    {
+        public int Opens { get; private set; }
+        public IMpvPlaybackSession Create(Guid id, IReadOnlyDictionary<string, string> options, IEnumerable<string> properties)
+        {
+            Opens++;
+            var settings = new Dictionary<string, string>(options)
+            {
+                ["log-file"] = log, ["msg-level"] = "ffmpeg=info", ["af"] = Tap(options["af"])
+            };
+            return new MonitoredSession(new MpvPlaybackSession(id, settings, properties), Tap);
+        }
+
+        private string Tap(string filters) => (filters.Length == 0 ? "" : filters + ",") +
+            $"lavfi=[{probe}]";
+
+        private sealed class MonitoredSession(IMpvPlaybackSession inner, Func<string, string> tap) : IMpvPlaybackSession
+        {
+            public Guid SessionId => inner.SessionId;
+            public event EventHandler<MpvPlaybackEvent>? EventReceived
+            {
+                add => inner.EventReceived += value;
+                remove => inner.EventReceived -= value;
+            }
+            public string? Read(string property) => inner.Read(property);
+            public Task CommandAsync(CancellationToken cancellationToken = default, params string[] arguments) =>
+                inner.CommandAsync(cancellationToken, arguments is ["set", "af", var filters]
+                    ? ["set", "af", tap(filters)] : arguments);
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
+        }
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
     [Trait("Category", "DeviceAcceptance")]
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public async Task ExclusiveRateChangesRespectConversionPreference(bool convert)
+    public async Task ExclusiveRateChangesRespectConversionPreference(bool convert, bool append = false)
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("KOUKEI_EXCLUSIVE_SPLICE") == "1",
             "Opt in with KOUKEI_EXCLUSIVE_SPLICE=1 to open the default device exclusively.");
@@ -132,7 +243,7 @@ public sealed partial class WasapiPlaybackTests
         await using var player = new MpvAudioPlaybackService(new Metadata(), devices, new(Mode: AudioOutputMode.Exclusive), monitor);
         await using var video = new MpvVideoPlaybackService();
         using var options = new PlayerOptionStore(folder.Path);
-        options.Update(o => o with { Gapless = true, FixedExclusiveRate = convert });
+        await options.UpdateAsync(o => o with { Gapless = true, FixedExclusiveRate = convert });
         var history = new PlayerHistory(new PlaybackExchange(folder.Path), options, folder.Path);
         var coordinator = new PlaybackCoordinator(player, video, history, new PlaybackCoordinatorTests.Presentation(),
             new PlaybackCoordinatorTests.Preferences(), options);
@@ -145,7 +256,15 @@ public sealed partial class WasapiPlaybackTests
             if (output.Status == AudioOutputStatus.Failed) ended.Writer.TryComplete(new InvalidOperationException(output.Failure?.Detail));
         };
         player.PlaybackEnded += (_, _) => ended.Writer.TryWrite((player.Output, Environment.TickCount64));
-        await coordinator.PlayPlaylistAsync(entries, 0, token);
+        await coordinator.PlayPlaylistAsync(append ? entries[..1] : entries, 0, token);
+        if (append)
+        {
+            await Task.Delay(300, token);
+            var before = await player.GetPlaybackStateAsync(token);
+            Assert.InRange(before.Position, .01, .9);
+            await coordinator.EnqueuePlaylistAsync(entries[1..], token);
+            Assert.Equal(before.SessionId, player.Output.SessionId);
+        }
         long? previous = null;
         foreach (var rate in rates)
         {

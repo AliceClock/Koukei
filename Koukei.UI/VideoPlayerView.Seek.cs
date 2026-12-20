@@ -5,33 +5,33 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Storage;
 
 namespace Koukei.UI;
 
 public sealed partial class VideoPlayerView
 {
-    private static readonly TimeSpan SeekPreviewDebounceDelay = TimeSpan.FromMilliseconds(150);
-    private const int MaximumSeekPreviewCacheEntries = 48;
-
-    private readonly Dictionary<int, string> _seekPreviewCache = [];
-    private readonly Queue<int> _seekPreviewCacheOrder = new();
+    private const int PreviewIntervalMs = 40;
+    private const int PreviewSettleMs = 80;
+    private const double NearbyKeyframeSeconds = .75;
+    private VideoPreviewSession? _previewSession;
+    private Task? _previewWarmup;
+    private CancellationTokenSource? _previewGesture;
+    private VideoPreviewFrame? _displayedPreview;
+    private WriteableBitmap? _previewBitmap;
+    private bool _previewRunning;
+    private bool _previewValidated;
+    private double _previewTarget;
+    private long _previewMovedAt;
+    private long _previewMissingAt;
+    private int _previewDirection;
+    private int _previewTurn;
     private bool _isSeeking;
-    private CancellationTokenSource? _seekPreviewCancellation;
-    private string? _seekPreviewDisplayedPath;
-    private string? _seekPreviewImageLoadingPath;
-    private long _seekPreviewRequestId;
-    private long _seekPreviewImageLoadRequestId;
-    private bool _isSeekPreviewPointerActive;
-    private int _seekPreviewDisplayedBucket = -1;
-    private int _seekPreviewImageLoadingBucket = -1;
-    private int _seekPreviewRequestedBucket = -1;
 
     private void PlaybackSeekBar_SeekStarted(object? sender, EventArgs args)
     {
@@ -41,13 +41,16 @@ public sealed partial class VideoPlayerView
             return;
         }
 
-        NotifyPlayerInteraction();
         _isSeeking = true;
+        BeginDragPause();
+        NotifyPlayerInteraction();
     }
 
     private void PlaybackSeekBar_SeekCanceled(object? sender, EventArgs args)
     {
         _isSeeking = false;
+        _ = EndDragPauseAsync(_dragSession, _dragGeneration);
+        SchedulePlayerChromeAutoHide();
     }
 
     private async void PlaybackSeekBar_SeekCompleted(
@@ -65,13 +68,15 @@ public sealed partial class VideoPlayerView
         }
 
         _isSeeking = false;
-        if (!CanSeekCurrentMedia() || !double.IsFinite(value))
-        {
-            return;
-        }
-
         NotifyPlayerInteraction();
-        await ExecutePlaybackCommandAsync(() => _player.SeekAbsoluteAsync(value));
+        var session = _dragSession;
+        var generation = _dragGeneration;
+        try
+        {
+            if (CanSeekCurrentMedia() && double.IsFinite(value) && session == _player.SessionId)
+                await ExecutePlaybackCommandAsync(() => JumpAsync(value, expected: session));
+        }
+        finally { await EndDragPauseAsync(session, generation); }
     }
 
     private void PlaybackSeekBar_ValueChanged(
@@ -86,49 +91,63 @@ public sealed partial class VideoPlayerView
         CurrentTimeText.Text = FormatTime(args.NewValue);
     }
 
+    private VideoPreviewSession? GetPreviewSession()
+    {
+        if (_playbackState.Network != null || !Interaction.Preview || _isMiniMode || !CanSeekCurrentMedia() ||
+            string.IsNullOrWhiteSpace(_currentMediaPath) || _currentVideoPixelWidth <= 0 || _currentVideoPixelHeight <= 0)
+            return null;
+
+        var size = Math.Clamp((int)Math.Ceiling(192 * (RootPanel.XamlRoot?.RasterizationScale ?? 1)), 192, 384);
+        var color = (_player as IVideoColorOutput)?.ColorStatus;
+        var mapping = color?.Mapping ?? Koukei.Mpv.SdrMapping.Auto;
+        if (_previewSession != null && (_previewSession.MaximumDimension != size || _previewSession.Mapping != mapping))
+            ResetSeekPreviewSession();
+        return _previewSession ??= new VideoPreviewSession(_currentMediaPath, size,
+            color?.Source is VideoTransfer.Pq or VideoTransfer.Hlg, _previewStreamId, mapping);
+    }
+
+    // Only the narrow strip just above the timeline primes a nearby keyframe.
+    // Entering the commands row (volume, subtitles, etc.) costs nothing.
+    private void WarmSeekPreview(Windows.Foundation.Point point)
+    {
+        if (point.Y is < -24 or >= 0 || point.X < 0 || point.X > PlaybackSeekBar.ActualWidth ||
+            !PlaybackSeekBar.IsEnabled || GetPreviewSession() is not { } session) return;
+
+        _previewWarmup = session.CaptureAsync(PlaybackSeekBar.ValueAt(point.X), exact: false);
+    }
+
     private void PlaybackSeekBar_PreviewRequested(
         object? sender,
         PlayerSeekBarPreviewRequestedEventArgs args)
     {
-        if (_isClosed ||
-            _isClosing ||
-            string.IsNullOrWhiteSpace(_currentMediaPath) ||
-            _currentVideoPixelWidth <= 0 ||
-            _currentVideoPixelHeight <= 0 ||
-            _playbackState.Duration <= 0)
+        if (!double.IsFinite(args.Value) || GetPreviewSession() is not { } session)
         {
             HideSeekPreview();
             return;
         }
 
-        _isSeekPreviewPointerActive = true;
-        SeekPreviewTimeText.Text = FormatTime(args.Value);
+        var target = Math.Clamp(args.Value, 0, _playbackState.Duration);
         PositionSeekPreview(args.HorizontalPosition);
         SeekPreviewPopup.Visibility = Visibility.Visible;
 
-        var bucket = GetSeekPreviewBucket(args.Value, _playbackState.Duration);
-        if (_seekPreviewRequestedBucket != bucket)
+        var first = _previewGesture == null;
+        if (first)
         {
-            CancelSeekPreviewImageLoad();
+            _previewGesture = new CancellationTokenSource();
         }
-
-        if (_seekPreviewCache.TryGetValue(bucket, out var cachedPath) && File.Exists(cachedPath))
+        else
         {
-            CancelSeekPreviewRequest();
-            _seekPreviewRequestedBucket = bucket;
-            ShowSeekPreviewImage(cachedPath, bucket);
-            return;
+            if (target == _previewTarget) return;
+            var direction = Math.Sign(target - _previewTarget);
+            if (_previewDirection != 0 && direction != _previewDirection) _previewTurn++;
+            _previewDirection = direction;
         }
-
-        if (_seekPreviewRequestedBucket == bucket &&
-            _seekPreviewCancellation is { IsCancellationRequested: false })
-        {
-            return;
-        }
-
-        _seekPreviewRequestedBucket = bucket;
-        UpdateSeekPreviewLoadingVisuals();
-        ScheduleSeekPreviewGeneration(_currentMediaPath, bucket);
+        _previewTarget = target;
+        _previewMovedAt = Stopwatch.GetTimestamp();
+        var cached = _previewValidated ? session.Find(target, PreviewProximity()) : null;
+        DisplayPreview(cached);
+        if (!_previewRunning && cached?.Matches(target) != true)
+            _ = PumpPreviewAsync(session, first, _previewGesture!.Token);
     }
 
     private void PlaybackSeekBar_PreviewDismissed(object? sender, EventArgs args)
@@ -157,201 +176,130 @@ public sealed partial class VideoPlayerView
         Canvas.SetTop(SeekPreviewPopup, top);
     }
 
-    private static int GetSeekPreviewBucket(double position, double duration)
-    {
-        var interval = duration switch
-        {
-            <= 10 * 60 => 2,
-            <= 60 * 60 => 5,
-            _ => 10
-        };
-        var clampedPosition = Math.Clamp(position, 0, duration);
-        var snappedPosition = Math.Round(clampedPosition / interval) * interval;
-        return (int)Math.Clamp(snappedPosition, 0, Math.Ceiling(duration));
-    }
+    // Allow a few seconds for GOP spacing and a small fraction of a long timeline.
+    private double PreviewProximity() => Math.Min(_playbackState.Duration * .15,
+        Math.Clamp(_playbackState.Duration * .015, 3, 60));
 
-    private void ScheduleSeekPreviewGeneration(string mediaPath, int bucket)
+    // The UI dispatcher owns the target. A move only replaces it, never queues
+    // a second decoder job or cancels a useful intermediate frame mid-seek.
+    private async Task PumpPreviewAsync(VideoPreviewSession session, bool first, CancellationToken token)
     {
-        CancelSeekPreviewRequest();
-
-        var cancellation = new CancellationTokenSource();
-        _seekPreviewCancellation = cancellation;
-        var requestId = ++_seekPreviewRequestId;
-        _ = GenerateSeekPreviewAsync(
-            mediaPath,
-            bucket,
-            requestId,
-            cancellation.Token);
-    }
-
-    private async Task GenerateSeekPreviewAsync(
-        string mediaPath,
-        int bucket,
-        long requestId,
-        CancellationToken cancellationToken)
-    {
-        string? thumbnailPath = null;
+        _previewRunning = true;
+        var initial = _previewTarget;
+        long lastFast = 0;
+        double lastFastTarget = double.NaN;
         try
         {
-            await Task.Delay(SeekPreviewDebounceDelay, cancellationToken).ConfigureAwait(false);
-            var outputPath = PlayerArtworkCache.GetPath(mediaPath, $"seek-{bucket}");
-            if (File.Exists(outputPath)) thumbnailPath = outputPath;
-            else thumbnailPath = await _thumbnailService.CreateVideoThumbnailAtAsync(
-                mediaPath, outputPath, TimeSpan.FromSeconds(bucket), cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return;
-        }
-        catch
-        {
-            thumbnailPath = null;
-        }
-
-        _ = DispatcherQueue.TryEnqueue(() => CompleteSeekPreviewRequest(
-            mediaPath,
-            bucket,
-            requestId,
-            thumbnailPath));
-    }
-
-    private void CompleteSeekPreviewRequest(
-        string mediaPath,
-        int bucket,
-        long requestId,
-        string? thumbnailPath)
-    {
-        if (requestId != _seekPreviewRequestId)
-        {
-            return;
-        }
-
-        _seekPreviewCancellation?.Dispose();
-        _seekPreviewCancellation = null;
-
-        if (_isClosed ||
-            !_isSeekPreviewPointerActive ||
-            bucket != _seekPreviewRequestedBucket ||
-            !string.Equals(mediaPath, _currentMediaPath, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(thumbnailPath) || !File.Exists(thumbnailPath))
-        {
-            UpdateSeekPreviewLoadingVisuals(isRequestComplete: true);
-            return;
-        }
-
-        CacheSeekPreview(bucket, thumbnailPath);
-        ShowSeekPreviewImage(thumbnailPath, bucket);
-    }
-
-    private void CacheSeekPreview(int bucket, string thumbnailPath)
-    {
-        if (_seekPreviewCache.ContainsKey(bucket))
-        {
-            _seekPreviewCache[bucket] = thumbnailPath;
-            return;
-        }
-
-        _seekPreviewCache[bucket] = thumbnailPath;
-        _seekPreviewCacheOrder.Enqueue(bucket);
-        while (_seekPreviewCache.Count > MaximumSeekPreviewCacheEntries &&
-               _seekPreviewCacheOrder.TryDequeue(out var expiredBucket))
-        {
-            _seekPreviewCache.Remove(expiredBucket);
-        }
-    }
-
-    private void ShowSeekPreviewImage(string thumbnailPath, int bucket)
-    {
-        var fullPath = Path.GetFullPath(thumbnailPath);
-        if (_seekPreviewDisplayedBucket == bucket &&
-            string.Equals(_seekPreviewDisplayedPath, fullPath, StringComparison.OrdinalIgnoreCase) &&
-            SeekPreviewImage.Source is not null)
-        {
-            if (_seekPreviewImageLoadingBucket >= 0)
+            if (!_previewValidated)
             {
-                CancelSeekPreviewImageLoad();
+                if (_previewWarmup != null)
+                {
+                    await _previewWarmup;
+                    if (token.IsCancellationRequested) return;
+                    _previewWarmup = null;
+                }
+                var valid = await session.ValidateAsync();
+                if (token.IsCancellationRequested || !valid) return;
+                _previewValidated = true;
+                DisplayPreview(session.Find(_previewTarget, PreviewProximity()));
             }
+            while (!token.IsCancellationRequested)
+            {
+                var target = _previewTarget;
+                var turn = _previewTurn;
+                if (_displayedPreview?.Matches(target) == true) break;
 
-            SeekPreviewPlaceholderIcon.Visibility = Visibility.Collapsed;
-            SetSeekPreviewLoading(false);
-            return;
+                var idle = Stopwatch.GetElapsedTime(_previewMovedAt).TotalMilliseconds;
+                var exact = (first && initial == target) || idle >= PreviewSettleMs;
+                first = false;
+                if (!exact)
+                {
+                    var delay = PreviewIntervalMs - Stopwatch.GetElapsedTime(lastFast).TotalMilliseconds;
+                    // A small move already has a better match than a typical GOP boundary.
+                    if (lastFastTarget == target || _displayedPreview != null &&
+                        Math.Abs(_displayedPreview.Position - target) < NearbyKeyframeSeconds)
+                        delay = PreviewIntervalMs;
+                    if (delay > 0)
+                    {
+                        await Task.Delay((int)Math.Ceiling(Math.Min(PreviewSettleMs - idle, delay)), token);
+                        continue;
+                    }
+                    lastFast = Stopwatch.GetTimestamp();
+                    lastFastTarget = target;
+                }
+
+                var frame = await session.CaptureAsync(target, exact, token);
+                if (token.IsCancellationRequested) return;
+                if (exact && target == _previewTarget)
+                {
+                    DisplayPreview(frame);
+                    break;
+                }
+                if (frame != null && turn == _previewTurn &&
+                    _displayedPreview?.Matches(_previewTarget) != true &&
+                    Math.Abs(frame.Position - _previewTarget) <= PreviewProximity() &&
+                    (_displayedPreview == null ||
+                        Math.Abs(frame.Position - _previewTarget) <= Math.Abs(_displayedPreview.Position - _previewTarget)))
+                    DisplayPreview(frame);
+            }
         }
-
-        if (_seekPreviewImageLoadingBucket == bucket &&
-            string.Equals(_seekPreviewImageLoadingPath, fullPath, StringComparison.OrdinalIgnoreCase))
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
         {
-            return;
+            Debug.WriteLine($"Preview unavailable: {ex.Message}");
+            if (!token.IsCancellationRequested) DisplayPreview(null);
         }
-
-        var requestId = ++_seekPreviewImageLoadRequestId;
-        _seekPreviewImageLoadingBucket = bucket;
-        _seekPreviewImageLoadingPath = fullPath;
-        UpdateSeekPreviewLoadingVisuals();
-        _ = LoadSeekPreviewImageAsync(fullPath, bucket, requestId);
+        finally
+        {
+            if (!token.IsCancellationRequested)
+            {
+                _previewRunning = false;
+                SetSeekPreviewLoading(false);
+            }
+        }
     }
 
-    private async Task LoadSeekPreviewImageAsync(
-        string thumbnailPath,
-        int bucket,
-        long requestId)
+    private async Task ShowPreviewProgressAsync(long since, CancellationToken token)
     {
-        BitmapImage? bitmap = null;
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(thumbnailPath);
-            using var stream = await file.OpenReadAsync();
-            bitmap = new BitmapImage
-            {
-                DecodePixelWidth = 320
-            };
-            await bitmap.SetSourceAsync(stream);
+            await Task.Delay(120, token);
+            if (!token.IsCancellationRequested && _previewRunning && since == _previewMissingAt)
+                SetSeekPreviewLoading(true);
         }
-        catch
-        {
-            // A failed preview must not replace the last successfully displayed frame.
-        }
-
-        if (requestId != _seekPreviewImageLoadRequestId ||
-            bucket != _seekPreviewRequestedBucket ||
-            !_isSeekPreviewPointerActive ||
-            _isClosed ||
-            _isClosing)
-        {
-            return;
-        }
-
-        _seekPreviewImageLoadingBucket = -1;
-        _seekPreviewImageLoadingPath = null;
-        if (bitmap is null)
-        {
-            UpdateSeekPreviewLoadingVisuals(isRequestComplete: true);
-            return;
-        }
-
-        // The bitmap is fully prepared before replacing Source, so the previous
-        // thumbnail remains visible until the next one can be shown atomically.
-        SeekPreviewImage.Source = bitmap;
-        _seekPreviewDisplayedBucket = bucket;
-        _seekPreviewDisplayedPath = thumbnailPath;
-        SeekPreviewPlaceholderIcon.Visibility = Visibility.Collapsed;
-        SetSeekPreviewLoading(false);
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private void UpdateSeekPreviewLoadingVisuals(bool isRequestComplete = false)
+    private void DisplayPreview(VideoPreviewFrame? frame)
     {
-        var hasDisplayedImage = SeekPreviewImage.Source is not null;
-        SeekPreviewPlaceholderIcon.Visibility = hasDisplayedImage
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        SetSeekPreviewLoading(!isRequestComplete && !hasDisplayedImage);
+        var approximate = frame != null && !frame.Matches(_previewTarget);
+        SeekPreviewTimeText.Text = (approximate ? "≈ " : "") + FormatTime(_previewTarget);
+        if (frame == null && _previewMissingAt == 0)
+        {
+            _previewMissingAt = Stopwatch.GetTimestamp();
+            _ = ShowPreviewProgressAsync(_previewMissingAt, _previewGesture!.Token);
+        }
+        if (ReferenceEquals(_displayedPreview, frame)) return;
+        _displayedPreview = frame;
+        if (frame == null)
+        {
+            SeekPreviewImage.Source = null;
+            SeekPreviewPlaceholderIcon.Visibility = Visibility.Visible;
+            return;
+        }
+        if (_previewBitmap == null || _previewBitmap.PixelWidth != frame.Width || _previewBitmap.PixelHeight != frame.Height)
+            _previewBitmap = new WriteableBitmap(frame.Width, frame.Height);
+        using (var stream = _previewBitmap.PixelBuffer.AsStream()) stream.Write(frame.Pixels.Span);
+        _previewBitmap.Invalidate();
+        SeekPreviewImage.Source = _previewBitmap;
+        _previewMissingAt = 0;
+        SetSeekPreviewLoading(false);
     }
 
     private void SetSeekPreviewLoading(bool isLoading)
     {
+        SeekPreviewPlaceholderIcon.Visibility = !isLoading && _displayedPreview == null
+            ? Visibility.Visible : Visibility.Collapsed;
         SeekPreviewLoadingIndicator.IsActive = isLoading;
         SeekPreviewLoadingIndicator.Visibility = isLoading
             ? Visibility.Visible
@@ -360,51 +308,28 @@ public sealed partial class VideoPlayerView
 
     private void HideSeekPreview()
     {
-        _isSeekPreviewPointerActive = false;
-        CancelSeekPreviewRequest();
-        CancelSeekPreviewImageLoad();
-        _seekPreviewRequestedBucket = -1;
-        _seekPreviewDisplayedBucket = -1;
-        _seekPreviewDisplayedPath = null;
+        _previewGesture?.Cancel();
+        _previewGesture?.Dispose();
+        _previewGesture = null;
+        _previewRunning = false;
+        _previewValidated = false;
+        _previewDirection = 0;
+        _previewMissingAt = 0;
+        _displayedPreview = null;
         SeekPreviewPopup.Visibility = Visibility.Collapsed;
         SeekPreviewImage.Source = null;
-        SeekPreviewPlaceholderIcon.Visibility = Visibility.Visible;
         SetSeekPreviewLoading(false);
-    }
-
-    private void CancelSeekPreviewImageLoad()
-    {
-        ++_seekPreviewImageLoadRequestId;
-        _seekPreviewImageLoadingBucket = -1;
-        _seekPreviewImageLoadingPath = null;
-    }
-
-    private void CancelSeekPreviewRequest()
-    {
-        _seekPreviewRequestId++;
-        _seekPreviewCancellation?.Cancel();
-        _seekPreviewCancellation?.Dispose();
-        _seekPreviewCancellation = null;
     }
 
     private void ResetSeekPreviewSession()
     {
         HideSeekPreview();
-        _seekPreviewCache.Clear();
-        _seekPreviewCacheOrder.Clear();
-        _ = ReleaseSeekPreviewResourcesSafelyAsync();
-
-    }
-
-    private async Task ReleaseSeekPreviewResourcesSafelyAsync()
-    {
-        try
+        _previewWarmup = null;
+        _previewBitmap = null;
+        if (_previewSession is { } old)
         {
-            await _thumbnailService.ReleaseSeekPreviewResourcesAsync().ConfigureAwait(false);
-        }
-        catch
-        {
-            // Preview cleanup is best-effort during media transitions and window close.
+            _previewSession = null;
+            _ = old.DisposeAsync();
         }
     }
 
@@ -418,7 +343,7 @@ public sealed partial class VideoPlayerView
         }
 
         NotifyPlayerInteraction();
-        await ExecutePlaybackCommandAsync(() => _player.SeekAbsoluteAsync(args.Chapter.StartTime));
+        await ExecutePlaybackCommandAsync(() => JumpAsync(args.Chapter.StartTime));
     }
 
     private void PlayerWindow_ChaptersChanged(object? sender, VideoChaptersChangedEventArgs args)

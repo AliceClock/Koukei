@@ -4,6 +4,7 @@ using Xunit;
 namespace Koukei.Application.Tests;
 
 [Collection("Audio devices")]
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed partial class WasapiPlaybackTests
 {
     [Fact]
@@ -38,7 +39,6 @@ public sealed partial class WasapiPlaybackTests
 
     [Fact]
     [Trait("Category", "DeviceIntegration")]
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public async Task FormatChangePreparesNextContinuousBatch()
     {
         var token = TestContext.Current.CancellationToken;
@@ -72,7 +72,6 @@ public sealed partial class WasapiPlaybackTests
 
     [Fact]
     [Trait("Category", "DeviceIntegration")]
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public async Task TimelineSeeksWithinCurrentEntryAndStopsAfterQueueEdit()
     {
         var token = TestContext.Current.CancellationToken;

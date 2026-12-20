@@ -1,17 +1,17 @@
 {
   "packageId": "LibMpv.Managed",
-  "version": "0.1.0-preview.3",
+  "version": "0.1.0-preview.6",
   "repository": "https://github.com/AliceClock/LibMpv.Managed",
   "baseCommit": "5d9e2a6089e0757d0cc386814e0cca1aa4e48c13",
   "sourceHasUncommittedChanges": true,
-  "packageFile": "LibMpv.Managed.0.1.0-preview.3.nupkg",
-  "packageSha256": "b0f79575f3a4140fba00745bcb5b7ade9a2e5b8856ca51007f8a8f242b67e45e",
-  "sourceArchive": "LibMpv.Managed.0.1.0-preview.3.sources.zip",
-  "sourceArchiveSha256": "35223de31b2cd23ee959c9a171db15c0d578b2b981c3a18ab68dd03958ea0ec6",
+  "packageFile": "LibMpv.Managed.0.1.0-preview.6.nupkg",
+  "packageSha256": "285086e58e4d50924c3b014f60ce1d4678a635814c04620fab8d0400da2d6521",
+  "sourceArchive": "LibMpv.Managed.0.1.0-preview.6.sources.zip",
+  "sourceArchiveSha256": "e9c72dcc03d6b50d1b970a6160a2e8ccbbb36f20b1730b2581e439717f6e40cb",
   "sourceFiles": {
     "Directory.Build.props": "424027a0a67f98ab5f4b1e78322cf4d9563c442aa73f9487762fd5b152d78833",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "README.md": "1ba231cb0afd6c12a83ddc5affad4b060edc840db72735965ad9354f20a7555e",
+    "README.md": "aba2fcf46e8fcbf3cc8f0623a6d905bccdf563443e390e88df3e735b1bbd6fa8",
     "src/LibMpv.Managed/Interop/MpvCommandInvoker.cs": "220ef2fde0ac627ef301e91ab8d48d2e7eace83446fb55bc45eefeafa4ce4577",
     "src/LibMpv.Managed/Interop/MpvNative.cs": "b9a0fda0f734d2be6e8ea3490eb82c58ac75e8f79e32f3a81883d64bfb2824c9",
     "src/LibMpv.Managed/Interop/MpvNative.Enums.cs": "aee7af9f27fcdd30735c48c1e1a3b652b4731a18c14ffe90e3e61e0e9daea084",
@@ -19,7 +19,7 @@
     "src/LibMpv.Managed/Interop/MpvNativeBindings.cs": "74e476ce5c6d42122c44dbc0e662bc896dd330b481c14d9dbd110dc95aeb2aaf",
     "src/LibMpv.Managed/Interop/MpvNativeLibrary.cs": "2a2b0e14b277c9ed582c718e40cae834d8976d86968e1466971ca05ae0917b90",
     "src/LibMpv.Managed/Interop/MpvRenderNative.cs": "88244c64031c984eecc7ae2e1130c82dbb50cedb4eda969d3594ec7f6f8a8c85",
-    "src/LibMpv.Managed/LibMpv.Managed.csproj": "609a6c36dce8f9266095a6f8fef915495a50da8b106d46a21625102c19ca1cdf",
+    "src/LibMpv.Managed/LibMpv.Managed.csproj": "092c3a530aa5ac44be74395e231d73dddc4cee44cd7558d5cc8017bf98e403fe",
     "src/LibMpv.Managed/MpvClient.cs": "46fb10d6f72c7b908ccfc313318c1fc0d761b8a537cf8867dfe4bb3429e124df",
     "src/LibMpv.Managed/MpvClientOptions.cs": "381663d745af24bccb141480e959974dd3fa64b38a1424062a39794b23a061cf",
     "src/LibMpv.Managed/MpvEvent.cs": "4c616082c4ec6f13f08b9442417e8d742b73eb82c186e4729e91bc88af93d301",
@@ -28,8 +28,8 @@
     "src/LibMpv.Managed/Native/NativeLibraryApi.cs": "04459372c23fd9245a9404c8dfd45576d3ba0f74264a080452a57f9857448c71",
     "src/LibMpv.Managed/Native/NativeTypes.cs": "f9e718ddb9b9cfa9a682c4abde99c1b680ff0090ab0efd93ac583bf1af5e0bb0",
     "src/LibMpv.Managed/Native/Utf8String.cs": "4fa0b4b22c8f1f2cb9902372ed447a01b0887062dabaa3cde451d2f0710f71fb",
-    "src/LibMpv.Managed/Rendering/D3D11Native.cs": "103f888a4dd15d77ddb182b9ed2d82c7b0732b8800b8a9fa6c67f41211a380a7",
-    "src/LibMpv.Managed/Rendering/MpvD3D11Renderer.cs": "804e82e1e5963fa00cb001986c6f978c8c2b8c805d73115bf8b87ea090875571",
+    "src/LibMpv.Managed/Rendering/D3D11Native.cs": "cf3a0efd220502caafdac1c753829f0a4369212333d4a87f30d8d27f6fe473c5",
+    "src/LibMpv.Managed/Rendering/MpvD3D11Renderer.cs": "62e69957ab538a8d3740203156c77a218431df6fd063d62ea324f8587e35d904",
     "THIRD-PARTY-NOTICES.txt": "c68a58ebba68b3652ddc40b706deec5fc0c655e2c0010acd0e6c7bb09b31e3b8"
   }
 }

@@ -19,10 +19,11 @@ public sealed class MpvMediaServicesTests
     [InlineData("tagged.m4a", null)]
     public async Task AudioMetadataPreservesTagsLyricsAndEmbeddedCover(string name, int? precision)
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var pictures = new MpvThumbnailGenerator();
         using var probe = new MpvMediaProbe(pictures);
         var service = new MpvAudioMetadataService(probe);
-        var metadata = await service.GetMetadataAsync(Fixture(name)).WaitAsync(TimeSpan.FromSeconds(15));
+        var metadata = await service.GetMetadataAsync(Fixture(name), testToken).WaitAsync(TimeSpan.FromSeconds(15), testToken);
 
         Assert.Equal("Koukei fixture title", metadata.Title);
         Assert.Equal("Koukei fixture artist", metadata.Artist);
@@ -48,10 +49,11 @@ public sealed class MpvMediaServicesTests
     [InlineData("padded-32.wv", 32)]
     public async Task SourcePrecisionIsNotTheDecoderStorageWidth(string name, int precision)
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var pictures = new MpvThumbnailGenerator();
         using var probe = new MpvMediaProbe(pictures);
         var service = new MpvAudioMetadataService(probe, includeAttachedPictures: false);
-        var metadata = await service.GetMetadataAsync(Fixture(name)).WaitAsync(TimeSpan.FromSeconds(15));
+        var metadata = await service.GetMetadataAsync(Fixture(name), testToken).WaitAsync(TimeSpan.FromSeconds(15), testToken);
         Assert.Equal(precision, metadata.BitsPerSample);
         Assert.Null(metadata.AlbumArt);
     }
@@ -59,10 +61,11 @@ public sealed class MpvMediaServicesTests
     [Fact]
     public async Task VideoMetadataPreservesFileTrackIndexesAndDispositions()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var pictures = new MpvThumbnailGenerator();
         using var probe = new MpvMediaProbe(pictures);
         var service = new MpvVideoMediaInfoService(probe);
-        var info = await service.GetMediaInfoAsync(Fixture("multitrack.mkv")).WaitAsync(TimeSpan.FromSeconds(15));
+        var info = await service.GetMediaInfoAsync(Fixture("multitrack.mkv"), testToken).WaitAsync(TimeSpan.FromSeconds(15), testToken);
 
         Assert.Equal("Koukei multitrack fixture", info.Title);
         Assert.Equal(1, info.VideoTrackCount);
@@ -71,24 +74,25 @@ public sealed class MpvMediaServicesTests
         Assert.Equal(new[] { 0, 1, 2, 3 }, info.Tracks.Select(track => track.FfIndex));
         Assert.Equal(96, info.Video!.Width);
         Assert.Equal(64, info.Video.Height);
-        var main = Assert.Single(info.Tracks.Where(track => track.Kind == VideoMediaTrackKind.Audio && track.IsDefault));
+        var main = Assert.Single(info.Tracks, track => track.Kind == VideoMediaTrackKind.Audio && track.IsDefault);
         Assert.Equal(1, main.FfIndex);
         Assert.Equal("eng", main.Language);
-        var alternate = Assert.Single(info.Tracks.Where(track => track.FfIndex == 2));
+        var alternate = Assert.Single(info.Tracks, track => track.FfIndex == 2);
         Assert.False(alternate.IsDefault);
         Assert.Equal("jpn", alternate.Language);
         Assert.Equal(16, main.BitDepth);
         Assert.Equal(24, alternate.BitDepth);
-        Assert.True(Assert.Single(info.Tracks.Where(track => track.Kind == VideoMediaTrackKind.Subtitle)).IsForced);
+        Assert.True(Assert.Single(info.Tracks, track => track.Kind == VideoMediaTrackKind.Subtitle).IsForced);
     }
 
     [Fact]
     public async Task VideoRotationKeepsEncodedDimensionsAndClockwiseConvention()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var pictures = new MpvThumbnailGenerator();
         using var probe = new MpvMediaProbe(pictures);
         var service = new MpvVideoMediaInfoService(probe);
-        var info = await service.GetMediaInfoAsync(Fixture("rotated.mp4")).WaitAsync(TimeSpan.FromSeconds(15));
+        var info = await service.GetMediaInfoAsync(Fixture("rotated.mp4"), testToken).WaitAsync(TimeSpan.FromSeconds(15), testToken);
         Assert.Equal(96, info.Video!.Width);
         Assert.Equal(64, info.Video.Height);
         Assert.Equal(270, info.Video.Rotation);
@@ -99,11 +103,12 @@ public sealed class MpvMediaServicesTests
     [InlineData("white-intro.mp4")]
     public async Task PosterSelectionSkipsBlankIntroFrames(string name)
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var temp = new TempDirectory("mpv-poster");
         using var pictures = new MpvThumbnailGenerator();
         var output = Path.Combine(temp.Path, "poster.png");
-        Assert.Equal(output, await pictures.CreateAsync(Fixture(name), output, maximumDimension: 48).WaitAsync(TimeSpan.FromSeconds(25)));
-        var image = ReadPng(await File.ReadAllBytesAsync(output));
+        Assert.Equal(output, await pictures.CreateAsync(Fixture(name), output, maximumDimension: 48, cancellationToken: testToken).WaitAsync(TimeSpan.FromSeconds(25), cancellationToken: testToken));
+        var image = ReadPng(await File.ReadAllBytesAsync(output, testToken));
         Assert.InRange(image.Width, 1, 48);
         Assert.InRange(image.Height, 1, 48);
         Assert.InRange(image.Mean, 20, 235);
@@ -113,17 +118,18 @@ public sealed class MpvMediaServicesTests
     [Fact]
     public async Task PosterUsesEmbeddedCoverAndAppliesVideoRotation()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var temp = new TempDirectory("mpv-artwork");
         using var pictures = new MpvThumbnailGenerator();
         var coverPath = Path.Combine(temp.Path, "cover.png");
-        await pictures.CreateAsync(Fixture("tagged-24.flac"), coverPath, maximumDimension: 128).WaitAsync(TimeSpan.FromSeconds(25));
-        var cover = ReadPng(await File.ReadAllBytesAsync(coverPath));
+        await pictures.CreateAsync(Fixture("tagged-24.flac"), coverPath, maximumDimension: 128, cancellationToken: testToken).WaitAsync(TimeSpan.FromSeconds(25), cancellationToken: testToken);
+        var cover = ReadPng(await File.ReadAllBytesAsync(coverPath, testToken));
         Assert.Equal(32, cover.Width);
         Assert.Equal(24, cover.Height);
 
         var posterPath = Path.Combine(temp.Path, "portrait.png");
-        await pictures.CreateAsync(Fixture("rotated.mp4"), posterPath, maximumDimension: 48).WaitAsync(TimeSpan.FromSeconds(25));
-        var poster = ReadPng(await File.ReadAllBytesAsync(posterPath));
+        await pictures.CreateAsync(Fixture("rotated.mp4"), posterPath, maximumDimension: 48, cancellationToken: testToken).WaitAsync(TimeSpan.FromSeconds(25), cancellationToken: testToken);
+        var poster = ReadPng(await File.ReadAllBytesAsync(posterPath, testToken));
         Assert.Equal(32, poster.Width);
         Assert.Equal(48, poster.Height);
     }
@@ -133,6 +139,7 @@ public sealed class MpvMediaServicesTests
     [InlineData("tagged-24.flac", true)]
     public async Task ArtworkRequestsReleaseSourceFilesBeforeReturning(string name, bool embeddedCover)
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var temp = new TempDirectory("mpv-artwork-file-release");
         using var pictures = new MpvThumbnailGenerator();
         var source = Path.Combine(temp.Path, name);
@@ -143,45 +150,47 @@ public sealed class MpvMediaServicesTests
             ? await pictures.ReadAttachedPictureAsync(source, cancellationToken: token) is not null
             : await pictures.CreateAsync(source, output, cancellationToken: token) is not null;
 
-        Assert.True(await Request().WaitAsync(TimeSpan.FromSeconds(25)));
+        Assert.True(await Request(testToken).WaitAsync(TimeSpan.FromSeconds(25), testToken));
         AssertSourceReleased(source);
 
         using var cancellation = new CancellationTokenSource();
         var pending = Request(cancellation.Token);
-        await Task.Delay(1);
+        await Task.Delay(1, testToken);
         cancellation.Cancel();
         // Native work can win this race. Either outcome must have released the source
         // before the request completes, without requiring disposal of the generator.
-        await pending.WaitAsync(TimeSpan.FromSeconds(25));
+        await pending.WaitAsync(TimeSpan.FromSeconds(25), testToken);
         AssertSourceReleased(source);
 
-        Assert.True(await Request().WaitAsync(TimeSpan.FromSeconds(25)));
+        Assert.True(await Request(testToken).WaitAsync(TimeSpan.FromSeconds(25), testToken));
         AssertSourceReleased(source);
     }
 
     [Fact]
     public async Task ProbeInvalidatesCachedMetadataWhenFileIdentityChanges()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var temp = new TempDirectory("mpv-probe-cache");
         using var pictures = new MpvThumbnailGenerator();
         using var probe = new MpvMediaProbe(pictures);
         var path = Path.Combine(temp.Path, "changing.flac");
         File.Copy(Fixture("tagged-16.flac"), path);
-        var first = await probe.ProbeAsync(path, includeAttachedPictures: false);
+        var first = await probe.ProbeAsync(path, includeAttachedPictures: false, cancellationToken: testToken);
         Assert.Equal(16, first.PrimaryAudio!.BitsPerSample);
         File.Copy(Fixture("tagged-24.flac"), path, overwrite: true);
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2));
-        var second = await probe.ProbeAsync(path, includeAttachedPictures: false);
+        var second = await probe.ProbeAsync(path, includeAttachedPictures: false, cancellationToken: testToken);
         Assert.Equal(24, second.PrimaryAudio!.BitsPerSample);
         Assert.NotEqual(first.FileSize, second.FileSize);
 
-        var withPicture = await probe.ProbeAsync(path, includeAttachedPictures: true);
-        Assert.NotNull(Assert.Single(withPicture.Streams.Where(stream => stream.IsAttachedPicture)).AttachedPicture);
+        var withPicture = await probe.ProbeAsync(path, includeAttachedPictures: true, cancellationToken: testToken);
+        Assert.NotNull(Assert.Single(withPicture.Streams, stream => stream.IsAttachedPicture).AttachedPicture);
     }
 
     [Fact]
     public async Task CanceledAndInvalidRequestsDoNotPoisonSubsequentNativeWork()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var temp = new TempDirectory("mpv-probe-recovery");
         using var pictures = new MpvThumbnailGenerator();
         using var probe = new MpvMediaProbe(pictures);
@@ -192,39 +201,41 @@ public sealed class MpvMediaServicesTests
         Assert.False(File.Exists(Path.Combine(temp.Path, "canceled.png")));
 
         var broken = Path.Combine(temp.Path, "broken.flac");
-        await File.WriteAllBytesAsync(broken, "not an audio file"u8.ToArray());
-        var error = await Record.ExceptionAsync(() => probe.ProbeAsync(broken).WaitAsync(TimeSpan.FromSeconds(15)));
+        await File.WriteAllBytesAsync(broken, "not an audio file"u8.ToArray(), testToken);
+        var error = await Record.ExceptionAsync(() => probe.ProbeAsync(broken, testToken).WaitAsync(TimeSpan.FromSeconds(15), testToken));
         Assert.NotNull(error);
         Assert.True(error is MpvException or InvalidDataException, $"Unexpected invalid-media failure: {error}");
-        Assert.Null(await pictures.CreateAsync(broken, Path.Combine(temp.Path, "invalid.png")).WaitAsync(TimeSpan.FromSeconds(25)));
+        Assert.Null(await pictures.CreateAsync(broken, Path.Combine(temp.Path, "invalid.png"), cancellationToken: testToken).WaitAsync(TimeSpan.FromSeconds(25), testToken));
         Assert.False(File.Exists(Path.Combine(temp.Path, "invalid.png")));
 
-        Assert.NotNull((await probe.ProbeAsync(Fixture("tagged-16.flac"))).PrimaryAudio);
-        Assert.NotNull(await pictures.CreateAsync(Fixture("black-intro.mp4"), Path.Combine(temp.Path, "valid.png")).WaitAsync(TimeSpan.FromSeconds(25)));
+        Assert.NotNull((await probe.ProbeAsync(Fixture("tagged-16.flac"), testToken)).PrimaryAudio);
+        Assert.NotNull(await pictures.CreateAsync(Fixture("black-intro.mp4"), Path.Combine(temp.Path, "valid.png"), cancellationToken: testToken).WaitAsync(TimeSpan.FromSeconds(25), testToken));
     }
 
     [Fact]
     public async Task DisposingProbeDuringNativeWorkCompletesWithoutLeakingTheWorker()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var pictures = new MpvThumbnailGenerator();
         var probe = new MpvMediaProbe(pictures);
-        var pending = probe.ProbeAsync(Fixture("tagged-24.flac"));
-        await probe.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
-        var outcome = await Record.ExceptionAsync(() => pending.WaitAsync(TimeSpan.FromSeconds(15)));
+        var pending = probe.ProbeAsync(Fixture("tagged-24.flac"), testToken);
+        await probe.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15), testToken);
+        var outcome = await Record.ExceptionAsync(() => pending.WaitAsync(TimeSpan.FromSeconds(15), testToken));
         Assert.True(outcome is null or OperationCanceledException, $"Unexpected disposal outcome: {outcome}");
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => probe.ProbeAsync(Fixture("tagged-16.flac")));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => probe.ProbeAsync(Fixture("tagged-16.flac"), testToken));
     }
 
     [Fact]
     public void SourcePrecisionReaderRejectsTruncatedAndUnknownHeaders()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var temp = new TempDirectory("source-precision");
         var path = Path.Combine(temp.Path, "broken.bin");
         File.WriteAllBytes(path, "fLaC\0\0\0\x22"u8.ToArray());
-        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 0, null));
+        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 0, null, testToken));
         File.WriteAllBytes(path, new byte[64]);
-        Assert.Null(MpvSourceBitDepth.Read(path, "unknown", 0, null));
-        Assert.Null(MpvSourceBitDepth.Read(Fixture("tagged.mp3"), "mp3", 0, null));
+        Assert.Null(MpvSourceBitDepth.Read(path, "unknown", 0, null, testToken));
+        Assert.Null(MpvSourceBitDepth.Read(Fixture("tagged.mp3"), "mp3", 0, null, testToken));
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
         Assert.ThrowsAny<OperationCanceledException>(() => MpvSourceBitDepth.Read(path, "flac", 0, null, canceled.Token));
@@ -233,6 +244,7 @@ public sealed class MpvMediaServicesTests
     [Fact]
     public void MatroskaPrecisionBindsExplicitTrackNumbersBeforeSourceIndexes()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var temp = new TempDirectory("matroska-track-binding");
         var path = Path.Combine(temp.Path, "numbered.mkv");
         var media = File.ReadAllBytes(Fixture("multitrack.mkv"));
@@ -242,25 +254,26 @@ public sealed class MpvMediaServicesTests
         ReplaceFixtureHeaderElement(media, "D78103", "D7812B");
         File.WriteAllBytes(path, media);
 
-        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 2, 42));
-        Assert.Equal(24, MpvSourceBitDepth.Read(path, "flac", 1, 43));
-        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 1, 2));
-        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 2, 99));
-        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 1, 1)); // Video track.
+        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 2, 42, testToken));
+        Assert.Equal(24, MpvSourceBitDepth.Read(path, "flac", 1, 43, testToken));
+        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 1, 2, testToken));
+        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 2, 99, testToken));
+        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 1, 1, testToken)); // Video track.
 
         // lavf may expose no source ID. Only that case may bind through the file's
         // actual source-stream order; a supplied nonmatching ID must remain unknown.
-        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 1, null));
-        Assert.Equal(24, MpvSourceBitDepth.Read(path, "flac", 2, null));
-        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 1, 0));
-        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 0, null));
-        Assert.Null(MpvSourceBitDepth.Read(path, "flac", -1, null));
-        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 99, null));
+        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 1, null, testToken));
+        Assert.Equal(24, MpvSourceBitDepth.Read(path, "flac", 2, null, testToken));
+        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 1, 0, testToken));
+        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 0, null, testToken));
+        Assert.Null(MpvSourceBitDepth.Read(path, "flac", -1, null, testToken));
+        Assert.Null(MpvSourceBitDepth.Read(path, "flac", 99, null, testToken));
     }
 
     [Fact]
     public async Task MatroskaFlacPrecisionFallsBackToCodecPrivateWithoutBitDepthElements()
     {
+        var testToken = TestContext.Current.CancellationToken;
         using var temp = new TempDirectory("matroska-codec-private");
         var path = Path.Combine(temp.Path, "without-bit-depth.mkv");
         var media = File.ReadAllBytes(Fixture("multitrack.mkv"));
@@ -270,14 +283,14 @@ public sealed class MpvMediaServicesTests
         ReplaceFixtureHeaderElement(media, "62648118", "EC820000");
         File.WriteAllBytes(path, media);
 
-        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 1, 2));
-        Assert.Equal(24, MpvSourceBitDepth.Read(path, "flac", 2, 3));
-        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 1, null));
-        Assert.Equal(24, MpvSourceBitDepth.Read(path, "flac", 2, null));
+        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 1, 2, testToken));
+        Assert.Equal(24, MpvSourceBitDepth.Read(path, "flac", 2, 3, testToken));
+        Assert.Equal(16, MpvSourceBitDepth.Read(path, "flac", 1, null, testToken));
+        Assert.Equal(24, MpvSourceBitDepth.Read(path, "flac", 2, null, testToken));
 
         using var pictures = new MpvThumbnailGenerator();
         using var probe = new MpvMediaProbe(pictures);
-        var info = await probe.ProbeAsync(path, includeAttachedPictures: false).WaitAsync(TimeSpan.FromSeconds(15));
+        var info = await probe.ProbeAsync(path, includeAttachedPictures: false, cancellationToken: testToken).WaitAsync(TimeSpan.FromSeconds(15), cancellationToken: testToken);
         var audio = info.Streams.Where(stream => stream.Kind == MpvMediaStreamKind.Audio).ToArray();
         Assert.Equal(new[] { 1, 2 }, audio.Select(stream => stream.Index));
         Assert.Equal(new int?[] { 16, 24 }, audio.Select(stream => stream.BitsPerSample));

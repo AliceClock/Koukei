@@ -55,13 +55,17 @@ internal static partial class MpvSourceBitDepth
         }
     }
 
-    internal readonly record struct AudioFrames(string Format, int Rate, int Channels, int Bits, long Count, int Priming = 0)
+    internal readonly record struct AudioFrames(string Format, int Rate, int Channels, int Bits, long Count, int Priming = 0,
+        long DataOffset = 0)
     {
         public bool SameFormat(AudioFrames other) =>
             Rate == other.Rate && Channels == other.Channels && Bits == other.Bits &&
-            (Format == other.Format || (Lossless && other.Lossless && Format != "float" && other.Format != "float"));
+            (Format == other.Format || (StereoDsd && other.StereoDsd) ||
+                (Lossless && other.Lossless && Format != "float" && other.Format != "float"));
 
-        public bool Lossless => Format is "flac" or "alac" or "aiff" or "wv" or "pcm" or "float";
+        public bool Lossless => Format is "flac" or "alac" or "aiff" or "wv" or "ape" or "pcm" or "float";
+        public bool IsDsd => Format is "dsf" or "dsf-msb" or "dff";
+        public bool StereoDsd => Channels == 2 && IsDsd;
     }
 
     // Only trust sample counts encoded in the container. A rounded duration or
@@ -77,9 +81,12 @@ internal static partial class MpvSourceBitDepth
             if (magic is null) return null;
             if (magic.AsSpan().SequenceEqual("RIFF"u8))
                 return ReadWave(reader);
+            if (magic.AsSpan().SequenceEqual("DSD "u8)) return ReadDsf(reader);
+            if (magic.AsSpan().SequenceEqual("FRM8"u8)) return ReadDff(reader);
             if (reader.At(4, 4) is { } atom && atom.AsSpan().SequenceEqual("ftyp"u8))
                 return ReadMp4Frames(reader);
             if (magic.AsSpan().SequenceEqual("wvpk"u8)) return ReadWavPack(reader);
+            if (magic.AsSpan().SequenceEqual("MAC "u8)) return ReadApeFrames(reader);
             if (magic.AsSpan().SequenceEqual("FORM"u8)) return ReadAiff(reader);
             if (SkipId3(reader) is not { } start) return null;
             return ReadFlacStreamInfo(reader, start, reader.Length) ?? ReadMp3(reader, start) ?? ReadAdts(reader, start);
@@ -89,6 +96,23 @@ internal static partial class MpvSourceBitDepth
             // An unavailable future file must not prevent the current one opening.
         }
         return null;
+    }
+
+    private static AudioFrames? ReadApeFrames(HeaderReader reader)
+    {
+        if (reader.At(0, 16) is not { } descriptor ||
+            BinaryPrimitives.ReadUInt16LittleEndian(descriptor.AsSpan(4)) is < 3980 or > 3990) return null;
+        var offset = BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(8));
+        if (offset < 52 || BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(12)) < 24 ||
+            reader.At(offset, 24) is not { } header) return null;
+        var blocks = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4));
+        var tail = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8));
+        var frames = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(12));
+        var bits = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(16));
+        var channels = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(18));
+        var rate = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(20));
+        if (tail < 1 || tail > blocks || frames < 1 || bits is not (8 or 16 or 24 or 32) || rate <= 0 || channels == 0) return null;
+        return new("ape", rate, channels, bits, (long)(frames - 1) * blocks + tail);
     }
 
     private static int? Valid(int value) => value is > 0 and <= 64 ? value : null;
@@ -304,9 +328,9 @@ internal static partial class MpvSourceBitDepth
     private readonly record struct Box(string Type, long Payload, long End);
     private readonly record struct EbmlElement(uint Id, long Payload, long End, bool UnknownSize);
 
-    private sealed class HeaderReader(FileStream file, CancellationToken token)
+    private sealed class HeaderReader(FileStream file, CancellationToken token, int readBudget = 16384)
     {
-        private int _remainingReads = 16384;
+        private int _remainingReads = readBudget;
         public long Length => file.Length;
 
         public byte[]? At(long offset, int count)
@@ -319,25 +343,26 @@ internal static partial class MpvSourceBitDepth
             return data;
         }
 
-        public IEnumerable<EbmlElement> EbmlChildren(long start, long end)
+        public IEnumerable<EbmlElement> EbmlChildren(long start, long end, bool strict = false)
         {
             if (start < 0 || end > Length || end < start) yield break;
             var position = start;
-            for (var count = 0; count < 4096 && position <= end - 2; count++)
+            for (var count = 0; (strict || count < 4096) && position <= end - 2; count++)
             {
                 if (!TryReadVint(position, end, 4, true, out var id, out var idLength) ||
-                    !TryReadVint(position + idLength, end, 8, false, out var size, out var sizeLength)) yield break;
+                    !TryReadVint(position + idLength, end, 8, false, out var size, out var sizeLength)) break;
                 var payload = position + idLength + sizeLength;
                 var unknownSize = size == (1UL << (7 * sizeLength)) - 1;
-                if (!unknownSize && size > (ulong)(end - payload)) yield break;
-                // Only Segment and Cluster allow unknown lengths. We never descend into Cluster;
-                // stopping there avoids mistaking encoded packets for subsequent element headers.
-                if (unknownSize && id is not (0x18538067 or 0x1f43b675)) yield break;
+                if (!unknownSize && size > (ulong)(end - payload)) break;
+                // Only Segment and Cluster allow unknown lengths. Indexing requires
+                // definite cluster boundaries before inspecting individual blocks.
+                if (unknownSize && id is not (0x18538067 or 0x1f43b675)) break;
                 var next = unknownSize ? end : payload + (long)size;
                 yield return new((uint)id, payload, next, unknownSize);
-                if (unknownSize) yield break;
+                if (unknownSize) { position = end; break; }
                 position = next;
             }
+            if (strict && position != end) throw new InvalidDataException("Incomplete Matroska element.");
         }
 
         public ulong? EbmlUnsigned(EbmlElement element)
@@ -359,7 +384,7 @@ internal static partial class MpvSourceBitDepth
             return data is null ? null : System.Text.Encoding.ASCII.GetString(data).TrimEnd('\0');
         }
 
-        private bool TryReadVint(long position, long end, int maximumLength, bool keepMarker, out ulong value, out int length)
+        public bool TryReadVint(long position, long end, int maximumLength, bool keepMarker, out ulong value, out int length)
         {
             value = 0;
             length = 1;

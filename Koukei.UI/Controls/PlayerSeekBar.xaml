@@ -28,6 +28,9 @@
                 CornerRadius="2"
                 IsHitTestVisible="False" />
 
+            <Border x:Name="BufferedTrack" Background="{ThemeResource KoukeiTimelineProgressBrush}"
+                    Width="0" Opacity="0.42" IsHitTestVisible="False" />
+
             <Border
                 x:Name="ProgressTrack"
                 Width="0"
@@ -38,6 +41,15 @@
             <Canvas
                 x:Name="ChapterCanvas"
                 IsHitTestVisible="True" />
+
+            <Border
+                x:Name="LoopBracket"
+                Height="6"
+                CornerRadius="2,2,0,0"
+                BorderBrush="{ThemeResource KoukeiAccentBrush}"
+                IsHitTestVisible="False"
+                AutomationProperties.AccessibilityView="Raw"
+                Visibility="Collapsed" />
 
             <!-- The ring separates the thumb from the progress fill in every theme. -->
             <Ellipse

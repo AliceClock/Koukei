@@ -328,7 +328,8 @@ internal static class MotionHelper
         object item,
         MotionIntent intent,
         ScrollIntoViewAlignment fallbackAlignment = ScrollIntoViewAlignment.Leading,
-        double verticalAlignmentRatio = 0)
+        double verticalAlignmentRatio = 0,
+        Action<double>? onAnimatedScroll = null)
     {
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(item);
@@ -370,6 +371,7 @@ internal static class MotionHelper
                         scrollViewer,
                         container,
                         verticalAlignmentRatio);
+                    var distance = Math.Min(targetOffset, scrollViewer.ScrollableHeight) - scrollViewer.VerticalOffset;
                     if (scrollViewer.ChangeView(
                             horizontalOffset: null,
                             verticalOffset: targetOffset,
@@ -380,6 +382,7 @@ internal static class MotionHelper
                         // A second instant correction would introduce a visible
                         // one-frame jump at the end of the smooth scroll.
                         CompleteListPositionRequest(list, requestVersion);
+                        onAnimatedScroll?.Invoke(distance);
                         return;
                     }
                 }

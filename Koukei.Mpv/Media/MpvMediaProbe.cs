@@ -90,7 +90,14 @@ public sealed class MpvMediaProbe(MpvThumbnailGenerator thumbnails) : IMpvMediaP
         finally { _gate.Release(); }
     }
 
-    private static MpvMediaInfo ProbeCore(string filePath, long fileSize, CancellationToken token)
+    internal static Task<bool> IsAudioStreamAsync(NetworkMedia source, CancellationToken token) => Task.Run(() =>
+    {
+        var tracks = ProbeCore(source.Key, 0, token, source).Streams;
+        return tracks.Any(t => t.Kind == MpvMediaStreamKind.Audio)
+            && !tracks.Any(t => t.Kind == MpvMediaStreamKind.Video && !t.IsAttachedPicture);
+    }, token);
+
+    private static MpvMediaInfo ProbeCore(string filePath, long fileSize, CancellationToken token, NetworkMedia? source = null)
     {
         token.ThrowIfCancellationRequested();
         MpvNativeLibraryResolver.EnsureRegistered();
@@ -113,8 +120,8 @@ public sealed class MpvMediaProbe(MpvThumbnailGenerator thumbnails) : IMpvMediaP
             }) Check(MpvNative.MpvSetOptionString(handle, key, value), $"Could not configure metadata probe option '{key}'");
             Check(MpvNative.MpvInitialize(handle), "Could not initialize metadata probe");
             var deadline = Stopwatch.GetTimestamp() + (long)(ProbeTimeout.TotalSeconds * Stopwatch.Frequency);
-            Check(MpvCommandInvoker.InvokeAsynchronous(handle, 1, "loadfile", filePath, "replace"), "Could not load metadata source");
-            var snapshot = WaitForFile(handle, deadline, token);
+            Check(MpvCommandInvoker.InvokeAsynchronous(handle, 1, source?.LoadCommand() ?? ["loadfile", filePath, "replace"]), "Could not load metadata source");
+            var snapshot = WaitForFile(handle, deadline, token, source != null);
             token.ThrowIfCancellationRequested();
 
             var tracks = snapshot.Tracks as object?[] ?? [];
@@ -143,7 +150,7 @@ public sealed class MpvMediaProbe(MpvThumbnailGenerator thumbnails) : IMpvMediaP
         }
     }
 
-    private static NativeSnapshot WaitForFile(MpvHandle handle, long deadline, CancellationToken token)
+    private static NativeSnapshot WaitForFile(MpvHandle handle, long deadline, CancellationToken token, bool tracksOnly)
     {
         NativeSnapshot? loaded = null;
         while (true)
@@ -159,6 +166,7 @@ public sealed class MpvMediaProbe(MpvThumbnailGenerator thumbnails) : IMpvMediaP
                     // Snapshot demuxed values now: EndFile may clear all track/metadata properties.
                     // A decoder failure must not erase information already read from the container.
                     loaded = ReadSnapshot(handle);
+                    if (tracksOnly) return loaded;
                     break;
                 // FileLoaded alone can precede video-params. Waiting for the first decoded frame
                 // supplies unrotated source dimensions when a container has no demux-w/demux-h.

@@ -6,6 +6,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Koukei.UI.Helpers;
+using Koukei.Mpv;
+using Koukei.Video;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -29,6 +32,42 @@ public sealed partial class MainWindow
     private bool _artworkWorkerRunning;
     private CancellationTokenSource? _artworkItemCancellation;
     private DateTime _artworkResumeAt;
+    private SdrMapping _posterMapping = SdrMapping.Auto;
+    private ulong _posterScreen;
+    private VideoDisplayCapabilities? _posterDisplay;
+
+    private void ArtworkWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if ((args.DidPositionChange || args.DidSizeChange) && _options.Current.VideoColor.Displays != null &&
+            sender.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+            RefreshPosterMapping();
+    }
+
+    private void RefreshPosterMapping(bool initial = false)
+    {
+        var colors = _options.Current.VideoColor;
+        if (colors.Displays != null)
+            _posterDisplay = VideoPlayerView.ReadSettingsDisplay(AppWindow.Id, ref _posterScreen, _posterDisplay);
+        var mapping = colors.ForDisplay(_posterDisplay?.MonitorKey ?? "").Mapping;
+        if (_posterMapping == mapping) return;
+        _posterMapping = mapping;
+        if (initial) return;
+        _artworkItemCancellation?.Cancel();
+        if (_heroPath is { } hero && !_heroIsAudio && _artwork.TryGetValue(hero, out var old) && old == _heroArtworkPath)
+        {
+            _heroArtworkPath = null;
+            ContinueImage.Source = null;
+        }
+        foreach (var path in _artwork.Keys.Where(key => !IsAudio(key)).ToArray()) _artwork.Remove(path);
+        if (_heroPath != null && !_heroIsAudio && ContinueImage.Source == null) RequestArtwork(_heroPath, priority: true);
+        // Keep the existing containers, scroll position and keyboard focus across displays.
+        foreach (var row in _recentRows.Concat(_queueRows))
+        {
+            if (!row.IsVideo || row.Thumbnail == null || !string.IsNullOrWhiteSpace(row.QueueMetadata?.ThumbnailPath)) continue;
+            row.Thumbnail = null;
+            if ((row.QueueEntryId.HasValue ? Queue : Recent).ContainerFromItem(row) != null) RequestArtwork(row.Path);
+        }
+    }
 
     /// <summary>Settings cleared the thumbnail cache: forget the index so artwork is made again when shown.</summary>
     internal void ForgetArtwork()
@@ -76,6 +115,7 @@ public sealed partial class MainWindow
     /// <summary>Queues artwork for a realized row (or the hero); one item at a time, off the UI thread.</summary>
     private void RequestArtwork(string path, bool priority = false)
     {
+        if (Koukei.Mpv.NetworkMedia.IsKey(path)) return;
         if (_closing || _artwork.ContainsKey(path) || !_artworkPending.Add(path)) return;
         if (priority) _artworkRequests.AddFirst(path); else _artworkRequests.AddLast(path);
         RunArtworkWorker();
@@ -110,7 +150,8 @@ public sealed partial class MainWindow
                 using var item = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
                 _artworkItemCancellation = item;
                 string? file = null;
-                try { file = await Task.Run(() => LoadArtworkAsync(path, item.Token), item.Token); }
+                var mapping = _posterMapping;
+                try { file = await Task.Run(() => LoadArtworkAsync(path, mapping, item.Token), item.Token); }
                 catch (OperationCanceledException) when (item.IsCancellationRequested) { }
                 catch (Exception ex) { Debug.WriteLine(ex); }
                 finally { _artworkItemCancellation = null; }
@@ -132,7 +173,7 @@ public sealed partial class MainWindow
         finally { _artworkWorkerRunning = false; }
     }
 
-    private async Task<string?> LoadArtworkAsync(string path, CancellationToken token)
+    private async Task<string?> LoadArtworkAsync(string path, SdrMapping mapping, CancellationToken token)
     {
         if (!File.Exists(path)) return null;
         if (IsAudio(path))
@@ -148,8 +189,7 @@ public sealed partial class MainWindow
             return album;
         }
 
-        var poster = PlayerArtworkCache.GetPath(path, "poster");
-        return File.Exists(poster) ? poster : await _thumbnails.CreateVideoThumbnailAsync(path, poster, token);
+        return await PlayerArtworkCache.PosterAsync(_thumbnails, path, mapping, token);
     }
 
     private void ApplyArtwork(string path, string file)

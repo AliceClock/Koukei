@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="LibMpv.Managed" Version="[0.1.0-preview.3]" GeneratePathProperty="true" />
+    <PackageReference Include="LibMpv.Managed" Version="[0.1.0-preview.6]" GeneratePathProperty="true" />
     <PackageReference Include="LibMpv.Managed.Native.WinX64" Version="[0.42.0-preview.2]" />
   </ItemGroup>
   <ItemGroup>

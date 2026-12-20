@@ -2,32 +2,119 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:controls="using:Koukei.UI.Controls"
- xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
+
  Loaded="Control_Loaded" Unloaded="Control_Unloaded">
- <!-- Same settings-card language as the audio output section. -->
  <StackPanel Spacing="{StaticResource KoukeiSpace4}">
   <Border x:Name="Frame" Style="{StaticResource KoukeiGroupSurfaceStyle}">
    <StackPanel>
-    <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Name="Synchronization" x:Uid="VideoOptions_SyncCard" Visibility="Collapsed" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-     <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE916;" /></ctk:SettingsCard.HeaderIcon>
+    <controls:KoukeiSettingsRow Style="{StaticResource KoukeiSettingsRowStyle}" x:Name="Synchronization" x:Uid="VideoOptions_SyncCard" Visibility="Collapsed">
+     <controls:KoukeiSettingsRow.HeaderIcon><FontIcon Margin="0,0,12,0" AutomationProperties.AccessibilityView="Raw" Glyph="&#xE916;" /></controls:KoukeiSettingsRow.HeaderIcon>
      <StackPanel Spacing="{StaticResource KoukeiSpace12}">
       <NumberBox x:Name="AudioDelay" x:Uid="VideoOptions_AudioDelay" CornerRadius="{ThemeResource KoukeiInputRadius}" SpinButtonPlacementMode="Inline" SmallChange="0.1" ValueChanged="AudioDelay_Changed" />
       <NumberBox x:Name="SubtitleDelay" x:Uid="VideoOptions_SubtitleDelay" CornerRadius="{ThemeResource KoukeiInputRadius}" SpinButtonPlacementMode="Inline" SmallChange="0.1" ValueChanged="SubtitleDelay_Changed" />
       <Button x:Name="ResetDelaysButton" x:Uid="VideoOptions_Reset" Click="Reset_Click" Style="{StaticResource KoukeiSecondaryButtonStyle}" />
      </StackPanel>
-    </ctk:SettingsCard>
+    </controls:KoukeiSettingsRow>
     <Border Style="{StaticResource KoukeiGroupDividerStyle}" Visibility="{Binding Visibility, ElementName=Synchronization}" />
-    <ctk:SettingsCard Style="{StaticResource KoukeiSettingsRowStyle}" x:Name="DecoderCard" x:Uid="VideoOptions_DecoderCard">
-     <ctk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE714;" /></ctk:SettingsCard.HeaderIcon>
-     <ctk:SettingsCard.Description>
+    <controls:KoukeiSettingsRow Style="{StaticResource KoukeiSettingsRowStyle}" x:Name="DecoderCard" x:Uid="VideoOptions_DecoderCard">
+     <controls:KoukeiSettingsRow.HeaderIcon><FontIcon Margin="0,0,12,0" AutomationProperties.AccessibilityView="Raw" Glyph="&#xE714;" /></controls:KoukeiSettingsRow.HeaderIcon>
+     <controls:KoukeiSettingsRow.Description>
       <TextBlock x:Name="ActualDecoder" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-     </ctk:SettingsCard.Description>
+     </controls:KoukeiSettingsRow.Description>
      <ComboBox x:Name="Decoder" x:Uid="VideoOptions_DecoderSelector" MinWidth="{StaticResource KoukeiDetailCollectionArtworkSizeCompact}"
                SelectionChanged="Decoder_Changed" Style="{StaticResource KoukeiGlassComboBoxStyle}">
       <ComboBoxItem x:Uid="VideoOptions_Auto" />
       <ComboBoxItem x:Uid="VideoOptions_Software" />
      </ComboBox>
-    </ctk:SettingsCard>
+    </controls:KoukeiSettingsRow>
+    <StackPanel x:Name="ColorSection" Visibility="Collapsed">
+     <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+     <controls:KoukeiSettingsRow x:Uid="VideoOptions_Monitor" Style="{StaticResource KoukeiSettingsRowStyle}">
+      <controls:KoukeiSettingsRow.Description>
+       <TextBlock x:Name="DisplaySummary" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" />
+      </controls:KoukeiSettingsRow.Description>
+      <ToggleSwitch x:Name="UseDisplayProfile" x:Uid="VideoOptions_Profile" AutomationProperties.AutomationId="PrefHdrDisplayProfile"
+                    OnContent="" OffContent="" MinWidth="44" Toggled="Profile_Toggled" />
+     </controls:KoukeiSettingsRow>
+     <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+     <controls:KoukeiSettingsRow x:Name="HdrCard" x:Uid="VideoOptions_HdrCard" Style="{StaticResource KoukeiSettingsRowStyle}">
+      <controls:KoukeiSettingsRow.HeaderIcon><FontIcon Margin="0,0,12,0" AutomationProperties.AccessibilityView="Raw" Glyph="&#xE706;" /></controls:KoukeiSettingsRow.HeaderIcon>
+      <controls:KoukeiSettingsRow.Description>
+       <TextBlock x:Name="ColorStatusText" AutomationProperties.AutomationId="VideoColorStatus"
+                  Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      </controls:KoukeiSettingsRow.Description>
+      <ComboBox x:Name="HdrMode" x:Uid="VideoOptions_HdrMode" AutomationProperties.AutomationId="PrefHdrMode"
+                MinWidth="{StaticResource KoukeiDetailCollectionArtworkSizeCompact}"
+                Style="{StaticResource KoukeiGlassComboBoxStyle}" SelectionChanged="ColorOption_Changed">
+       <ComboBoxItem x:Uid="VideoOptions_Auto" />
+       <ComboBoxItem x:Uid="VideoOptions_ForceSdr" />
+      </ComboBox>
+     </controls:KoukeiSettingsRow>
+     <Expander x:Name="ColorDetails" x:Uid="VideoOptions_ColorDetails" AutomationProperties.AutomationId="VideoColorDetails"
+               HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Expanding="Details_Expanding" Collapsed="Details_Collapsed">
+      <StackPanel>
+       <StackPanel x:Name="SignalDetails" Spacing="4" Margin="0,0,0,12">
+        <TextBlock x:Name="SourceDetails" AutomationProperties.AutomationId="HdrSourceDetails" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" />
+        <TextBlock x:Name="OutputDetails" AutomationProperties.AutomationId="HdrOutputDetails" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" />
+        <TextBlock x:Name="FrameDrops" AutomationProperties.AutomationId="HdrFrameDrops" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" />
+       </StackPanel>
+       <controls:KoukeiSettingsRow x:Uid="VideoOptions_ToneCard" Style="{StaticResource KoukeiSettingsRowStyle}">
+        <ComboBox x:Name="TonePreset" x:Uid="VideoOptions_TonePreset" AutomationProperties.AutomationId="PrefTonePreset"
+                  MinWidth="112" Style="{StaticResource KoukeiGlassComboBoxStyle}" SelectionChanged="Preset_Changed" />
+       </controls:KoukeiSettingsRow>
+       <controls:KoukeiSettingsRow x:Name="CurveRow" x:Uid="VideoOptions_CurveCard" Style="{StaticResource KoukeiSettingsRowStyle}" Visibility="Collapsed">
+        <ComboBox x:Name="ToneMapping" x:Uid="VideoOptions_Tone" AutomationProperties.AutomationId="PrefToneMapping"
+                  MinWidth="112" Style="{StaticResource KoukeiGlassComboBoxStyle}" SelectionChanged="ColorOption_Changed" />
+       </controls:KoukeiSettingsRow>
+       <controls:KoukeiSettingsRow x:Name="CurveAmountRow" x:Uid="VideoOptions_CurveAmountCard" Style="{StaticResource KoukeiSettingsRowStyle}" Visibility="Collapsed">
+        <NumberBox x:Name="CurveAmount" x:Uid="VideoOptions_CurveAmount" AutomationProperties.AutomationId="PrefCurveAmount"
+                   Width="120" Minimum="0" Maximum="99" SmallChange="1" LargeChange="10" SpinButtonPlacementMode="Compact"
+                   CornerRadius="{ThemeResource KoukeiInputRadius}" ValueChanged="CurveAmount_Changed" />
+       </controls:KoukeiSettingsRow>
+       <controls:KoukeiSettingsRow x:Uid="VideoOptions_DynamicCard" Style="{StaticResource KoukeiSettingsRowStyle}">
+        <controls:KoukeiSettingsRow.Description>
+         <TextBlock x:Uid="VideoOptions_DynamicHint" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" />
+        </controls:KoukeiSettingsRow.Description>
+        <ToggleSwitch x:Name="DynamicPeak" x:Uid="VideoOptions_Dynamic" AutomationProperties.AutomationId="PrefDynamicPeak"
+                      OnContent="" OffContent="" MinWidth="44" Toggled="DynamicPeak_Toggled" />
+       </controls:KoukeiSettingsRow>
+       <StackPanel x:Name="CompareRow" Visibility="Collapsed" Spacing="4" Margin="0,4,0,12">
+        <Button x:Name="CompareButton" Style="{StaticResource KoukeiSecondaryButtonStyle}" AutomationProperties.AutomationId="HdrCompare" Click="Compare_Click" />
+        <TextBlock x:Name="CompareHint" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+       </StackPanel>
+       <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+       <controls:KoukeiSettingsRow x:Uid="VideoOptions_PeakCard" Style="{StaticResource KoukeiSettingsRowStyle}">
+        <ComboBox x:Name="HdrPeak" x:Uid="VideoOptions_Peak" AutomationProperties.AutomationId="PrefHdrPeak"
+                  MinWidth="112" Style="{StaticResource KoukeiGlassComboBoxStyle}" SelectionChanged="ColorOption_Changed" />
+       </controls:KoukeiSettingsRow>
+       <controls:KoukeiSettingsRow x:Name="CustomPeakRow" x:Uid="VideoOptions_CustomPeakRow" Visibility="Collapsed" Style="{StaticResource KoukeiSettingsRowStyle}">
+        <NumberBox x:Name="CustomPeak" x:Uid="VideoOptions_CustomPeak" AutomationProperties.AutomationId="PrefHdrPeakCustom"
+                   Width="132" Minimum="100" Maximum="10000" SmallChange="10" LargeChange="100" SpinButtonPlacementMode="Compact"
+                   CornerRadius="{ThemeResource KoukeiInputRadius}" ValueChanged="CustomPeak_Changed" />
+       </controls:KoukeiSettingsRow>
+       <Border Style="{StaticResource KoukeiGroupDividerStyle}" />
+       <controls:KoukeiSettingsRow x:Uid="VideoOptions_SubWhiteCard" Style="{StaticResource KoukeiSettingsRowStyle}">
+        <controls:KoukeiSettingsRow.Description>
+         <TextBlock x:Name="SubtitleWhiteHint" x:Uid="VideoOptions_SubWhiteHint"
+                    Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" />
+        </controls:KoukeiSettingsRow.Description>
+        <ComboBox x:Name="SubtitleWhite" x:Uid="VideoOptions_SubWhite" AutomationProperties.AutomationId="PrefHdrSubtitleWhite"
+                  AutomationProperties.HelpText="{Binding Text, ElementName=SubtitleWhiteHint}"
+                  MinWidth="112" Style="{StaticResource KoukeiGlassComboBoxStyle}" SelectionChanged="ColorOption_Changed" />
+       </controls:KoukeiSettingsRow>
+       <Button x:Name="ResetProfile" x:Uid="VideoOptions_ResetProfile" AutomationProperties.AutomationId="ResetHdrProfile"
+               Style="{StaticResource KoukeiSecondaryButtonStyle}" Click="ResetProfile_Click" HorizontalAlignment="Right" Margin="0,8,0,0" />
+       <Expander x:Name="Calibration" x:Uid="VideoOptions_Calibration" AutomationProperties.AutomationId="HdrCalibration" Margin="0,12,0,0"
+                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Expanding="Calibration_Expanding" Collapsed="Calibration_Collapsed">
+        <StackPanel Spacing="8">
+         <TextBlock x:Name="CalibrationState" AutomationProperties.LiveSetting="Polite" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" />
+         <SwapChainPanel x:Name="ChartPanel" Height="120" MaxWidth="640" SizeChanged="Chart_SizeChanged" IsHitTestVisible="False" />
+         <TextBlock x:Uid="VideoOptions_ChartLegend" Style="{StaticResource KoukeiReadingTextStyle}" TextWrapping="Wrap" />
+        </StackPanel>
+       </Expander>
+      </StackPanel>
+     </Expander>
+    </StackPanel>
    </StackPanel>
   </Border>
   <InfoBar x:Name="Failure" IsOpen="False" Severity="Error" controls:InfoBarFeedback.Kind="Feedback" Style="{StaticResource KoukeiInfoBarStyle}" />

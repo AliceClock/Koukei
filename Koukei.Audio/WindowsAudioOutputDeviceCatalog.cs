@@ -5,7 +5,7 @@ namespace Koukei.Audio;
 
 /// <summary>Resolves the multimedia default endpoint before handing its stable ID to WASAPI.</summary>
 [SupportedOSPlatform("windows")]
-public sealed class WindowsAudioOutputDeviceCatalog : IAudioOutputDeviceCatalog
+public sealed class WindowsAudioOutputDeviceCatalog : IAudioOutputDeviceCatalog, IDsdCarrierProbe
 {
     private readonly object _gate = new();
     private readonly IMMDeviceEnumerator _enumerator;
@@ -68,6 +68,59 @@ public sealed class WindowsAudioOutputDeviceCatalog : IAudioOutputDeviceCatalog
     public AudioOutputDevice Resolve(string deviceId) => GetDevices().FirstOrDefault(device =>
         deviceId == "auto" ? device.IsDefault : device.Id == deviceId)
         ?? throw new InvalidOperationException("The selected audio output device is unavailable.");
+
+    bool IDsdCarrierProbe.SupportsCarrier(string endpoint, int rate, ushort validBits) =>
+        SupportsCarrier(endpoint, rate, validBits);
+
+    // Query the exact exclusive format before loading. An ordinary PCM
+    // negotiation can silently substitute a different rate or bit depth.
+    internal bool SupportsCarrier(string endpoint, int rate, ushort validBits)
+    {
+        const string prefix = "wasapi/";
+        if (!endpoint.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_enumerator.GetDevice(endpoint[prefix.Length..], out var device) < 0) return false;
+            try
+            {
+                var iid = typeof(IAudioClient).GUID;
+                if (device.Activate(ref iid, 23, IntPtr.Zero, out var client) < 0) return false;
+                try
+                {
+                    var format = new WaveFormat
+                    {
+                        Tag = 0xfffe, Channels = 2, Rate = rate, BytesPerSecond = checked(rate * 8),
+                        BlockAlign = 8, Bits = 32, Extra = 22, ValidBits = validBits, ChannelMask = 3,
+                        SubFormat = new Guid("00000001-0000-0010-8000-00aa00389b71")
+                    };
+                    return client.IsFormatSupported(1, ref format, IntPtr.Zero) == 0;
+                }
+                finally { Marshal.ReleaseComObject(client); }
+            }
+            finally { Marshal.ReleaseComObject(device); }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 2)]
+    private struct WaveFormat
+    {
+        public ushort Tag, Channels;
+        public int Rate, BytesPerSecond;
+        public ushort BlockAlign, Bits, Extra, ValidBits;
+        public int ChannelMask;
+        public Guid SubFormat;
+    }
+
+    [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int mode, uint flags, long duration, long period, IntPtr format, IntPtr session);
+        [PreserveSig] int GetBufferSize(out uint frames);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out uint frames);
+        [PreserveSig] int IsFormatSupported(int mode, ref WaveFormat format, IntPtr closest);
+    }
     private void Notify()
     {
         if (_disposed || Changed is not { } changed) return;
@@ -103,7 +156,7 @@ public sealed class WindowsAudioOutputDeviceCatalog : IAudioOutputDeviceCatalog
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
-        [PreserveSig] int Activate(ref Guid iid, uint context, IntPtr parameters, out IntPtr result);
+        [PreserveSig] int Activate(ref Guid iid, uint context, IntPtr parameters, [MarshalAs(UnmanagedType.Interface)] out IAudioClient result);
         [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore properties);
         [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         [PreserveSig] int GetState(out uint state);

@@ -1,4 +1,4 @@
-﻿using Koukei.Audio;
+using Koukei.Audio;
 using Koukei.Application.Playback;
 using Koukei.UI.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,7 +18,7 @@ public sealed partial class AudioOutputControl : UserControl
     private readonly IPlaybackService _playback;
     private readonly AudioOutputPreferenceStore _store;
     private readonly ResourceLoader _text = new();
-    private enum Recovery { ChooseDevice, Retry, Shared, Conversion, RefreshDevices }
+    private enum Recovery { ChooseDevice, Retry, Shared, Pcm, Conversion, RefreshDevices }
     private Recovery _recovery;
     private bool _offerShared;
     private AudioOutputPreferences? _unsavedPreferences;
@@ -51,7 +51,7 @@ public sealed partial class AudioOutputControl : UserControl
             var devices = await _output.GetOutputDevicesAsync(lifetime.Token);
             if (!ReferenceEquals(lifetime, _lifetime) || lifetime.IsCancellationRequested) return;
             ApplyDevices(devices);
-            ModeSelector.SelectedIndex = (int)_output.OutputPreferences.Mode;
+            UpdateModes(_output.OutputPreferences);
             Render(_output.Output);
         }
         catch (OperationCanceledException) { }
@@ -89,7 +89,7 @@ public sealed partial class AudioOutputControl : UserControl
                 try
                 {
                     ApplyDevices(devices);
-                    ModeSelector.SelectedIndex = (int)_output.OutputPreferences.Mode;
+                    UpdateModes(_output.OutputPreferences);
                     if (_recovery == Recovery.RefreshDevices) Render(_output.Output);
                 }
                 finally { _updating = updating; }
@@ -108,16 +108,35 @@ public sealed partial class AudioOutputControl : UserControl
         DeviceSelector.ItemsSource = all;
         DeviceSelector.SelectedItem = all.First(device => device.Id == selectedId);
     }
+    private void UpdateModes(AudioOutputPreferences preferences)
+    {
+        ModeSelector.SelectedIndex = (int)preferences.Mode;
+        DsdSelector.SelectedIndex = (int)preferences.DsdMode;
+        DsdSelector.IsEnabled = !_busy && preferences.Mode == AudioOutputMode.Exclusive && preferences.DeviceId != "auto";
+    }
+
+    internal static string FormatDsd(ResourceLoader text, AudioOutputSnapshot snapshot)
+    {
+        if (snapshot.DsdRate is not { } rate || snapshot.Source is not { } source || snapshot.ApiOutput is not { } api)
+            return "—";
+        if (snapshot.IsDoP)
+            return string.Format(text.GetString("AudioOutput_DopActive"), DsdAudio.Name(rate), api.SampleRate);
+        return string.Format(text.GetString(snapshot.DsdFallback ? "AudioOutput_DsdFallback" : "AudioOutput_DsdToPcm"),
+            DsdAudio.Name(rate), source.SampleRate, api.SampleRate);
+    }
+
     private void Render(AudioOutputSnapshot snapshot)
     {
         // Before anything plays there is no format to report; one sentence reads better than a row of dashes.
         OutputDetails.Text = snapshot.Source is null && snapshot.ApiOutput is null
             ? _text.GetString("AudioOutput_Idle")
             : string.Format(_text.GetString("AudioOutput_Details"), snapshot.Device?.Name ?? "—",
-            snapshot.Source?.SampleRate.ToString() ?? "—", snapshot.SourceBitsPerSample?.ToString() ?? "—",
+            (snapshot.DsdRate ?? snapshot.Source?.SampleRate)?.ToString() ?? "—",
+            snapshot.DsdRate.HasValue ? "1" : snapshot.SourceBitsPerSample?.ToString() ?? "—",
             snapshot.Source?.Channels.ToString() ?? "—", snapshot.ApiOutput?.SampleRate.ToString() ?? "—",
             snapshot.ApiOutput?.SampleFormat ?? "—",
-            _text.GetString(snapshot.HasSoftwareProcessing ? "AudioOutput_Processing" : "AudioOutput_NoProcessing"),
+            snapshot.DsdRate.HasValue ? FormatDsd(_text, snapshot)
+                : _text.GetString(snapshot.HasSoftwareProcessing ? "AudioOutput_Processing" : "AudioOutput_NoProcessing"),
             _text.GetString(snapshot.EffectiveMode == AudioOutputMode.Exclusive ? "AudioOutput_ExclusiveMode" : "AudioOutput_SharedMode"),
             snapshot.ApiOutput?.Channels.ToString() ?? "—");
         if (snapshot.Failure is not { } failure)
@@ -129,6 +148,7 @@ public sealed partial class AudioOutputControl : UserControl
         var (reason, action) = failure.Code switch
         {
             AudioOutputFailureCode.DeviceUnavailable => ("DeviceDisconnected", Recovery.ChooseDevice),
+            AudioOutputFailureCode.DoPUnavailable => ("DopUnavailable", Recovery.Pcm),
             AudioOutputFailureCode.SampleRateMismatch => ("SampleRateMismatch", Recovery.Conversion),
             AudioOutputFailureCode.FormatUnavailable when exclusive => ("ExclusiveUnavailable", Recovery.Shared),
             AudioOutputFailureCode.FormatUnavailable => ("FormatUnavailable", Recovery.ChooseDevice),
@@ -157,6 +177,7 @@ public sealed partial class AudioOutputControl : UserControl
 
     private string ActionText(Recovery action) => _text.GetString(action switch
     {
+        Recovery.Pcm => "AudioOutput_UsePcm",
         Recovery.ChooseDevice => "AudioOutput_ChooseDevice",
         Recovery.Conversion => "AudioOutput_AllowConversion/Content",
         Recovery.Shared => "AudioOutput_UseShared/Content",
@@ -193,6 +214,7 @@ public sealed partial class AudioOutputControl : UserControl
         }
         AudioOutputRetry? retry = action switch
         {
+            Recovery.Pcm => new() { UsePcm = true },
             Recovery.Shared => new(UseSharedMode: true),
             Recovery.Conversion => new(AllowSampleRateConversion: true),
             _ => null
@@ -203,7 +225,10 @@ public sealed partial class AudioOutputControl : UserControl
     private async void Selection_Changed(object sender, SelectionChangedEventArgs args)
     {
         if (_updating || _busy || DeviceSelector.SelectedItem is not AudioOutputDevice device || ModeSelector.SelectedIndex < 0) return;
-        await ApplyPreferencesAsync(new(device.Id, (AudioOutputMode)ModeSelector.SelectedIndex));
+        var mode = (AudioOutputMode)ModeSelector.SelectedIndex;
+        var dsd = ReferenceEquals(sender, DsdSelector) && mode == AudioOutputMode.Exclusive && device.Id != "auto" && DsdSelector.SelectedIndex >= 0
+            ? (DsdOutputMode)DsdSelector.SelectedIndex : DsdOutputMode.Pcm;
+        await ApplyPreferencesAsync(new(device.Id, mode) { DsdMode = dsd });
     }
 
     internal Task ResetOutputAsync() => ApplyPreferencesAsync(new());
@@ -223,7 +248,7 @@ public sealed partial class AudioOutputControl : UserControl
         try
         {
             DeviceSelector.SelectedItem = DeviceSelector.Items.OfType<AudioOutputDevice>().FirstOrDefault(d => d.Id == preferences.DeviceId);
-            ModeSelector.SelectedIndex = (int)preferences.Mode;
+            UpdateModes(preferences);
         }
         finally { _updating = false; }
     }
@@ -249,6 +274,7 @@ public sealed partial class AudioOutputControl : UserControl
         if (_busy || _lifetime is null) return;
         var lifetime = _lifetime;
         _busy = true;
+        DsdSelector.IsEnabled = false;
         DeviceSelector.IsEnabled = ModeSelector.IsEnabled = OutputRecoveryButton.IsEnabled =
             OutputMoreButton.IsEnabled = PreferenceRetryButton.IsEnabled = false;
         // A committed output choice belongs to playback, even when this flyout unloads.
@@ -264,6 +290,7 @@ public sealed partial class AudioOutputControl : UserControl
         finally
         {
             _busy = false;
+            SelectPreferences(_output.OutputPreferences);
             DeviceSelector.IsEnabled = ModeSelector.IsEnabled = OutputRecoveryButton.IsEnabled =
                 OutputMoreButton.IsEnabled = PreferenceRetryButton.IsEnabled = true;
         }

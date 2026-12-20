@@ -11,6 +11,7 @@ public sealed partial class PlaybackCoordinator
         object? sender,
         AudioPlaybackStateChangedEventArgs args)
     {
+        bool metadataChanged;
         lock (_queueLock)
         {
             if (_activeAudioPlaybackRequest is null) return;
@@ -18,7 +19,10 @@ public sealed partial class PlaybackCoordinator
                 _activeAudioPlaybackRequest = _activeAudioPlaybackRequest with { SessionId = args.State.SessionId };
             if (_activeAudioPlaybackRequest.SessionId != args.State.SessionId) return;
             _audioSnapshot = args.State;
+            metadataChanged = _queue.ApplyNetworkTags(args.State.Network);
+            RememberStream();
         }
+        if (metadataChanged) PlaybackQueueChanged?.Invoke(this, EventArgs.Empty);
         UpdateActivePlaybackProgress(
             MediaLibraryItemKind.Audio,
             args.State.Position,
@@ -34,6 +38,7 @@ public sealed partial class PlaybackCoordinator
         object? sender,
         VideoPlaybackStateChangedEventArgs args)
     {
+        bool metadataChanged;
         lock (_queueLock)
         {
             if (_activeVideoSessionId == Guid.Empty && _activeVideoPath is not null &&
@@ -41,14 +46,18 @@ public sealed partial class PlaybackCoordinator
                 _activeVideoSessionId = args.State.SessionId;
             if (args.State.SessionId != _activeVideoSessionId || _activeVideoPath is null) return;
             _videoSnapshot = args.State;
+            metadataChanged = _queue.ApplyNetworkTags(args.State.Network);
+            RememberStream();
         }
+        if (metadataChanged) PlaybackQueueChanged?.Invoke(this, EventArgs.Empty);
         SnapshotChanged?.Invoke(this, new(Snapshot));
         UpdateActivePlaybackProgress(
             MediaLibraryItemKind.Video,
             args.State.Position,
             args.State.Duration,
             args.State.IsSeekable,
-            persistImmediately: args.State.IsPaused);
+            persistImmediately: args.State.IsPaused,
+            playing: args.State.Status == VideoPlaybackStatus.Playing);
     }
 
     private void VideoPlaybackService_PlaybackClosed(object? sender, VideoPlaybackClosedEventArgs args)
@@ -89,6 +98,8 @@ public sealed partial class PlaybackCoordinator
             args.Request.FilePath,
             args.Request.SessionId);
     }
+
+    internal event Action<Guid, VideoEndAction>? VideoQueueFinished;
 
     private async void VideoPlaybackService_PlaybackEnded(
         object? sender,
@@ -171,14 +182,20 @@ public sealed partial class PlaybackCoordinator
             advanced = _queue.AdvanceSequence(repeatCurrent);
         }
         if (advanced) RaisePlaybackQueueChanged();
-        if (advanced || repeatCurrent)
-            await ReplayCurrentCoreAsync(PlayerActivationIntent.BackgroundContinuation, token);
-        else
+        _continuingAudio = kind == MediaLibraryItemKind.Audio;
+        try
         {
-            _continuingAudio = kind == MediaLibraryItemKind.Audio;
-            try { await NavigateCoreAsync(PlaybackNavigationDirection.Next, PlayerActivationIntent.BackgroundContinuation, token); }
-            finally { _continuingAudio = false; }
+            if (advanced || repeatCurrent)
+            {
+                await ReplayCurrentCoreAsync(PlayerActivationIntent.BackgroundContinuation, token);
+                return;
+            }
+            var moved = await NavigateCoreAsync(PlaybackNavigationDirection.Next, PlayerActivationIntent.BackgroundContinuation, token);
+            if (!moved && kind == MediaLibraryItemKind.Video && !token.IsCancellationRequested &&
+                Options.VideoBehavior.EndAction is not VideoEndAction.KeepFrame)
+                VideoQueueFinished?.Invoke(sessionId, Options.VideoBehavior.EndAction);
         }
+        finally { _continuingAudio = false; }
     }
 
     private static bool IsSameMediaPath(string? left, string? right)

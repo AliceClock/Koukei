@@ -21,6 +21,7 @@ internal sealed class PlaybackPowerSession : IDisposable
     private IntPtr _registration;
     private readonly PowerHandle _request;
     private bool _system, _display, _disposed;
+    private DispatcherQueueTimer? _unlockTimer;
     private Task _pending = Task.CompletedTask;
 
     public PlaybackPowerSession(DispatcherQueue dispatcher, PlaybackCoordinator playback, AudioPlayerSession audio)
@@ -49,11 +50,64 @@ internal sealed class PlaybackPowerSession : IDisposable
         try {
             await previous;
             if (_disposed) return;
-            if (suspend) await _playback.SuspendAsync(_lifetime.Token);
-            else await _playback.ResumeAsync(_lifetime.Token);
+            if (suspend)
+            {
+                StopWaitingForUnlock();
+                await _playback.SuspendAsync(_lifetime.Token);
+            }
+            else if (_playback.HasPendingVideoRecovery && IsSessionLocked() == true)
+            {
+                // Windows can send both resume notifications before the user's
+                // desktop is available. Keep the original snapshot and coalesce them.
+                if (_unlockTimer != null) return;
+                _unlockTimer = _dispatcher.CreateTimer();
+                _unlockTimer.Interval = TimeSpan.FromMilliseconds(250);
+                _unlockTimer.Tick += CheckUnlock;
+                _unlockTimer.Start();
+                App.WriteStartupDiagnostic("Video recovery waiting for session unlock.");
+            }
+            else
+            {
+                StopWaitingForUnlock();
+                await _playback.ResumeAsync(_lifetime.Token);
+            }
         } catch (OperationCanceledException) { }
         catch (Exception ex) { if (!_disposed) _audio.ReportError(ex); }
     }
+    private void CheckUnlock(DispatcherQueueTimer sender, object args)
+    {
+        if (_disposed || sender != _unlockTimer) return;
+        if (_playback.HasPendingVideoRecovery && IsSessionLocked() == true) return;
+        StopWaitingForUnlock();
+        App.WriteStartupDiagnostic("Video recovery released.");
+        _pending = ApplyLifecycleAsync(_pending, suspend: false);
+    }
+
+    private void StopWaitingForUnlock()
+    {
+        if (_unlockTimer is null) return;
+        _unlockTimer.Stop();
+        _unlockTimer.Tick -= CheckUnlock;
+        _unlockTimer = null;
+    }
+
+    // WTSInfoEx, current session. On x64 WTSINFOEX_LEVEL1_W is 8-byte aligned.
+    // Unknown state falls back to the normal resume path.
+    internal static bool? IsSessionLocked()
+    {
+        if (!WTSQuerySessionInformationW(0, -1, 25, out var data, out var size)) return null;
+        try
+        {
+            if (size < 20 || Marshal.ReadInt32(data) != 1) return null;
+            return Marshal.ReadInt32(data, 16) switch { 0 => true, 1 => false, _ => null };
+        }
+        finally { WTSFreeMemory(data); }
+    }
+
+    [DllImport("wtsapi32.dll")]
+    private static extern bool WTSQuerySessionInformationW(nint server, int session, int infoClass, out nint data, out int size);
+    [DllImport("wtsapi32.dll")] private static extern void WTSFreeMemory(nint data);
+
     private void Changed(object? sender, PlaybackSnapshotChangedEventArgs e) => _dispatcher.TryEnqueue(() => { if (!_disposed) Update(e.Snapshot); });
     private void VisibilityChanged(object? sender, EventArgs e) { if (!_disposed) Update(_playback.Snapshot); }
     private void Update(PlaybackSnapshot state)
@@ -73,6 +127,7 @@ internal sealed class PlaybackPowerSession : IDisposable
     public void Dispose()
     {
         if (_disposed) return; _disposed = true;
+        StopWaitingForUnlock();
         _lifetime.Cancel();
         _playback.SnapshotChanged -= Changed; VideoPlayerView.PlaybackVisibilityChanged -= VisibilityChanged;
         if (_registration != IntPtr.Zero) { PowerUnregisterSuspendResumeNotification(_registration); _registration = IntPtr.Zero; }

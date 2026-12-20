@@ -60,6 +60,7 @@ public sealed partial class PlayerSeekBar : UserControl
     private bool _isPointerOver;
     private double _trackStart;
     private double _trackWidth;
+    private double? _loopStart, _loopEnd;
     private double _value;
 
     public PlayerSeekBar()
@@ -82,7 +83,14 @@ public sealed partial class PlayerSeekBar : UserControl
         _previewDismissTimer = DispatcherQueue.CreateTimer();
         _previewDismissTimer.Interval = PreviewDismissDelay;
         _previewDismissTimer.IsRepeating = false;
-        _previewDismissTimer.Tick += PreviewDismissTimer_Tick;
+        // A stopped native timer still holds its callback. Release the seek bar
+        // and its owning video page when it leaves the visual tree.
+        Loaded += (_, _) => _previewDismissTimer.Tick += PreviewDismissTimer_Tick;
+        Unloaded += (_, _) =>
+        {
+            _previewDismissTimer.Stop();
+            _previewDismissTimer.Tick -= PreviewDismissTimer_Tick;
+        };
     }
 
     public event EventHandler? SeekStarted;
@@ -157,6 +165,14 @@ public sealed partial class PlayerSeekBar : UserControl
         UpdateChapterMarkers();
     }
 
+    internal void SetLoopRange(double? start, double? end, string description)
+    {
+        _loopStart = start;
+        _loopEnd = end;
+        AutomationProperties.SetItemStatus(this, description);
+        UpdateLoopMarker();
+    }
+
     public void SetChapters(IEnumerable<PlayerSeekBarChapter>? chapters)
     {
         _chapters = chapters?
@@ -209,6 +225,7 @@ public sealed partial class PlayerSeekBar : UserControl
 
         seekBar.SetPlaybackValue(seekBar._value);
         seekBar.UpdateChapterMarkers();
+        seekBar.UpdateLoopMarker();
         seekBar.RaiseRangeAutomationPropertyChanged(
             RangeValuePatternIdentifiers.MinimumProperty,
             oldMinimum,
@@ -230,6 +247,7 @@ public sealed partial class PlayerSeekBar : UserControl
         seekBar._maximum = maximum;
         seekBar.SetPlaybackValue(seekBar._value);
         seekBar.UpdateChapterMarkers();
+        seekBar.UpdateLoopMarker();
         seekBar.RaiseRangeAutomationPropertyChanged(
             RangeValuePatternIdentifiers.MaximumProperty,
             oldMaximum,
@@ -337,7 +355,9 @@ public sealed partial class PlayerSeekBar : UserControl
         _isSeeking = true;
         UpdateEmphasis();
         SeekStarted?.Invoke(this, EventArgs.Empty);
+        if (!_isSeeking) return;
         InputSurface.CapturePointer(args.Pointer);
+        RaisePreviewRequested(point.Position.X);
         UpdateValueFromPointer(point.Position.X);
         args.Handled = true;
     }
@@ -393,6 +413,7 @@ public sealed partial class PlayerSeekBar : UserControl
         }
 
         var pointerPosition = args.GetCurrentPoint(InputSurface).Position;
+        if (IsWithinInputSurface(pointerPosition)) RaisePreviewRequested(pointerPosition.X);
         UpdateValueFromPointer(pointerPosition.X);
         CompleteSeek();
         InputSurface.ReleasePointerCapture(args.Pointer);
@@ -454,8 +475,14 @@ public sealed partial class PlayerSeekBar : UserControl
             return;
         }
 
+        SetPlaybackValue(ValueAt(pointerX));
+    }
+
+    internal double ValueAt(double pointerX)
+    {
+        if (_trackWidth <= 0) return _minimum;
         var progress = Math.Clamp((pointerX - _trackStart) / _trackWidth, 0, 1);
-        SetPlaybackValue(_minimum + progress * (_maximum - _minimum));
+        return _minimum + progress * (_maximum - _minimum);
     }
 
     private void RaisePreviewRequested(double pointerX)
@@ -466,11 +493,9 @@ public sealed partial class PlayerSeekBar : UserControl
         }
 
         var trackX = Math.Clamp(pointerX, _trackStart, _trackStart + _trackWidth);
-        var progress = Math.Clamp((trackX - _trackStart) / _trackWidth, 0, 1);
-        var value = _minimum + progress * (_maximum - _minimum);
         PreviewRequested?.Invoke(
             this,
-            new PlayerSeekBarPreviewRequestedEventArgs(value, trackX));
+            new PlayerSeekBarPreviewRequestedEventArgs(ValueAt(trackX), trackX));
     }
 
     private void PlayerSeekBar_KeyDown(object sender, KeyRoutedEventArgs args)
@@ -565,6 +590,18 @@ public sealed partial class PlayerSeekBar : UserControl
             position.Y <= InputSurface.ActualHeight;
     }
 
+    private double _bufferedUntil;
+    internal double BufferedUntil
+    {
+        get => _bufferedUntil;
+        set
+        {
+            if (_bufferedUntil == value) return;
+            _bufferedUntil = value;
+            UpdatePlaybackVisuals();
+        }
+    }
+
     private void UpdatePlaybackVisuals()
     {
         if (_trackWidth <= 0)
@@ -576,7 +613,29 @@ public sealed partial class PlayerSeekBar : UserControl
         var progress = range > 0 ? Math.Clamp((_value - _minimum) / range, 0, 1) : 0;
         var centerX = GetTrackX(progress);
         ProgressTrack.Width = Math.Max(0, centerX - _trackStart);
+        BufferedTrack.Width = _bufferedUntil > _value && range > 0
+            ? Math.Max(0, GetTrackX((_bufferedUntil - _minimum) / range) - _trackStart) : 0;
         Canvas.SetLeft(Thumb, SnapToPhysicalPixel(centerX - ThumbSize / 2));
+    }
+
+    private void UpdateLoopMarker()
+    {
+        if (_loopStart is not { } start || _trackWidth <= 0 || start < _minimum || start >= _maximum)
+        {
+            LoopBracket.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        // Keep short cues visible on long timelines. The marker never changes seek coordinates.
+        var a = GetTrackX((start - _minimum) / (_maximum - _minimum));
+        var b = _loopEnd is { } end ? GetTrackX((end - _minimum) / (_maximum - _minimum)) : a;
+        var width = Math.Min(_trackWidth, Math.Max(8, b - a + 2));
+        var x = _loopEnd.HasValue ? (a + b - width) / 2 : a - 1;
+        Canvas.SetLeft(LoopBracket, SnapToPhysicalPixel(Math.Clamp(x, _trackStart - 1, _trackStart + _trackWidth + 1 - width)));
+        Canvas.SetTop(LoopBracket, Math.Max(0, SnapToPhysicalPixel(GetTrackCenterY(VisualCanvas.Height) - 15)));
+        LoopBracket.Width = width;
+        LoopBracket.BorderThickness = new Thickness(2, 2, _loopEnd.HasValue ? 2 : 0, 0);
+        LoopBracket.Visibility = Visibility.Visible;
     }
 
     private void UpdateChapterMarkers()
@@ -658,12 +717,17 @@ public sealed partial class PlayerSeekBar : UserControl
         Canvas.SetLeft(TrackBackground, _trackStart);
         Canvas.SetTop(TrackBackground, trackTop);
 
+        BufferedTrack.Height = _trackHeight;
+        BufferedTrack.CornerRadius = trackRadius;
+        Canvas.SetLeft(BufferedTrack, _trackStart);
+        Canvas.SetTop(BufferedTrack, trackTop);
         ProgressTrack.Height = _trackHeight;
         ProgressTrack.CornerRadius = trackRadius;
         Canvas.SetLeft(ProgressTrack, _trackStart);
         Canvas.SetTop(ProgressTrack, trackTop);
         Canvas.SetTop(Thumb, SnapToPhysicalPixel(centerY - ThumbSize / 2));
         UpdatePlaybackVisuals();
+        UpdateLoopMarker();
     }
 
     private double GetTrackCenterY(double height)

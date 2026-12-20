@@ -144,7 +144,7 @@ public sealed partial class PlaybackCoordinator : IPlaybackService
         var state = await _audioPlaybackService.GetPlaybackStateAsync(token);
         if (state.SessionId != _activeAudioPlaybackRequest?.SessionId ||
             state.Status is not (AudioPlaybackStatus.Playing or AudioPlaybackStatus.Paused)) return;
-        var requested = item.RequestId is not null || Options.Resume(item.Kind) ? item.PlaybackPosition : null;
+        var requested = item.Network?.Start ?? (item.RequestId is not null || Options.Resume(item.Kind) ? item.PlaybackPosition : null);
         var position = await ApplyResumePositionAsync(item, requested, state.Duration, state.IsSeekable, token);
         TrackActivatedItem(item, requested, position, state.Duration, state.IsSeekable);
         _pendingAudioActivation = null;

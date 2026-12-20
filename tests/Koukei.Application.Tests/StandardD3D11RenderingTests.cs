@@ -9,7 +9,7 @@ namespace Koukei.Application.Tests;
 
 [Trait("Category", "NativeIntegration")]
 [Collection("Audio devices")]
-public sealed class StandardD3D11RenderingTests
+public sealed partial class StandardD3D11RenderingTests
 {
     [Fact]
     public async Task PausedVideoStepsForwardAndBackwardWithoutResuming()
@@ -21,6 +21,7 @@ public sealed class StandardD3D11RenderingTests
         await player.PrepareLoadAsync(true, token);
         await player.PlayWithD3D11CompositionAsync(Fixture("black-intro.mp4"), 192, 128, token);
         await player.GetTracksAsync(token).WaitAsync(token);
+        Assert.True((await player.GetPlaybackStateAsync(token)) is { IsSeekable: true, Duration: > 1.4, IsPaused: true });
         await player.SeekAbsoluteAsync(1.4, token);
         await WaitAsync(async () =>
         {
@@ -113,8 +114,12 @@ public sealed class StandardD3D11RenderingTests
             return state.IsPaused && state.Position >= 1.3 &&
                 SwapchainProbe.PresentCount(firstLease.DangerousGetHandle()) > beforeSeek;
         }, token);
+        // ResizeBuffers exposes the new dimensions before libmpv redraws the
+        // paused frame. Closing on size alone can leave both new buffers blank.
+        var beforeResize = SwapchainProbe.PresentCount(firstLease.DangerousGetHandle());
         await player.SetD3D11CompositionSizeAsync(240, 160, token);
-        await WaitAsync(() => Task.FromResult(SwapchainProbe.Size(firstLease.DangerousGetHandle()) == (240u, 160u)), token);
+        await WaitAsync(() => Task.FromResult(SwapchainProbe.Size(firstLease.DangerousGetHandle()) == (240u, 160u) &&
+            SwapchainProbe.PresentCount(firstLease.DangerousGetHandle()) > beforeResize), token);
 
         await player.CloseAsync(token).WaitAsync(token);
         Assert.Equal(Guid.Empty, player.SessionId);
@@ -225,7 +230,24 @@ public sealed class StandardD3D11RenderingTests
                 result = Math.Max(result, BufferColorRange(chain, index));
             return result;
         }
-        private static int BufferColorRange(nint chain, uint index)
+        public static uint Format(nint chain)
+        {
+            Marshal.ThrowExceptionForHR(Method<GetDesc1>(chain, 18)(chain, out var desc));
+            return desc.Format;
+        }
+        public static int[] ReadChart(nint chain, bool subtitle = false, bool calibration = false, bool subtitleBands = false)
+        {
+            Marshal.ThrowExceptionForHR(Method<GetDesc1>(chain, 18)(chain, out var desc));
+            var samples = new int[subtitleBands ? 6 : calibration ? 120 : subtitle ? 1 : 5];
+            for (uint i = 0; i < desc.BufferCount; ++i)
+            {
+                var next = new int[samples.Length];
+                BufferColorRange(chain, i, next);
+                if (next.Sum() > samples.Sum()) samples = next;
+            }
+            return samples;
+        }
+        private static int BufferColorRange(nint chain, uint index, int[]? patches = null)
         {
             nint source = 0, device = 0, context = 0, staging = 0;
             var textureId = Texture2D;
@@ -236,7 +258,7 @@ public sealed class StandardD3D11RenderingTests
                 Marshal.ThrowExceptionForHR(Method<GetDevice>(chain, 7)(chain, ref deviceId, out device));
                 Method<GetImmediateContext>(device, 40)(device, out context);
                 Method<GetTextureDesc>(source, 10)(source, out var desc);
-                Assert.Equal(87u, desc.Format);
+                Assert.True(desc.Format is 87 or 24);
                 Assert.InRange(desc.Width, 1u, 4096u);
                 Assert.InRange(desc.Height, 1u, 4096u);
                 desc.Usage = 3; // D3D11_USAGE_STAGING.
@@ -248,6 +270,61 @@ public sealed class StandardD3D11RenderingTests
                 Marshal.ThrowExceptionForHR(Method<Map>(context, 14)(context, staging, 0, 1, 0, out var mapped));
                 try
                 {
+                    if (patches is { Length: 120 })
+                    {
+                        for (int band = 0; band < 4; band++)
+                        for (int col = 0; col < 10; col++)
+                        {
+                            var y = (int)desc.Height * (2 * band + 1) / 8;
+                            var x = (int)desc.Width * (2 * col + 1) / 20;
+                            var packed = Marshal.ReadInt32(mapped.Data + checked((int)(y * mapped.RowPitch)), x * 4);
+                            for (int c = 0; c < 3; c++)
+                                patches[(band * 10 + col) * 3 + c] = desc.Format == 24
+                                    ? (packed >> (10 * c)) & 1023 : (packed >> (8 * (2 - c))) & 255;
+                        }
+                        return 0;
+                    }
+                    if (patches is { Length: 6 })
+                    {
+                        for (var y = 0; y < desc.Height; y++)
+                        {
+                            var scanline = mapped.Data + checked((int)(y * mapped.RowPitch));
+                            var band = y < desc.Height / 2 ? 0 : 3;
+                            for (int x = 0; x < desc.Width; x++)
+                            {
+                                int pixel = Marshal.ReadInt32(scanline, x * 4);
+                                for (int channel = 0; channel < 3; channel++)
+                                {
+                                    var code = desc.Format == 24 ? (pixel >> (10 * channel)) & 1023 :
+                                        (pixel >> (8 * (2 - channel))) & 255;
+                                    patches[band + channel] = Math.Max(patches[band + channel], code);
+                                }
+                            }
+                        }
+                        return 0;
+                    }
+                    if (patches is { Length: 1 })
+                    {
+                        Assert.Equal(24u, desc.Format);
+                        for (var y = (int)desc.Height * 3 / 4; y < desc.Height; ++y)
+                        {
+                            var start = mapped.Data + checked((int)(y * mapped.RowPitch));
+                            for (int x = 0; x < desc.Width; ++x)
+                                patches[0] = Math.Max(patches[0], (Marshal.ReadInt32(start, x * 4) >> 10) & 1023);
+                        }
+                        return 0;
+                    }
+                    if (patches is not null)
+                    {
+                        var center = mapped.Data + checked((int)(desc.Height / 2 * mapped.RowPitch));
+                        for (var i = 0; i < patches.Length; ++i)
+                        {
+                            var x = (int)(desc.Width * (2 * i + 1) / (2 * patches.Length));
+                            var pixel = Marshal.ReadInt32(center, x * 4);
+                            patches[i] = desc.Format == 24 ? (pixel >> 10) & 1023 : (pixel >> 8) & 255;
+                        }
+                        return 0;
+                    }
                     var row = new byte[checked((int)desc.Width * 4)];
                     var minimum = 255;
                     var maximum = 0;

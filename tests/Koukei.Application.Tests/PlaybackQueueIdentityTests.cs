@@ -12,7 +12,7 @@ public sealed class PlaybackQueueIdentityTests
         var path = Path.Combine(temp.Path, "shared.wav"); File.WriteAllBytes(path, [0]);
         var first = new PlaybackQueueSelection(Guid.NewGuid(), "First", path, MediaLibraryItemKind.Audio, null, null, null, null, null);
         var second = first with { Id = Guid.NewGuid(), Title = "Second" };
-        var result = await new PlaybackQueueBuilder().BuildDisplayedQueueAsync([first, second, first], second.Id);
+        var result = await new PlaybackQueueBuilder().BuildDisplayedQueueAsync([first, second, first], second.Id, TestContext.Current.CancellationToken);
         Assert.Equal(2, result.Items.Count);
         Assert.Equal(1, result.StartIndex);
         Assert.Equal(second.Id, result.Items[result.StartIndex].MediaId);

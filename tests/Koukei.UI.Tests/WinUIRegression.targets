@@ -7,5 +7,30 @@
     <Compile Include="$(MSBuildThisFileDirectory)..\AudioDeviceLease.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)WinUIRegression.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BrandChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)VideoPowerChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)VideoFrameTrace.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)VideoPreviewChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)StateChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ForegroundChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)LoopKeyboardChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MusicKeyboardChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)LyricChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopLyricChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MiniAudioChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MediaControlsChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MusicSwitchChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ShortcutChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)NetworkChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)LocalQueueChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SubtitleChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)HdrChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)VideoPreferenceChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)VideoAdvancedChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SettingsNavigationChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)HdrDisplayChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MiniPowerChecks.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Koukei.Video'">
+    <Compile Include="$(MSBuildThisFileDirectory)VideoFrameCounters.cs" />
   </ItemGroup>
 </Project>

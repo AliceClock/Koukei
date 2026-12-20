@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Koukei.UI.Controls;
+using Koukei.UI.Services;
 using Koukei.Video;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -17,17 +18,57 @@ public sealed partial class VideoPlayerView
     private PictureControls _pictureControls = new();
     private PlayerSeekBarChapter[] _chapterList = [];
 
+    private async Task JumpAsync(double seconds, bool relative = false, Guid? expected = null)
+    {
+        var session = expected ?? _playbackState.SessionId;
+        if (!CanSeekCurrentMedia() || session != _player.SessionId) return;
+        var target = relative ? _playbackState.Position + seconds : seconds;
+        if (_loopA is { } a && _loopB is { } b && (target < a || target >= b))
+            await ClearLoopForJumpAsync(session);
+        if (session != _player.SessionId) return;
+        if (_player is IVideoTools tools) await tools.UserSeekAsync(session, seconds, relative);
+        else if (relative) await _player.SeekRelativeAsync(seconds);
+        else await _playbackCoordinator.SeekAbsoluteAsync(seconds, session);
+    }
+
+    private async Task ClearLoopForJumpAsync(Guid session)
+    {
+        if (_player is not IVideoAdjustments video) return;
+        await video.LoopAsync(session, null, null);
+        if (!_isClosed && _player.SessionId == session) UpdateLoopRange(null, null);
+    }
+
+    private async void UndoJump_Click(object sender, RoutedEventArgs args) => await UndoJumpAsync();
+
+    private async Task UndoJumpAsync()
+    {
+        var session = _player.SessionId;
+        if (_player is IVideoTools tools && tools.CanUndoSeek(session))
+            await ExecutePlaybackCommandAsync(async () =>
+            {
+                if (_loopB.HasValue) await ClearLoopForJumpAsync(session);
+                await tools.UndoSeekAsync(session);
+            });
+    }
+
     private void PrepareVideoTools()
     {
+        SaveHdrItem.Visibility = _player is MpvVideoPlaybackService { ColorStatus.CanExportHdr: true }
+            ? Visibility.Visible : Visibility.Collapsed;
         var session = _player.SessionId;
         var state = _playbackState;
         JumpTimeItem.IsEnabled = CanSeekCurrentMedia();
+        PrepareBookmarks(session);
+        ResetFileTracksItem.Visibility = !_isMiniMode && _playbackCoordinator.LocalVideo(session) != null ? Visibility.Visible : Visibility.Collapsed;
+        _ = PreparePictureStreamsAsync(session);
+        UndoJumpItem.IsEnabled = JumpTimeItem.IsEnabled && _player is IVideoTools tools && tools.CanUndoSeek(session);
         FrameBackItem.IsEnabled = FrameForwardItem.IsEnabled = state.IsPaused && CanSeekCurrentMedia();
-        LoopStartItem.IsEnabled = CanSeekCurrentMedia();
-        LoopEndItem.IsEnabled = _loopA is not null && state.Position > _loopA;
+        LoopRangeItem.IsEnabled = CanSeekCurrentMedia();
+        LoopStartItem.IsEnabled = LoopRangeItem.IsEnabled && state.Position < state.Duration;
+        LoopEndItem.IsEnabled = LoopRangeItem.IsEnabled && _loopA is not null && state.Position > _loopA;
         LoopCancelItem.IsEnabled = _loopA is not null;
-        LoopStartItem.Text = _resourceLoader.GetString("VideoStartLoop/Text") + (_loopA is { } a ? " · " + FormatTime(a) : "");
-        LoopEndItem.Text = _resourceLoader.GetString("VideoEndLoop/Text") + (_loopB is { } b ? " · " + FormatTime(b) : "");
+        LoopStartItem.Text = _resourceLoader.GetString("VideoStartLoop/Text") + (_loopA is { } a ? " · " + PreciseTime(a) : "");
+        LoopEndItem.Text = _resourceLoader.GetString("VideoEndLoop/Text") + (_loopB is { } b ? " · " + PreciseTime(b) : "");
 
         ChapterMenu.Items.Clear();
         ChapterMenu.Visibility = _chapterList.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -40,7 +81,7 @@ public sealed partial class VideoPlayerView
                 IsChecked = ReferenceEquals(active, chapter), IsEnabled = JumpTimeItem.IsEnabled
             };
             row.Click += async (_, _) => await ExecutePlaybackCommandAsync(() =>
-                _playbackCoordinator.SeekAbsoluteAsync(chapter.StartTime, session));
+                JumpAsync(chapter.StartTime, expected: session));
             ChapterMenu.Items.Add(row);
         }
 
@@ -54,54 +95,138 @@ public sealed partial class VideoPlayerView
             row.Click += async (_, _) => await ExecutePlaybackCommandAsync(async () =>
             {
                 if (_player is not IVideoAdjustments video || session != _player.SessionId) return;
-                await video.ConfigureAsync(Host._options.Current.DisplayOptions() with { Aspect = index });
+                var display = (_player as ISubtitlePresentation)?.CurrentDisplay ?? Host._options.Current.DisplayOptions();
+                await video.ConfigureAsync(display with { Aspect = index });
                 if (session == _player.SessionId) _aspectOverride = index;
             });
             AspectMenu.Items.Add(row);
         }
     }
 
-    private async void JumpTime_Click(object sender, RoutedEventArgs args)
+    private static string PreciseTime(double seconds)
     {
-        var session = _player.SessionId;
-        var input = new TextBox { Text = FormatTime(_playbackState.Position), Header = _resourceLoader.GetString("VideoTimeFormat") };
+        var milliseconds = (long)Math.Round(seconds * 1000, MidpointRounding.AwayFromZero);
+        return $"{FormatTime(milliseconds / 1000)}.{milliseconds % 1000:000}";
+    }
+
+    private async void JumpTime_Click(object sender, RoutedEventArgs args) =>
+        await ShowJumpDialogAsync(ReferenceEquals(sender, LoopRangeItem));
+
+    private async Task ShowJumpDialogAsync(bool range)
+    {
+        if (!CanSeekCurrentMedia()) return;
+        var session = _playbackState.SessionId;
+        var duration = _playbackState.Duration;
+        var mini = _isMiniMode;
+        var start = new TextBox { Text = PreciseTime(range ? _loopA ?? _playbackState.Position : _playbackState.Position) };
+        var end = new TextBox();
+        var dialog = CreateTimeDialog(start, end, range, duration);
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && session == _player.SessionId)
+        {
+            if (range && PlaybackTime.TryParseRange(start.Text, end.Text, duration, out var a, out var b))
+                await SetLoopAsync(a, b);
+            else if (!range && PlaybackTime.TryParse(start.Text, duration, out var seconds))
+                await ExecutePlaybackCommandAsync(() => JumpAsync(seconds, expected: session));
+        }
+        if (!_isClosed && !_isClosing && mini == _isMiniMode && _isWindowActive && session == _player.SessionId)
+        {
+            if (mini) MiniChrome.Focus(FocusState.Keyboard);
+            else PlayerMoreButton.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private ContentDialog CreateTimeDialog(TextBox start, TextBox end, bool range, double duration)
+    {
         var dialog = new ContentDialog
         {
-            XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark, Title = JumpTimeItem.Text, Content = input,
-            PrimaryButtonText = _resourceLoader.GetString("VideoGo"),
+            XamlRoot = XamlRoot, RequestedTheme = ElementTheme.Dark,
+            Title = range ? LoopRangeItem.Text : JumpTimeItem.Text,
+            PrimaryButtonText = _resourceLoader.GetString(range ? "VideoLoopApply" : "VideoGo"),
             CloseButtonText = _resourceLoader.GetString("PlayerSettings_Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
-        input.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled =
-            PlaybackTime.TryParse(input.Text, _playbackState.Duration, out _);
-        dialog.Opened += (_, _) => { input.Focus(FocusState.Programmatic); input.SelectAll(); };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary &&
-            PlaybackTime.TryParse(input.Text, _playbackState.Duration, out var seconds))
-            await ExecutePlaybackCommandAsync(() => _playbackCoordinator.SeekAbsoluteAsync(seconds, session));
-        if (!_isClosed) PlayerMoreButton.Focus(FocusState.Programmatic);
+        var format = _resourceLoader.GetString("VideoTimeFormat");
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(new TextBlock { Text = format, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(start);
+        if (range)
+        {
+            start.Header = _resourceLoader.GetString("VideoLoopStart");
+            end.Header = _resourceLoader.GetString("VideoLoopEnd");
+            end.Text = _loopB is { } b ? PreciseTime(b) :
+                _loopA < _playbackState.Position ? PreciseTime(_playbackState.Position) : "";
+            panel.Children.Add(end);
+            panel.Children.Add(new TextBlock
+            {
+                Text = string.Format(_resourceLoader.GetString("VideoLoopHint"), PreciseTime(duration)),
+                TextWrapping = TextWrapping.Wrap,
+                Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["KoukeiReadingTextStyle"]
+            });
+        }
+        else AutomationProperties.SetName(start, JumpTimeItem.Text);
+        dialog.Content = panel;
+        void Validate() => dialog.IsPrimaryButtonEnabled = range
+            ? PlaybackTime.TryParseRange(start.Text, end.Text, duration, out _, out _)
+            : PlaybackTime.TryParse(start.Text, duration, out _);
+        start.TextChanged += (_, _) => Validate();
+        if (range) end.TextChanged += (_, _) => Validate();
+        Validate();
+        dialog.Opened += (_, _) => { start.Focus(FocusState.Programmatic); start.SelectAll(); };
+        return dialog;
     }
 
-    private async void Frame_Click(object sender, RoutedEventArgs args)
+    private async void Frame_Click(object sender, RoutedEventArgs args) =>
+        await StepFrameAsync(ReferenceEquals(sender, FrameForwardItem));
+
+    private async Task StepFrameAsync(bool forward)
     {
         if (_player is IVideoAdjustments video && _playbackState.IsPaused)
-            await ExecutePlaybackCommandAsync(() => video.StepAsync(_player.SessionId, ReferenceEquals(sender, FrameForwardItem)));
+            await ExecutePlaybackCommandAsync(() => video.StepAsync(_player.SessionId, forward));
     }
 
     private async void Loop_Click(object sender, RoutedEventArgs args)
     {
-        if (ReferenceEquals(sender, LoopStartItem)) await SetLoopAsync(_playbackState.Position, null);
-        else if (ReferenceEquals(sender, LoopEndItem)) await SetLoopAsync(_loopA, _playbackState.Position);
+        if (ReferenceEquals(sender, LoopStartItem)) await MarkLoopPointAsync(start: true);
+        else if (ReferenceEquals(sender, LoopEndItem)) await MarkLoopPointAsync(start: false);
         else await SetLoopAsync(null, null);
+    }
+
+    private Task MarkLoopPointAsync(bool start)
+    {
+        var position = _playbackState.Position;
+        if (!CanSeekCurrentMedia() || _isSeeking || _miniSeeking) return Task.CompletedTask;
+        if (start) return SetLoopAsync(position, null);
+        return position > _loopA ? SetLoopAsync(_loopA, position) : Task.CompletedTask;
     }
 
     private Task SetLoopAsync(double? a, double? b) => ExecutePlaybackCommandAsync(async () =>
     {
-        if (_player is not IVideoAdjustments video) return;
-        var session = _player.SessionId;
-        if (b.HasValue && (a is null || b <= a)) return;
+        var session = _playbackState.SessionId;
+        if (_player is not IVideoAdjustments video || session != _player.SessionId || session == Guid.Empty) return;
+        if (a.HasValue && (!CanSeekCurrentMedia() || a < 0 || a >= _playbackState.Duration)) return;
+        if (b.HasValue && (a is null || b <= a || b > _playbackState.Duration)) return;
         await video.LoopAsync(session, b.HasValue ? a : null, b);
-        if (_player.SessionId == session) { _loopA = a; _loopB = b; }
+        if (_isClosed || _isClosing || _player.SessionId != session || _playbackState.SessionId != session) return;
+        UpdateLoopRange(a, b);
+        // Marking B can leave the playhead at or past the end. Enter the range
+        // explicitly, also when paused or repeating a subtitle cue.
+        if (b.HasValue && a is { } start) await JumpAsync(start, expected: session);
     });
+
+    private void UpdateLoopRange(double? a, double? b)
+    {
+        _loopA = a;
+        _loopB = b;
+        var hint = _shortcuts[b.HasValue ? ShortcutAction.LoopCancel : ShortcutAction.LoopEnd];
+        var suffix = hint.HasValue ? "" : "Unbound";
+        var status = a is not { } start ? "" : b is { } end
+            ? string.Format(_resourceLoader.GetString("VideoLoopActive" + suffix), PreciseTime(start), PreciseTime(end), hint)
+            : string.Format(_resourceLoader.GetString("VideoLoopPending" + suffix), PreciseTime(start), hint);
+        PlaybackSeekBar.SetLoopRange(a, b, status);
+        MiniSeekBar.SetLoopRange(a, b, status);
+        MiniLoopCancelItem.Visibility = a.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (_transcriptSession != Guid.Empty) UpdateLineLoopButton();
+    }
 
     private void Picture_Click(object sender, RoutedEventArgs args)
     {

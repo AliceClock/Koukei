@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Koukei · 光景</title>
+  <defs>
+    <linearGradient id="koukei-dark-standard-frost" gradientUnits="userSpaceOnUse" x1="14" y1="4" x2="114" y2="124">
+      <stop offset="0" stop-color="#56565F" stop-opacity="0.97"/>
+      <stop offset="0.36" stop-color="#28282F" stop-opacity="0.91"/>
+      <stop offset="0.76" stop-color="#16161C" stop-opacity="0.86"/>
+      <stop offset="1" stop-color="#36363E" stop-opacity="0.94"/>
+    </linearGradient>
+    <radialGradient id="koukei-dark-standard-scatter" gradientUnits="userSpaceOnUse" cx="66" cy="62" r="55">
+      <stop offset="0" stop-color="#020207" stop-opacity="0.4"/>
+      <stop offset="0.67" stop-color="#05040A" stop-opacity="0.28"/>
+      <stop offset="0.8" stop-color="#07060A" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#0F0E13" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="koukei-dark-standard-tint" gradientUnits="userSpaceOnUse" cx="62" cy="93" r="58">
+      <stop offset="0" stop-color="#E01B51" stop-opacity="0.35"/>
+      <stop offset="0.42" stop-color="#D32250" stop-opacity="0.21"/>
+      <stop offset="1" stop-color="#BB204C" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="koukei-dark-standard-edge" gradientUnits="userSpaceOnUse" x1="14" y1="4" x2="114" y2="124">
+      <stop offset="0" stop-color="#D8D8DD" stop-opacity="0.8"/>
+      <stop offset="0.36" stop-color="#797983" stop-opacity="0.5"/>
+      <stop offset="0.76" stop-color="#393943" stop-opacity="0.47"/>
+      <stop offset="1" stop-color="#A3A3AC" stop-opacity="0.78"/>
+    </linearGradient>
+    <linearGradient id="koukei-dark-standard-rim" gradientUnits="userSpaceOnUse" x1="14" y1="4" x2="114" y2="124">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="0.36" stop-color="#FFFFFF" stop-opacity="0.4"/>
+      <stop offset="0.76" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.71"/>
+    </linearGradient>
+    <linearGradient id="koukei-dark-standard-sun" gradientUnits="userSpaceOnUse" x1="32" y1="6" x2="98" y2="88">
+      <stop offset="0" stop-color="#666671"/>
+      <stop offset="0.36" stop-color="#38383F"/>
+      <stop offset="0.76" stop-color="#25252E"/>
+      <stop offset="1" stop-color="#47454D"/>
+    </linearGradient>
+    <radialGradient id="koukei-dark-standard-reflection" gradientUnits="userSpaceOnUse" cx="63" cy="91" r="48">
+      <stop offset="0" stop-color="#FF5779" stop-opacity="0.48"/>
+      <stop offset="0.6" stop-color="#F3315A" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#F3315A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="koukei-dark-standard-optical" gradientUnits="userSpaceOnUse" x1="24" y1="10" x2="104" y2="94">
+      <stop offset="0" stop-color="#F7F7FA"/>
+      <stop offset="0.36" stop-color="#A5A5AF"/>
+      <stop offset="0.76" stop-color="#62626C"/>
+      <stop offset="1" stop-color="#F3F2F6"/>
+    </linearGradient>
+    <linearGradient id="koukei-dark-standard-play" gradientUnits="userSpaceOnUse" x1="50" y1="30" x2="72" y2="74">
+      <stop offset="0" stop-color="#FFB1BB"/>
+      <stop offset="0.62" stop-color="#FF8999"/>
+      <stop offset="1" stop-color="#FF7185"/>
+    </linearGradient>
+    <linearGradient id="koukei-dark-standard-wave" gradientUnits="userSpaceOnUse" x1="4" y1="72" x2="124" y2="89">
+      <stop offset="0" stop-color="#FF92A5"/>
+      <stop offset="0.22" stop-color="#FF486A"/>
+      <stop offset="0.46" stop-color="#E50C47"/>
+      <stop offset="0.74" stop-color="#F73A5D"/>
+      <stop offset="1" stop-color="#FF997F"/>
+    </linearGradient>
+    <linearGradient id="koukei-dark-standard-deep" gradientUnits="userSpaceOnUse" x1="7" y1="98" x2="117" y2="111">
+      <stop offset="0" stop-color="#E54971"/>
+      <stop offset="0.39" stop-color="#AA0038"/>
+      <stop offset="0.72" stop-color="#D81650"/>
+      <stop offset="1" stop-color="#FF7484"/>
+    </linearGradient>
+    <linearGradient id="koukei-dark-standard-fine" gradientUnits="userSpaceOnUse" x1="8" y1="79" x2="123" y2="92">
+      <stop offset="0" stop-color="#FFDBE8"/>
+      <stop offset="0.36" stop-color="#FFB5C7"/>
+      <stop offset="0.76" stop-color="#F98493"/>
+      <stop offset="1" stop-color="#FFE8E1"/>
+    </linearGradient>
+  </defs>
+  <!-- Frosted frame. Dark-mode stops share the same geometry. -->
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="url(#koukei-dark-standard-frost)" stroke="url(#koukei-dark-standard-edge)" stroke-width="0.8"/>
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="url(#koukei-dark-standard-scatter)"/>
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="url(#koukei-dark-standard-tint)"/>
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="none" stroke="url(#koukei-dark-standard-rim)" stroke-width="1.5" transform="translate(64 64) scale(0.983) translate(-64 -64)"/>
+  <g id="koukei-dark-standard-mark" transform="translate(64 64) scale(0.81) translate(-64 -64)">
+    <!-- The sun ends at the upper wave. The rounded play mark is centred at (64,54). -->
+    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="url(#koukei-dark-standard-sun)"/>
+    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="url(#koukei-dark-standard-reflection)"/>
+    <path d="M19.5574 72.1345A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 96.1568 89.6363" fill="none" stroke="url(#koukei-dark-standard-optical)" stroke-width="1.5"/>
+    <path d="M48.6 34.947A4.4 4.4 0 0 1 55.2 31.137L88.2 50.19A4.4 4.4 0 0 1 88.2 57.81L55.2 76.863A4.4 4.4 0 0 1 48.6 73.053Z" fill="url(#koukei-dark-standard-play)"/>
+    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.5 75.5 124.75 76.8 124.3 78.8C118 106.8 91 112.4 62 96C42.425 84.93 25 79 7.28 93.9C5.508 95.39 3.45 94.55 3.45 91.5C3.45 85 3.5 82.5 7 79Z" fill="url(#koukei-dark-standard-wave)" stroke="url(#koukei-dark-standard-fine)" stroke-width="0.86"/>
+    <path d="M8.8 99.4C25.6 85.4 43.76 91.68 62 102C81 112.75 101 115 115 103.5C116.54 102.235 118.76 103.72 117.6 105.7C106 125.5 81 127 55 113.6C36.8 104.22 24 103.9 13.9 109.65C11.88 110.8 10.02 110.49 8.6 108.55C6.115 105.155 5.44 102.2 8.8 99.4Z" fill="url(#koukei-dark-standard-deep)" stroke="url(#koukei-dark-standard-fine)" stroke-width="0.72"/>
+  </g>
+</svg>

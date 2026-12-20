@@ -40,12 +40,16 @@ public sealed record PlaybackQueueEntry(
 {
     public Guid QueueEntryId { get; init; } = Guid.NewGuid();
     public Guid? RequestId { get; init; }
+    internal Koukei.Mpv.NetworkMedia? Network { get; init; }
+    internal bool IsOffline { get; init; }
+    internal bool IsLocalFile { get; init; }
+    internal Koukei.Audio.CueTrack? Cue { get; init; }
 }
 
 public static class PlaybackQueueIdentity
 {
     public static bool SameSelection(PlaybackQueueEntry left, PlaybackQueueEntry right) =>
-        left.Kind == right.Kind && left.MediaId == right.MediaId && left.VersionPartId == right.VersionPartId &&
+        left.Kind == right.Kind && left.MediaId == right.MediaId && left.VersionPartId == right.VersionPartId && left.Cue == right.Cue &&
         (left.VersionPartId is not null || string.Equals(left.FilePath, right.FilePath, StringComparison.OrdinalIgnoreCase));
 
     public static PlaybackQueueEntry ReuseSelection(PlaybackQueueEntry existing, PlaybackQueueEntry requested) =>

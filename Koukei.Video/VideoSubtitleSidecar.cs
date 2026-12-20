@@ -11,7 +11,17 @@ public static class VideoSubtitleSidecar
         => FindMatches(mediaFilePath).FirstOrDefault();
 
     /// <summary>Returns every subtitle sidecar belonging to a local video file.</summary>
-    public static IReadOnlyList<string> FindMatches(string mediaFilePath)
+    public static IReadOnlyList<string> FindMatches(string mediaFilePath) => FindMatches(mediaFilePath, false);
+
+    internal static IReadOnlyList<string> FindMatches(string mediaFilePath, bool includeFolders)
+    {
+        var adjacent = InDirectory(mediaFilePath, null);
+        if (!includeFolders) return adjacent;
+        return adjacent.Concat(InDirectory(mediaFilePath, "Subs")).Concat(InDirectory(mediaFilePath, "Subtitles"))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static IReadOnlyList<string> InDirectory(string mediaFilePath, string? folder)
     {
         if (string.IsNullOrWhiteSpace(mediaFilePath))
         {
@@ -29,6 +39,11 @@ public static class VideoSubtitleSidecar
                 return [];
             }
 
+            if (folder != null)
+            {
+                directoryPath = Path.Combine(directoryPath, folder);
+                if (!Directory.Exists(directoryPath)) return [];
+            }
             var languagePrefix = $"{mediaName}.";
             return Directory
                 .EnumerateFiles(directoryPath, "*", SearchOption.TopDirectoryOnly)

@@ -138,15 +138,21 @@
     <x:Double x:Key="KoukeiEpisodeStillHeight">99</x:Double>
     <Thickness x:Key="KoukeiAlbumTrackPadding">12,4,4,4</Thickness>
     <Thickness x:Key="KoukeiAlbumTrackMargin">20,0,20,2</Thickness>
-    <!-- Music player: cover colour behind the page, under the cinematic scrim; lyric lines a step above body text. -->
+    <!-- Music player and synchronized lyrics. -->
     <x:Double x:Key="KoukeiAudioAmbientOpacity">0.12</x:Double>
     <x:Double x:Key="KoukeiAudioLyricFontSize">20</x:Double>
-    <x:Double x:Key="KoukeiAudioWideLyricFontSize">22</x:Double>
+    <x:Double x:Key="KoukeiAudioWideLyricFontSize">28</x:Double>
+    <x:Double x:Key="KoukeiAudioLyricTranslationSize">16</x:Double>
+    <x:Double x:Key="KoukeiLyricRestScale">0.94</x:Double>
+    <Thickness x:Key="KoukeiLyricIndicatorInset">0,4,0,0</Thickness>
+    <CornerRadius x:Key="KoukeiLyricIndicatorRadius">2</CornerRadius>
     <x:Double x:Key="KoukeiCompactTrackFontSize">20</x:Double>
     <x:Double x:Key="KoukeiPlaylistHeaderArtworkSize">160</x:Double>
+    <!-- Settings: fixed header and navigation, centred single-column category content. -->
     <x:Double x:Key="KoukeiSettingsNavWidth">200</x:Double>
+    <x:Double x:Key="KoukeiSettingsRailWidth">48</x:Double>
+    <x:Double x:Key="KoukeiSettingsSearchMaxWidth">340</x:Double>
     <x:Double x:Key="KoukeiSettingsContentMaxWidth">880</x:Double>
-    <!-- Settings page: one centred column; header and content share its gutters. -->
     <Thickness x:Key="KoukeiSettingsHeaderPaddingMedium">24,16,24,8</Thickness>
     <Thickness x:Key="KoukeiSettingsContentPaddingMedium">24,0,24,24</Thickness>
     <Thickness x:Key="KoukeiSettingsHeaderPadding">32,16,32,8</Thickness>
@@ -281,6 +287,8 @@
     <x:Double x:Key="KoukeiMiniPlayerHeight">72</x:Double>
     <x:Double x:Key="KoukeiMiniPlayerMaxWidth">1280</x:Double>
     <x:Double x:Key="KoukeiMiniPlayerArtworkSize">48</x:Double>
+    <x:Double x:Key="KoukeiMiniAudioWidth">384</x:Double>
+    <Thickness x:Key="KoukeiMiniAudioPadding">16,14,16,12</Thickness>
     <!-- Optical correction for the 48px playback button above an 18px seek thumb. -->
     <x:Double x:Key="KoukeiMiniPlayerTwoRowOpticalOffset">8</x:Double>
     <Thickness x:Key="KoukeiMiniPlayerMargin">24,8,24,16</Thickness>
@@ -399,7 +407,7 @@
     <Thickness x:Key="KoukeiAudioDockPadding">20,4,20,12</Thickness>
     <Thickness x:Key="KoukeiAudioLyricsPanelPaddingCompact">0,0,0,4</Thickness>
     <Thickness x:Key="KoukeiAudioLyricsPanelPadding">12,8,12,8</Thickness>
-    <Thickness x:Key="KoukeiAudioLyricLinePadding">12,8,12,8</Thickness>
+    <Thickness x:Key="KoukeiAudioLyricLinePadding">8,12,12,12</Thickness>
     <x:Double x:Key="KoukeiAudioVolumeFlyoutWidth">240</x:Double>
     <!-- Glass 0 is transparent but keeps hit testing. Glass 1–4 share the same light source. -->
     <SolidColorBrush x:Key="KoukeiGlassClearBrush" Color="Transparent" />
@@ -418,6 +426,8 @@
     <Color x:Key="SystemAccentColorDark3">#FF77001C</Color>
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+            <SvgImageSource x:Key="KoukeiMicroIconSource" UriSource="ms-appx:///Assets/Koukei-icon-micro.svg" />
+            <SvgImageSource x:Key="KoukeiCompactIconSource" UriSource="ms-appx:///Assets/Koukei-icon-small.svg" />
             <SvgImageSource x:Key="KoukeiTitleBarWordmarkSource" UriSource="ms-appx:///Assets/Koukei-wordmark.svg" />
             <Visibility x:Key="KoukeiTitleBarSvgVisibility">Visible</Visibility>
             <Visibility x:Key="KoukeiTitleBarTextVisibility">Collapsed</Visibility>
@@ -613,6 +623,8 @@
             <StaticResource x:Key="SelectorBarItemPillFill" ResourceKey="KoukeiControlSignalBrush" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
+            <SvgImageSource x:Key="KoukeiMicroIconSource" UriSource="ms-appx:///Assets/Koukei-icon-micro-dark.svg" />
+            <SvgImageSource x:Key="KoukeiCompactIconSource" UriSource="ms-appx:///Assets/Koukei-icon-small-dark.svg" />
             <SvgImageSource x:Key="KoukeiTitleBarWordmarkSource" UriSource="ms-appx:///Assets/Koukei-wordmark-dark.svg" />
             <Visibility x:Key="KoukeiTitleBarSvgVisibility">Visible</Visibility>
             <Visibility x:Key="KoukeiTitleBarTextVisibility">Collapsed</Visibility>
@@ -808,6 +820,8 @@
             <StaticResource x:Key="SelectorBarItemPillFill" ResourceKey="KoukeiControlSignalBrush" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
+            <SvgImageSource x:Key="KoukeiMicroIconSource" UriSource="ms-appx:///Assets/Koukei-icon-micro.svg" />
+            <SvgImageSource x:Key="KoukeiCompactIconSource" UriSource="ms-appx:///Assets/Koukei-icon-small.svg" />
             <SvgImageSource x:Key="KoukeiTitleBarWordmarkSource" UriSource="ms-appx:///Assets/Koukei-wordmark-mono.svg" />
             <Visibility x:Key="KoukeiTitleBarSvgVisibility">Collapsed</Visibility>
             <Visibility x:Key="KoukeiTitleBarTextVisibility">Visible</Visibility>
@@ -927,6 +941,8 @@
             <StaticResource x:Key="SelectorBarItemPillFill" ResourceKey="KoukeiControlSignalBrush" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Default">
+            <SvgImageSource x:Key="KoukeiMicroIconSource" UriSource="ms-appx:///Assets/Koukei-icon-micro-dark.svg" />
+            <SvgImageSource x:Key="KoukeiCompactIconSource" UriSource="ms-appx:///Assets/Koukei-icon-small-dark.svg" />
             <SvgImageSource x:Key="KoukeiTitleBarWordmarkSource" UriSource="ms-appx:///Assets/Koukei-wordmark-dark.svg" />
             <Visibility x:Key="KoukeiTitleBarSvgVisibility">Visible</Visibility>
             <Visibility x:Key="KoukeiTitleBarTextVisibility">Collapsed</Visibility>

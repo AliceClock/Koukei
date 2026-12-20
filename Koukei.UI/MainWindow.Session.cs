@@ -11,7 +11,9 @@ namespace Koukei.UI;
 public sealed partial class MainWindow
 {
     private bool _activated;
+    private bool _restoringQueue;
     private string[]? _savedFiles;
+    private LocalQueueContext? _savedContext;
     private sealed record SavedWindowBounds(int X, int Y, int Width, int Height);
     private static string StatePath(string name) => Path.Combine(DataLocationHelper.UserDataLocation, name + ".json");
 
@@ -77,21 +79,42 @@ public sealed partial class MainWindow
 
     private void PreferencesChanged(object? sender, EventArgs args)
     {
+        RefreshPosterMapping();
+        _desktopShell.MinimizeToTray = _options.Current.MinimizeToTray;
+        if (!_desktopShell.MinimizeToTray && _desktopShell.Hidden) DispatchShell(1);
+        if (!_options.Current.RememberMiniPin && ReadState<bool>("mini-pin")) WriteState("mini-pin", null);
+        _systemMedia.SetPrivacy(_options.Current.HideSystemMediaDetails);
+        ApplyDesktopLyrics();
         _player.RefreshPreparedAudio();
-        if (!_options.Current.RememberWindow) WriteState("window", null);
+        if (!_options.Current.RememberWindow)
+        {
+            WriteState("window", null);
+            WriteState("mini-position", null);
+        }
         if (!_options.Current.RestoreQueue)
         {
             _savedFiles = null;
+            _savedContext = null;
             WriteState("queue", null);
+            WriteState("queue-context", null);
         }
         else SaveLocalQueue();
     }
 
     private void SaveLocalQueue()
     {
-        if (!_options.Current.RestoreQueue) return;
-        var files = _player.LocalQueueFiles();
-        if (_savedFiles is not null && files.SequenceEqual(_savedFiles)) return;
-        if (WriteState("queue", files)) _savedFiles = files;
+        if (!_options.Current.RestoreQueue || _restoringQueue) return;
+        var (files, context) = _player.CaptureLocalQueue();
+        if (_savedFiles is null || !files.SequenceEqual(_savedFiles))
+        {
+            if (!WriteState("queue", files)) return;
+            _savedFiles = files;
+        }
+        if (_savedContext is { } previous && previous.Fingerprint == context.Fingerprint &&
+            (previous.Cues == null && context.Cues == null || previous.Cues != null && context.Cues != null && previous.Cues.SequenceEqual(context.Cues)) &&
+            previous.Index == context.Index && previous.Played.SequenceEqual(context.Played) &&
+            previous.Visited.SequenceEqual(context.Visited) && previous.Previous.SequenceEqual(context.Previous) &&
+            previous.Forward.SequenceEqual(context.Forward)) return;
+        if (WriteState("queue-context", context)) _savedContext = context;
     }
 }

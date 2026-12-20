@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 358 94" width="358" height="94">
   <title>Koukei</title>
-  <g fill="none" stroke="#2B2420" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M11 12V81M61 12 11 59M31 40 64 81"/>
-    <circle cx="103" cy="56" r="25.5"/>
-    <path d="M148 31V60C148 74 156 82 169 82S192 72 192 57M192 31V81"/>
-    <path d="M215 11V81M253 31 215 63M230 50 256 81"/>
-    <path d="M274 54H323C323 40 313 30 299 30C284 30 274 41 274 56S285 82 301 82C309 82 315 79 320 75"/>
-    <path d="M345 32V81"/>
+  <g fill="none" stroke="#101014" data-dark="#FFFFFF" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 11V81M60 11 11 59M30.6 39.8 63 81"/>
+    <circle cx="102" cy="56" r="25.5"/>
+    <path d="M148 31V60.5C148 74.5 155.7 82 168 82C181 82 191 72.5 191 58M191 31V81"/>
+    <path d="M214 11V81M252 31 214 63M229.2 50.2 255 81"/>
+    <path d="M273 53H322C321 39.6 311.5 30.5 298 30.5C283 30.5 273 41.8 273 56C273 71.1 284 82 300.5 82C307.6 82 313.5 80.1 318.5 76"/>
+    <path d="M345 33V81"/>
   </g>
-  <circle cx="345" cy="11" r="8" fill="#AE5364"/>
+  <circle cx="345" cy="9.5" r="8" fill="#A5002F" data-dark="#FF8999"/>
 </svg>

@@ -1,200 +1,89 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <title>Koukei · 光景</title>
   <defs>
-    <linearGradient id="frost" gradientUnits="userSpaceOnUse" x1="28" y1="4" x2="89" y2="124">
-      <stop offset="0" stop-color="#F9F4F0" stop-opacity="0.59"/>
-      <stop offset="0.27" stop-color="#EFE9E7" stop-opacity="0.41"/>
-      <stop offset="0.54" stop-color="#D9CED1" stop-opacity="0.33"/>
-      <stop offset="0.79" stop-color="#B7A8AD" stop-opacity="0.33"/>
-      <stop offset="1" stop-color="#C6BBC4" stop-opacity="0.47"/>
+    <linearGradient id="koukei-light-standard-frost" gradientUnits="userSpaceOnUse" x1="14" y1="4" x2="114" y2="124">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.97"/>
+      <stop offset="0.36" stop-color="#ECECF2" stop-opacity="0.91"/>
+      <stop offset="0.76" stop-color="#D3D2DC" stop-opacity="0.86"/>
+      <stop offset="1" stop-color="#ECECF1" stop-opacity="0.94"/>
     </linearGradient>
-    <radialGradient id="milk" gradientUnits="userSpaceOnUse" cx="16" cy="16" r="94">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.36"/>
-      <stop offset="0.36" stop-color="#FFFDF9" stop-opacity="0.23"/>
-      <stop offset="0.82" stop-color="#FFF9F4" stop-opacity="0.02"/>
-      <stop offset="1" stop-color="#FFF9F4" stop-opacity="0"/>
+    <radialGradient id="koukei-light-standard-scatter" gradientUnits="userSpaceOnUse" cx="66" cy="62" r="55">
+      <stop offset="0" stop-color="#37313B" stop-opacity="0.4"/>
+      <stop offset="0.67" stop-color="#6E636F" stop-opacity="0.28"/>
+      <stop offset="0.8" stop-color="#7B747D" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#A09DA8" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="pearl" gradientUnits="userSpaceOnUse" cx="124" cy="41" r="87">
-      <stop offset="0" stop-color="#FFFCF3" stop-opacity="0.28"/>
-      <stop offset="0.38" stop-color="#FFEFE6" stop-opacity="0.17"/>
-      <stop offset="1" stop-color="#FFE2CE" stop-opacity="0"/>
+    <radialGradient id="koukei-light-standard-tint" gradientUnits="userSpaceOnUse" cx="62" cy="93" r="58">
+      <stop offset="0" stop-color="#E52C5B" stop-opacity="0.35"/>
+      <stop offset="0.42" stop-color="#EF577A" stop-opacity="0.21"/>
+      <stop offset="1" stop-color="#FF8297" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="mist" gradientUnits="userSpaceOnUse" cx="55" cy="64" r="69">
-      <stop offset="0" stop-color="#C42753" stop-opacity="0.3"/>
-      <stop offset="0.45" stop-color="#EA354F" stop-opacity="0.2"/>
-      <stop offset="0.7" stop-color="#FD7370" stop-opacity="0.1"/>
-      <stop offset="0.94" stop-color="#FFD5C1" stop-opacity="0"/>
-      <stop offset="1" stop-color="#FFDBD3" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="haze" gradientUnits="userSpaceOnUse" cx="75" cy="101" r="55">
-      <stop offset="0" stop-color="#B52F4C" stop-opacity="0.21"/>
-      <stop offset="0.5" stop-color="#CB616E" stop-opacity="0.1"/>
-      <stop offset="1" stop-color="#B64C73" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="diffusion" gradientUnits="userSpaceOnUse" x1="6" y1="9" x2="119" y2="125">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
-      <stop offset="0.22" stop-color="#FAF7F4" stop-opacity="0.05"/>
-      <stop offset="0.56" stop-color="#FFFFFF" stop-opacity="0.04"/>
-      <stop offset="0.84" stop-color="#E7D9DD" stop-opacity="0.05"/>
-      <stop offset="1" stop-color="#756071" stop-opacity="0.16"/>
+    <linearGradient id="koukei-light-standard-edge" gradientUnits="userSpaceOnUse" x1="14" y1="4" x2="114" y2="124">
+      <stop offset="0" stop-color="#B3B1BE" stop-opacity="0.8"/>
+      <stop offset="0.36" stop-color="#A2A0AD" stop-opacity="0.5"/>
+      <stop offset="0.76" stop-color="#625D6B" stop-opacity="0.47"/>
+      <stop offset="1" stop-color="#9694A2" stop-opacity="0.78"/>
     </linearGradient>
-    <linearGradient id="contour" gradientUnits="userSpaceOnUse" x1="18" y1="8" x2="99" y2="122">
-      <stop offset="0" stop-color="#91858A" stop-opacity="0.4"/>
-      <stop offset="0.41" stop-color="#968487" stop-opacity="0.27"/>
-      <stop offset="0.65" stop-color="#806D79" stop-opacity="0.24"/>
-      <stop offset="1" stop-color="#685663" stop-opacity="0.36"/>
+    <linearGradient id="koukei-light-standard-rim" gradientUnits="userSpaceOnUse" x1="14" y1="4" x2="114" y2="124">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="0.36" stop-color="#FFFFFF" stop-opacity="0.4"/>
+      <stop offset="0.76" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.71"/>
     </linearGradient>
-    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="28" y1="5" x2="100" y2="120">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
-      <stop offset="0.24" stop-color="#FFFEFD" stop-opacity="0.7"/>
-      <stop offset="0.58" stop-color="#FFF5F2" stop-opacity="0.52"/>
-      <stop offset="0.86" stop-color="#FFF8F6" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.4"/>
-    </linearGradient>
-    <linearGradient id="innerLight" gradientUnits="userSpaceOnUse" x1="19" y1="4" x2="93" y2="124">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.19"/>
-      <stop offset="0.21" stop-color="#FFFFFF" stop-opacity="0.06"/>
-      <stop offset="0.59" stop-color="#FAE8E3" stop-opacity="0.02"/>
-      <stop offset="1" stop-color="#FFF8FC" stop-opacity="0.09"/>
-    </linearGradient>
-    <radialGradient id="sun" gradientUnits="userSpaceOnUse" cx="64" cy="54" r="48">
-      <stop offset="0" stop-color="#BA1538" stop-opacity="0.93"/>
-      <stop offset="0.34" stop-color="#C51B3D" stop-opacity="0.87"/>
-      <stop offset="0.57" stop-color="#D4263D" stop-opacity="0.81"/>
-      <stop offset="0.77" stop-color="#E53643" stop-opacity="0.66"/>
-      <stop offset="0.9" stop-color="#F74A4C" stop-opacity="0.46"/>
-      <stop offset="0.96" stop-color="#FF655B" stop-opacity="0.53"/>
-      <stop offset="0.99" stop-color="#FF9C85" stop-opacity="0.76"/>
-      <stop offset="1" stop-color="#FFE6D7" stop-opacity="0.88"/>
-    </radialGradient>
-    <radialGradient id="daybreak" gradientUnits="userSpaceOnUse" cx="32" cy="18" r="58">
-      <stop offset="0" stop-color="#FFE2B9" stop-opacity="0.59"/>
-      <stop offset="0.24" stop-color="#FF885F" stop-opacity="0.26"/>
-      <stop offset="0.85" stop-color="#FF7755" stop-opacity="0"/>
-      <stop offset="1" stop-color="#FF845D" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="heat" gradientUnits="userSpaceOnUse" cx="91" cy="86" r="43">
-      <stop offset="0" stop-color="#A90934" stop-opacity="0.39"/>
-      <stop offset="0.61" stop-color="#BA123B" stop-opacity="0.19"/>
-      <stop offset="1" stop-color="#C71E47" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="sunEdge" gradientUnits="userSpaceOnUse" x1="34" y1="0" x2="90" y2="67">
-      <stop offset="0" stop-color="#FFF3D8"/>
-      <stop offset="0.23" stop-color="#FFF1E0"/>
-      <stop offset="0.52" stop-color="#FF8984"/>
-      <stop offset="0.82" stop-color="#FFA59A"/>
-      <stop offset="1" stop-color="#FFD4C6"/>
-    </linearGradient>
-    <linearGradient id="play" gradientUnits="userSpaceOnUse" x1="53" y1="33" x2="81" y2="68">
+    <linearGradient id="koukei-light-standard-sun" gradientUnits="userSpaceOnUse" x1="32" y1="6" x2="98" y2="88">
       <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="0.46" stop-color="#FFFEFA"/>
-      <stop offset="1" stop-color="#FFEDF0"/>
+      <stop offset="0.36" stop-color="#FDFDFF"/>
+      <stop offset="0.76" stop-color="#F0EFF4"/>
+      <stop offset="1" stop-color="#D6D5E1"/>
     </linearGradient>
-    <linearGradient id="playEdge" gradientUnits="userSpaceOnUse" x1="57" y1="32" x2="60" y2="67">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.96"/>
-      <stop offset="0.27" stop-color="#FFFEF4" stop-opacity="0.83"/>
-      <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0.46"/>
-      <stop offset="1" stop-color="#FFE7F4" stop-opacity="0.84"/>
+    <radialGradient id="koukei-light-standard-reflection" gradientUnits="userSpaceOnUse" cx="63" cy="91" r="48">
+      <stop offset="0" stop-color="#FF6B88" stop-opacity="0.48"/>
+      <stop offset="0.6" stop-color="#FF8EA2" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#FF8EA2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="koukei-light-standard-optical" gradientUnits="userSpaceOnUse" x1="24" y1="10" x2="104" y2="94">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.36" stop-color="#F2F1F4"/>
+      <stop offset="0.76" stop-color="#9895A4"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
     </linearGradient>
-    <linearGradient id="far" gradientUnits="userSpaceOnUse" x1="8" y1="78" x2="121" y2="97">
-      <stop offset="0" stop-color="#DD2F53" stop-opacity="0.48"/>
-      <stop offset="0.19" stop-color="#CC1B50" stop-opacity="0.62"/>
-      <stop offset="0.34" stop-color="#C51D4B"/>
-      <stop offset="0.43" stop-color="#CE2148"/>
-      <stop offset="0.65" stop-color="#E33547" stop-opacity="0.62"/>
-      <stop offset="1" stop-color="#F96761" stop-opacity="0.46"/>
+    <linearGradient id="koukei-light-standard-play" gradientUnits="userSpaceOnUse" x1="50" y1="30" x2="72" y2="74">
+      <stop offset="0" stop-color="#DB003E"/>
+      <stop offset="0.62" stop-color="#B80035"/>
+      <stop offset="1" stop-color="#A5002F"/>
     </linearGradient>
-    <radialGradient id="crest" gradientUnits="userSpaceOnUse" cx="25" cy="62" r="23">
-      <stop offset="0" stop-color="#FFDFC2" stop-opacity="0.68"/>
-      <stop offset="0.28" stop-color="#FF9273" stop-opacity="0.31"/>
-      <stop offset="0.69" stop-color="#FD6A73" stop-opacity="0.11"/>
-      <stop offset="1" stop-color="#FE4D64" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="trough" gradientUnits="userSpaceOnUse" cx="104" cy="108" r="26">
-      <stop offset="0" stop-color="#FF8387" stop-opacity="0.48"/>
-      <stop offset="0.32" stop-color="#FD5865" stop-opacity="0.28"/>
-      <stop offset="0.7" stop-color="#FA4055" stop-opacity="0.08"/>
-      <stop offset="1" stop-color="#FE5042" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="eastRim" gradientUnits="userSpaceOnUse" cx="125" cy="87" r="25">
-      <stop offset="0" stop-color="#FFEDDB" stop-opacity="0.74"/>
-      <stop offset="0.41" stop-color="#FFD491" stop-opacity="0.17"/>
-      <stop offset="1" stop-color="#FD8866" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="westRim" gradientUnits="userSpaceOnUse" cx="0" cy="83" r="18">
-      <stop offset="0" stop-color="#FFDDDD" stop-opacity="0.72"/>
-      <stop offset="0.53" stop-color="#F786A2" stop-opacity="0.19"/>
-      <stop offset="1" stop-color="#FF4489" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="crestEdge" gradientUnits="userSpaceOnUse" x1="8" y1="91" x2="107" y2="75">
-      <stop offset="0" stop-color="#FFE8DB"/>
-      <stop offset="0.24" stop-color="#FF97AB"/>
-      <stop offset="0.38" stop-color="#BD1C45" stop-opacity="0.3"/>
-      <stop offset="0.48" stop-color="#C31943" stop-opacity="0.3"/>
-      <stop offset="0.64" stop-color="#FFAD9F"/>
-      <stop offset="0.87" stop-color="#FFC398"/>
-      <stop offset="1" stop-color="#FFF4DE"/>
+    <linearGradient id="koukei-light-standard-wave" gradientUnits="userSpaceOnUse" x1="4" y1="72" x2="124" y2="89">
+      <stop offset="0" stop-color="#FF7390"/>
+      <stop offset="0.22" stop-color="#E80848"/>
+      <stop offset="0.46" stop-color="#BC0037"/>
+      <stop offset="0.74" stop-color="#E42450"/>
+      <stop offset="1" stop-color="#FF896F"/>
     </linearGradient>
-    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="9" y1="98" x2="118" y2="103">
-      <stop offset="0" stop-color="#8D173F" stop-opacity="0.52"/>
-      <stop offset="0.21" stop-color="#901641" stop-opacity="0.63"/>
-      <stop offset="0.47" stop-color="#9F1949" stop-opacity="0.73"/>
-      <stop offset="0.68" stop-color="#B92049" stop-opacity="0.62"/>
-      <stop offset="0.87" stop-color="#D53050" stop-opacity="0.58"/>
-      <stop offset="1" stop-color="#EE5056" stop-opacity="0.49"/>
+    <linearGradient id="koukei-light-standard-deep" gradientUnits="userSpaceOnUse" x1="7" y1="98" x2="117" y2="111">
+      <stop offset="0" stop-color="#BD365B"/>
+      <stop offset="0.39" stop-color="#790024"/>
+      <stop offset="0.72" stop-color="#AA083C"/>
+      <stop offset="1" stop-color="#F7556E"/>
     </linearGradient>
-    <radialGradient id="twilight" gradientUnits="userSpaceOnUse" cx="15" cy="91" r="22">
-      <stop offset="0" stop-color="#FFE9DD" stop-opacity="0.71"/>
-      <stop offset="0.39" stop-color="#FF94A8" stop-opacity="0.2"/>
-      <stop offset="0.85" stop-color="#F87B8C" stop-opacity="0"/>
-      <stop offset="1" stop-color="#FE9494" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="afterglow" gradientUnits="userSpaceOnUse" cx="79" cy="125" r="26">
-      <stop offset="0" stop-color="#F88E98" stop-opacity="0.54"/>
-      <stop offset="0.34" stop-color="#F86978" stop-opacity="0.22"/>
-      <stop offset="0.84" stop-color="#EE5682" stop-opacity="0"/>
-      <stop offset="1" stop-color="#F04E5C" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="ribbonEdge" gradientUnits="userSpaceOnUse" x1="13" y1="108" x2="110" y2="110">
-      <stop offset="0" stop-color="#FFD0DB"/>
-      <stop offset="0.21" stop-color="#F8A7B8"/>
-      <stop offset="0.42" stop-color="#F083A1"/>
-      <stop offset="0.64" stop-color="#FF8898"/>
-      <stop offset="0.84" stop-color="#FFA090"/>
-      <stop offset="1" stop-color="#FFE5D6"/>
+    <linearGradient id="koukei-light-standard-fine" gradientUnits="userSpaceOnUse" x1="8" y1="79" x2="123" y2="92">
+      <stop offset="0" stop-color="#FFFAFC"/>
+      <stop offset="0.36" stop-color="#FFC9D6"/>
+      <stop offset="0.76" stop-color="#FE8996"/>
+      <stop offset="1" stop-color="#FFF8F6"/>
     </linearGradient>
   </defs>
-  <!-- Diffuse frosted shell. Local tints follow the layers above it. -->
-  <path d="M46 4H82C97.2 4 106.1 4.4 114.7 13.3C123.6 21.9 124 30.8 124 46V82C124 97.2 123.6 106.1 114.7 114.7C106.1 123.6 97.2 124 82 124H46C30.8 124 21.9 123.6 13.3 114.7C4.4 106.1 4 97.2 4 82V46C4 30.8 4.4 21.9 13.3 13.3C21.9 4.4 30.8 4 46 4Z" fill="url(#frost)"/>
-  <path d="M46 4H82C97.2 4 106.1 4.4 114.7 13.3C123.6 21.9 124 30.8 124 46V82C124 97.2 123.6 106.1 114.7 114.7C106.1 123.6 97.2 124 82 124H46C30.8 124 21.9 123.6 13.3 114.7C4.4 106.1 4 97.2 4 82V46C4 30.8 4.4 21.9 13.3 13.3C21.9 4.4 30.8 4 46 4Z" fill="url(#milk)"/>
-  <path d="M46 4H82C97.2 4 106.1 4.4 114.7 13.3C123.6 21.9 124 30.8 124 46V82C124 97.2 123.6 106.1 114.7 114.7C106.1 123.6 97.2 124 82 124H46C30.8 124 21.9 123.6 13.3 114.7C4.4 106.1 4 97.2 4 82V46C4 30.8 4.4 21.9 13.3 13.3C21.9 4.4 30.8 4 46 4Z" fill="url(#pearl)"/>
-  <path d="M46 4H82C97.2 4 106.1 4.4 114.7 13.3C123.6 21.9 124 30.8 124 46V82C124 97.2 123.6 106.1 114.7 114.7C106.1 123.6 97.2 124 82 124H46C30.8 124 21.9 123.6 13.3 114.7C4.4 106.1 4 97.2 4 82V46C4 30.8 4.4 21.9 13.3 13.3C21.9 4.4 30.8 4 46 4Z" fill="url(#mist)"/>
-  <path d="M46 4H82C97.2 4 106.1 4.4 114.7 13.3C123.6 21.9 124 30.8 124 46V82C124 97.2 123.6 106.1 114.7 114.7C106.1 123.6 97.2 124 82 124H46C30.8 124 21.9 123.6 13.3 114.7C4.4 106.1 4 97.2 4 82V46C4 30.8 4.4 21.9 13.3 13.3C21.9 4.4 30.8 4 46 4Z" fill="url(#haze)"/>
-  <path d="M46 4H82C97.2 4 106.1 4.4 114.7 13.3C123.6 21.9 124 30.8 124 46V82C124 97.2 123.6 106.1 114.7 114.7C106.1 123.6 97.2 124 82 124H46C30.8 124 21.9 123.6 13.3 114.7C4.4 106.1 4 97.2 4 82V46C4 30.8 4.4 21.9 13.3 13.3C21.9 4.4 30.8 4 46 4Z" fill="url(#diffusion)"/>
-  <path d="M46 4H82C97.2 4 106.1 4.4 114.7 13.3C123.6 21.9 124 30.8 124 46V82C124 97.2 123.6 106.1 114.7 114.7C106.1 123.6 97.2 124 82 124H46C30.8 124 21.9 123.6 13.3 114.7C4.4 106.1 4 97.2 4 82V46C4 30.8 4.4 21.9 13.3 13.3C21.9 4.4 30.8 4 46 4Z" fill="none" stroke="url(#contour)" stroke-width="0.45"/>
-  <path d="M46 4.59H82C97.07 4.59 105.83 4.99 114.28 13.72C123.01 22.17 123.41 30.93 123.41 46V82C123.41 97.07 123.01 105.83 114.28 114.28C105.83 123.01 97.07 123.41 82 123.41H46C30.93 123.41 22.17 123.01 13.72 114.28C4.99 105.83 4.59 97.07 4.59 82V46C4.59 30.93 4.99 22.17 13.72 13.72C22.17 4.99 30.93 4.59 46 4.59Z" fill="none" stroke="url(#lip)" stroke-width="1"/>
-  <path d="M46 5.45H82C96.88 5.45 105.43 5.85 113.67 14.33C122.15 22.57 122.55 31.12 122.55 46V82C122.55 96.88 122.15 105.43 113.67 113.67C105.43 122.15 96.88 122.55 82 122.55H46C31.12 122.55 22.57 122.15 14.33 113.67C5.85 105.43 5.45 96.88 5.45 82V46C5.45 31.12 5.85 22.57 14.33 14.33C22.57 5.85 31.12 5.45 46 5.45Z" fill="none" stroke="url(#innerLight)" stroke-width="1.85"/>
-  <!-- Preserve the sun and play center at (64,54) in local coordinates. -->
-  <g id="mark" transform="translate(64 64) scale(0.81) translate(-64 -64)">
-    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="url(#sun)"/>
-    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="url(#daybreak)"/>
-    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="url(#heat)"/>
-    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="none" stroke="url(#sunEdge)" stroke-width="0.52"/>
-    <path d="M50 36.679 a4 4 0 0 1 6 -3.464 l30 17.321 a4 4 0 0 1 0 6.928 l-30 17.321 a4 4 0 0 1 -6 -3.464Z" fill="none" stroke="#970027" stroke-width="1.1" opacity="0.37"/>
-    <path d="M50 36.679 a4 4 0 0 1 6 -3.464 l30 17.321 a4 4 0 0 1 0 6.928 l-30 17.321 a4 4 0 0 1 -6 -3.464Z" fill="url(#play)"/>
-    <path d="M50 36.679 a4 4 0 0 1 6 -3.464 l30 17.321 a4 4 0 0 1 0 6.928 l-30 17.321 a4 4 0 0 1 -6 -3.464Z" fill="none" stroke="url(#playEdge)" stroke-width="0.65"/>
-    <!-- Two parallel wave panes, separated by clear glass. -->
-    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.4 75.6 124.8 76.7 124.3 78.8C118 106.8 91 112.4 62 96C42 84.7 25 79 6.8 94.3C5.5 95.4 3.5 94.6 3.5 92.8C3.5 86 4.2 81.8 7 79Z" fill="url(#far)"/>
-    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.4 75.6 124.8 76.7 124.3 78.8C118 106.8 91 112.4 62 96C42 84.7 25 79 6.8 94.3C5.5 95.4 3.5 94.6 3.5 92.8C3.5 86 4.2 81.8 7 79Z" fill="url(#crest)"/>
-    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.4 75.6 124.8 76.7 124.3 78.8C118 106.8 91 112.4 62 96C42 84.7 25 79 6.8 94.3C5.5 95.4 3.5 94.6 3.5 92.8C3.5 86 4.2 81.8 7 79Z" fill="url(#trough)"/>
-    <path d="M7.8 79.9C25.4 62.3 43.7 68.2 63.4 79C83.7 90.2 103.7 96.3 121.9 77.9" fill="none" stroke="#FFF8F4" stroke-width="1.6" opacity="0.072"/>
-    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.4 75.6 124.8 76.7 124.3 78.8C118 106.8 91 112.4 62 96C42 84.7 25 79 6.8 94.3C5.5 95.4 3.5 94.6 3.5 92.8C3.5 86 4.2 81.8 7 79Z" fill="url(#eastRim)"/>
-    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.4 75.6 124.8 76.7 124.3 78.8C118 106.8 91 112.4 62 96C42 84.7 25 79 6.8 94.3C5.5 95.4 3.5 94.6 3.5 92.8C3.5 86 4.2 81.8 7 79Z" fill="url(#westRim)"/>
-    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.4 75.6 124.8 76.7 124.3 78.8C118 106.8 91 112.4 62 96C42 84.7 25 79 6.8 94.3C5.5 95.4 3.5 94.6 3.5 92.8C3.5 86 4.2 81.8 7 79Z" fill="none" stroke="url(#crestEdge)" stroke-width="0.52"/>
-    <path d="M8 100C24 86 43 91.4 62 102C81 112.6 101 115 115 103.5C116.6 102.2 118.7 103.9 117.6 105.7C106 125.5 81 127 55 113.6C36 103.8 24 103.9 13 110C11 111.1 9.5 110.8 8.3 109C5.6 105 5.4 102.3 8 100Z" fill="url(#ribbon)"/>
-    <path d="M8 100C24 86 43 91.4 62 102C81 112.6 101 115 115 103.5C116.6 102.2 118.7 103.9 117.6 105.7C106 125.5 81 127 55 113.6C36 103.8 24 103.9 13 110C11 111.1 9.5 110.8 8.3 109C5.6 105 5.4 102.3 8 100Z" fill="url(#twilight)"/>
-    <path d="M8 100C24 86 43 91.4 62 102C81 112.6 101 115 115 103.5C116.6 102.2 118.7 103.9 117.6 105.7C106 125.5 81 127 55 113.6C36 103.8 24 103.9 13 110C11 111.1 9.5 110.8 8.3 109C5.6 105 5.4 102.3 8 100Z" fill="url(#afterglow)"/>
-    <path d="M9 101C24.5 87.4 42.4 92.3 61.4 103C80.8 113.8 101.5 116 116 104.5" fill="none" stroke="#F5EDFF" stroke-width="1.75" opacity="0.09"/>
-    <path d="M8 100C24 86 43 91.4 62 102C81 112.6 101 115 115 103.5C116.6 102.2 118.7 103.9 117.6 105.7C106 125.5 81 127 55 113.6C36 103.8 24 103.9 13 110C11 111.1 9.5 110.8 8.3 109C5.6 105 5.4 102.3 8 100Z" fill="none" stroke="url(#ribbonEdge)" stroke-width="0.52"/>
+  <!-- Frosted frame. Dark-mode stops share the same geometry. -->
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="url(#koukei-light-standard-frost)" stroke="url(#koukei-light-standard-edge)" stroke-width="0.8"/>
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="url(#koukei-light-standard-scatter)"/>
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="url(#koukei-light-standard-tint)"/>
+  <path d="M46 4H82C97.6 4 105.4 4 114.7 13.3C124 22.6 124 30.4 124 46V82C124 97.6 124 105.4 114.7 114.7C105.4 124 97.6 124 82 124H46C30.4 124 22.6 124 13.3 114.7C4 105.4 4 97.6 4 82V46C4 30.4 4 22.6 13.3 13.3C22.6 4 30.4 4 46 4Z" fill="none" stroke="url(#koukei-light-standard-rim)" stroke-width="1.5" transform="translate(64 64) scale(0.983) translate(-64 -64)"/>
+  <g id="koukei-light-standard-mark" transform="translate(64 64) scale(0.81) translate(-64 -64)">
+    <!-- The sun ends at the upper wave. The rounded play mark is centred at (64,54). -->
+    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="url(#koukei-light-standard-sun)"/>
+    <path d="M18.9088 70.4555A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 97.4702 88.4056C86.6433 88.986 75.4866 84.3176 64 78C48.3579 69.3969 33.3275 63.8521 18.9088 70.4555Z" fill="url(#koukei-light-standard-reflection)"/>
+    <path d="M19.5574 72.1345A48 48 0 0 1 16 54A48 48 0 0 1 64 6A48 48 0 0 1 112 54A48 48 0 0 1 96.1568 89.6363" fill="none" stroke="url(#koukei-light-standard-optical)" stroke-width="1.5"/>
+    <path d="M48.6 34.947A4.4 4.4 0 0 1 55.2 31.137L88.2 50.19A4.4 4.4 0 0 1 88.2 57.81L55.2 76.863A4.4 4.4 0 0 1 48.6 73.053Z" fill="url(#koukei-light-standard-play)"/>
+    <path d="M7 79C25 61 44 67 64 78C84 89 103 95 121 77C122.5 75.5 124.75 76.8 124.3 78.8C118 106.8 91 112.4 62 96C42.425 84.93 25 79 7.28 93.9C5.508 95.39 3.45 94.55 3.45 91.5C3.45 85 3.5 82.5 7 79Z" fill="url(#koukei-light-standard-wave)" stroke="url(#koukei-light-standard-fine)" stroke-width="0.86"/>
+    <path d="M8.8 99.4C25.6 85.4 43.76 91.68 62 102C81 112.75 101 115 115 103.5C116.54 102.235 118.76 103.72 117.6 105.7C106 125.5 81 127 55 113.6C36.8 104.22 24 103.9 13.9 109.65C11.88 110.8 10.02 110.49 8.6 108.55C6.115 105.155 5.44 102.2 8.8 99.4Z" fill="url(#koukei-light-standard-deep)" stroke="url(#koukei-light-standard-fine)" stroke-width="0.72"/>
   </g>
 </svg>

@@ -199,9 +199,16 @@ public sealed partial class MpvVideoPlaybackService
         }, cancellationToken);
     }
 
+    internal NetworkMedia? PendingNetwork { get; set; }
+    private volatile NetworkMedia? _network;
+
     private void LoadPlaylistCore(IReadOnlyList<string> filePaths, int startIndex)
     {
-        var playlistPath = CreateTemporaryPlaylist(filePaths);
+        _network = PendingNetwork?.Key == filePaths[startIndex] ? PendingNetwork : null;
+        PendingNetwork = null;
+        // Do not subscribe to native logs containing addresses or HTTP credentials.
+        ThrowIfError("mpv diagnostics", MpvNative.MpvRequestLogMessages(_handle, _network == null ? "warn" : "no"));
+        var playlistPath = _network == null ? CreateTemporaryPlaylist(filePaths) : null;
         try
         {
             _currentFilePath = filePaths[startIndex];
@@ -210,16 +217,22 @@ public sealed partial class MpvVideoPlaybackService
             BeginRequestedFileLoad();
             ThrowIfError(
                 "mpv load playlist failed",
-                MpvCommandInvoker.Invoke(_handle, "loadlist", playlistPath, "replace"));
-            ThrowIfError(
-                "mpv select initial playlist item failed",
-                MpvCommandInvoker.Invoke(
-                    _handle,
-                    "playlist-play-index",
-                    startIndex.ToString(CultureInfo.InvariantCulture)));
+                _network is { } source ? MpvCommandInvoker.Invoke(_handle, source.LoadCommand()) :
+                    MpvCommandInvoker.Invoke(_handle, "loadlist", playlistPath!, "replace"));
+            // loadlist replace already starts entry zero. Replaying it can invalidate
+            // the FileLoaded notification used to restore tracks and position.
+            if (startIndex != 0)
+            {
+                ThrowIfError(
+                    "mpv select initial playlist item failed",
+                    MpvCommandInvoker.Invoke(
+                        _handle,
+                        "playlist-play-index",
+                        startIndex.ToString(CultureInfo.InvariantCulture)));
+            }
             ThrowIfError(
                 "mpv resume requested playlist failed",
-                MpvNative.MpvSetPropertyString(_handle, "pause", _startPaused ? "yes" : "no"));
+                MpvNative.MpvSetPropertyString(_handle, "pause", _startPaused || _displayPause != null ? "yes" : "no"));
             RefreshPlaylistStateFromNative();
 
             if (!TryGetPropertyInt64(_handle, "playlist-count", out var playlistCount) ||
@@ -233,7 +246,7 @@ public sealed partial class MpvVideoPlaybackService
         {
             try
             {
-                File.Delete(playlistPath);
+                if (playlistPath != null) File.Delete(playlistPath);
             }
             catch
             {
@@ -255,8 +268,9 @@ public sealed partial class MpvVideoPlaybackService
         }
     }
 
-    private static IReadOnlyList<string> ValidatePlaylistFiles(IReadOnlyList<string> filePaths)
+    private IReadOnlyList<string> ValidatePlaylistFiles(IReadOnlyList<string> filePaths)
     {
+        if (filePaths.Count == 1 && PendingNetwork is { } source && source.Key == filePaths[0]) return filePaths;
         var normalizedPaths = new string[filePaths.Count];
         for (var index = 0; index < filePaths.Count; index++)
         {
@@ -302,7 +316,7 @@ public sealed partial class MpvVideoPlaybackService
         {
             try
             {
-                File.Delete(playlistPath);
+                if (playlistPath != null) File.Delete(playlistPath);
             }
             catch
             {
@@ -331,8 +345,16 @@ public sealed partial class MpvVideoPlaybackService
 
     private void BeginRequestedFileLoad()
     {
+        ClearCaptionLayers();
+        _subtitleFiles.Clear();
+        if (_isInitialized && !_isShutdown)
+        {
+            Property("sub-ass-override", _display.Appearance.UniformAss ? "strip" : "no");
+            Property("secondary-sub-ass-override", "no");
+        }
         lock (_fileLoadLock)
         {
+            ResetSeek();
             _fileLoadVersion++;
             _fileLoadedCompletion?.TrySetCanceled();
             _fileLoadedCompletion = CreateFileLoadedCompletion();
@@ -349,6 +371,7 @@ public sealed partial class MpvVideoPlaybackService
                 return;
             }
 
+            ResetSeek();
             _fileLoadVersion++;
             _fileLoadedCompletion = CreateFileLoadedCompletion();
             _isCurrentFileLoaded = false;
@@ -357,8 +380,27 @@ public sealed partial class MpvVideoPlaybackService
 
     private long MarkCurrentFileLoaded()
     {
-        var paused = TryGetPropertyFlag(_handle, "pause", out var actual) ? actual : CapturePlaybackState().IsPaused;
-        UpdatePlaybackState(state => state with { Status = paused ? VideoPlaybackStatus.Paused : VideoPlaybackStatus.Playing, IsPaused = paused });
+        bool paused;
+        lock (_playbackStateLock) paused = _playbackState.IsPaused;
+        paused = UserPaused(_handle, paused);
+        // FileLoaded may precede the initial property notifications. Publish
+        // the seek prerequisites before releasing track and resume callers.
+        var hasDuration = TryGetPropertyDouble(_handle, "duration", out var duration);
+        var hasSeekable = TryGetPropertyFlag(_handle, "seekable", out var seekable);
+        var network = _network?.Read(NetworkProperty, duration);
+        if (network is { Live: true } or { HighRate: true }) network.AdjustBuffer(_handle, 0);
+        // Only the in-memory DASH indexes require the HLS demuxer. A later
+        // sub-add must detect the format of the subtitle independently.
+        if (_network?.IsDash == true)
+            MpvNative.MpvSetPropertyString(_handle, "file-local-options/demuxer-lavf-format", "");
+        UpdatePlaybackState(state => state with
+        {
+            Status = paused ? VideoPlaybackStatus.Paused : VideoPlaybackStatus.Playing,
+            IsPaused = paused,
+            Duration = hasDuration ? duration : state.Duration,
+            Network = network,
+            IsSeekable = hasSeekable ? seekable : state.IsSeekable
+        });
         lock (_fileLoadLock)
         {
             _isCurrentFileLoaded = true;
@@ -371,6 +413,7 @@ public sealed partial class MpvVideoPlaybackService
     {
         lock (_fileLoadLock)
         {
+            ResetSeek();
             _fileLoadVersion++;
             _isCurrentFileLoaded = false;
             _fileLoadedCompletion?.TrySetCanceled();

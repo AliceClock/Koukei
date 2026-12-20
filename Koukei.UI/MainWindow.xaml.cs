@@ -22,15 +22,40 @@ namespace Koukei.UI;
 
 public sealed partial class MainWindow : Window
 {
+    internal SettingsPage.NavigationState SettingsLocation { get; } = new();
     private readonly PlaybackCoordinator _player;
     private readonly PlaybackExchange _exchange;
     private readonly PlayerHistory _history;
     private readonly AudioPlayerSession _audio;
     private readonly IVideoThumbnailService _thumbnails;
     private readonly IAudioMetadataService _audioMetadata;
+    private readonly PlaybackShell _desktopShell;
+
+    private void DispatchShell(int command) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_closing || _closed) return;
+        switch (command)
+        {
+            case 1:
+                _desktopShell.RemoveIcon();
+                NativeWindowEffects.BringToFront(WindowNative.GetWindowHandle(this));
+                break;
+            case 5:
+                _ = ShutDownPlayerAsync();
+                break;
+            case 6:
+                if (_desktopShell.HideIfAvailable()) AppWindow.Hide();
+                break;
+            default:
+                _systemMedia.ShellTransport(command);
+                break;
+        }
+    });
+
     private readonly SystemMediaSession _systemMedia;
     private readonly PlaybackPowerSession _power;
     internal readonly PlayerOptionStore _options = App.Services.GetRequiredService<PlayerOptionStore>();
+    private WeakReference<Control>? _keyboardFocusOnLeave;
     private bool _closing;
     private bool _closed;
     private bool _readyToClose;
@@ -42,6 +67,7 @@ public sealed partial class MainWindow : Window
     private ShellView _viewBeforeVideo = ShellView.Home;
     private VideoPlayerView? _videoView;
     private bool _videoMini;
+    private (Guid EntryId, int Width, int Height)? _suspendedMini;
     private ThemeShadow? _videoMiniShadow;
     // The player shows the media title in the taskbar; this is what returns afterwards.
     private string _appTitle = "Koukei";
@@ -53,6 +79,7 @@ public sealed partial class MainWindow : Window
         _exchange = exchange;
         _history = history;
         _audio = audio;
+        _musicDispatcher = new(_musicKeys);
         _thumbnails = thumbnails;
         _audioMetadata = audioMetadata;
         InitializeComponent();
@@ -69,19 +96,66 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
         ApplyCaptionButtonTheme();
         _audio.Start(DispatcherQueue);
-        _systemMedia = new SystemMediaSession(WindowNative.GetWindowHandle(this), DispatcherQueue, _player, _audio);
+        _systemMedia = new SystemMediaSession(WindowNative.GetWindowHandle(this), DispatcherQueue, _player, _audio, _options.Current.HideSystemMediaDetails);
+        _desktopShell = new PlaybackShell(WindowNative.GetWindowHandle(this), T, DispatchShell)
+            { MinimizeToTray = _options.Current.MinimizeToTray };
+        _systemMedia.TransportChanged += _desktopShell.Update;
         _power = new PlaybackPowerSession(DispatcherQueue, _player, _audio);
         RestoreWindowBounds();
+        ApplyDesktopLyrics();
         _options.Changed += PreferencesChanged;
+        _musicKeys.Changed += MusicKeysChanged;
         _options.SaveFailed += error => DispatcherQueue.TryEnqueue(() => ReportError(error));
         _player.TrackSelectionFallback += OnMissingTrack;
         _player.PlaybackQueueChanged += QueueChanged;
+        _player.LocalFilesUnavailable += OnLocalFilesUnavailable;
         _player.SnapshotChanged += PlaybackSnapshotChanged;
         AppWindow.Closing += WindowClosing;
-        Activated += (_, args) => TitleBarBrand.Opacity = args.WindowActivationState == WindowActivationState.Deactivated ? 0.6 : 1;
+        Closed += (_, _) => _miniAudio?.Close();
+        Activated += MainWindow_Activated;
         _layoutReady = true;
+        RefreshPosterMapping(initial: true);
+        AppWindow.Changed += ArtworkWindowChanged;
         RefreshDashboard();
         UpdateLayoutMode();
+    }
+
+    internal bool IsRestoringKeyboardFocus => _keyboardFocusOnLeave is not null;
+
+    private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
+    {
+        var state = args.WindowActivationState;
+        TitleBarBrand.Opacity = state == WindowActivationState.Deactivated ? 0.6 : 1;
+        UpdateKeyboardFocusOnActivation(state);
+    }
+
+    private void UpdateKeyboardFocusOnActivation(WindowActivationState state)
+    {
+        if (state == WindowActivationState.Deactivated)
+        {
+            var focused = Root.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
+            _keyboardFocusOnLeave = focused is Button or PlayerSeekBar && focused.FocusState == FocusState.Keyboard
+                ? new(focused) : null;
+            return;
+        }
+
+        // WinUI may reclassify the element as Pointer or Programmatic after CodeActivated.
+        // Restore the input mode only. A mouse activation or a new target wins.
+        var saved = _keyboardFocusOnLeave;
+        if (state != WindowActivationState.CodeActivated || saved == null)
+        {
+            _keyboardFocusOnLeave = null;
+            return;
+        }
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (_keyboardFocusOnLeave != saved) return;
+            _keyboardFocusOnLeave = null;
+            if (!_closing && !_closed && saved.TryGetTarget(out var control) &&
+                control.FocusState is FocusState.Pointer or FocusState.Programmatic && Root.XamlRoot is { } root &&
+                ReferenceEquals(FocusManager.GetFocusedElement(root), control))
+                control.Focus(FocusState.Keyboard);
+        });
     }
 
     internal void ReturnFromAudioPlayer()
@@ -89,6 +163,7 @@ public sealed partial class MainWindow : Window
         CloseSettingsPage();
         ShowView(ShellView.Home);
         RefreshDashboard();
+        if (_audio.CanControl) FocusPlaybackSurface(Dashboard);
     }
 
     internal void ShowAudio()
@@ -97,6 +172,7 @@ public sealed partial class MainWindow : Window
         if (AudioFrame.Content is null) AudioFrame.Navigate(typeof(AudioPlayerPage));
         CloseSettingsPage();
         ShowView(ShellView.Audio);
+        if (AudioFrame.Content is AudioPlayerPage { IsLoaded: true } page) FocusPlaybackSurface(page);
     }
 
     private void ShowSettings()
@@ -124,13 +200,21 @@ public sealed partial class MainWindow : Window
         SettingsFrame.BackStack.Clear();
     }
 
+    private UIElement? PageFor(ShellView view) => view switch
+    {
+        ShellView.Home => Dashboard,
+        ShellView.Audio => AudioFrame,
+        ShellView.Settings => SettingsFrame,
+        _ => null // Video manages its own transitions, including the mini player.
+    };
+
     private void ShowView(ShellView view)
     {
         var previous = _view;
         _view = view;
-        Dashboard.Visibility = ToVisibility(view == ShellView.Home);
-        AudioFrame.Visibility = ToVisibility(view == ShellView.Audio);
-        SettingsFrame.Visibility = ToVisibility(view == ShellView.Settings);
+        // An unfinished entry motion would otherwise restore Visible after we leave.
+        if (previous != view && PageFor(previous) is { } leaving)
+            MotionHelper.SetVisibleInstant(leaving, false);
         // A 小窗 tile stays over whichever page is showing.
         VideoHost.Visibility = ToVisibility(view == ShellView.Video || _videoMini);
         UpdateHeroVisibility();
@@ -143,35 +227,55 @@ public sealed partial class MainWindow : Window
         Notice.Margin = noticeMargin;
         UpdateNowPlayingButton();
         if (previous == view) return;
+        RefreshDesktopLyrics();
+        if (previous == ShellView.Audio && AudioFrame.Content is AudioPlayerPage page) page.LeaveLyricPanel();
         if (previous == ShellView.Video) RestoreMainTitleBar();
-        if (view == ShellView.Video) return; // the player fades itself in
-        UIElement entering = view switch
-        {
-            ShellView.Audio => AudioFrame,
-            ShellView.Settings => SettingsFrame,
-            _ => Dashboard
-        };
-        _ = MotionHelper.ShowAsync(entering, MotionPreset.Page, MotionDirection.Down);
+        if (PageFor(view) is { } entering)
+            _ = MotionHelper.ShowAsync(entering, MotionPreset.Page, MotionDirection.Down);
     }
 
     internal bool IsShowingVideo(VideoPlayerView view) =>
         ReferenceEquals(_videoView, view) && (_view == ShellView.Video || _videoMini);
 
-    /// <summary>
-    /// Video plays in this window: the player view covers it, title bar included, and returns to
-    /// the previous view (home, music or settings) when playback closes.
-    /// </summary>
-    internal void ShowVideoView(VideoPlayerView view)
+    // Recovery creates a fresh view and session. Only the same queue entry may
+    // reclaim the tile, and an explicit open always consumes and ignores it.
+    internal (int Width, int Height)? TakeSuspendedMini(PlayerActivationIntent intent)
     {
-        CaptureVideoReturnFocus();
-        if (!ReferenceEquals(_videoView, view))
+        var saved = _suspendedMini;
+        _suspendedMini = null;
+        return saved is { } tile && intent == PlayerActivationIntent.BackgroundContinuation &&
+               tile.EntryId == _player.Snapshot.QueueEntryId
+            ? (tile.Width, tile.Height) : null;
+    }
+
+    internal void ReleaseVideoToDesktop(VideoPlayerView view)
+    {
+        if (VideoFrame.Child != view || _videoMini || _view != ShellView.Video)
+            throw new InvalidOperationException("The full player is no longer attached.");
+        ReturnFromVideo();
+        VideoFrame.Child = null;
+    }
+
+    internal void ShowVideoView(VideoPlayerView view, bool restoreMini)
+    {
+        if (!restoreMini) CaptureVideoReturnFocus();
+        if (!ReferenceEquals(VideoFrame.Child, view))
         {
             VideoFrame.Child = view;
             _videoView = view;
         }
 
-        _videoMini = false;
+        _videoMini = restoreMini;
         ResetVideoHostMotion();
+        if (restoreMini)
+        {
+            // Leave the current page, its scroll position and its keyboard focus alone.
+            AppWindow.Title = _appTitle;
+            VideoHost.Visibility = Visibility.Visible;
+            ApplyVideoHostLayout();
+            VideoHost.UpdateLayout(); // Resolve the tile monitor before choosing HDR output.
+            return;
+        }
         if (_view == ShellView.Video)
         {
             ApplyVideoHostLayout();
@@ -180,6 +284,11 @@ public sealed partial class MainWindow : Window
 
         _viewBeforeVideo = _view;
         ShowView(ShellView.Video);
+    }
+
+    internal void ReturnHomeOnVideoEnd(VideoPlayerView view)
+    {
+        if (ReferenceEquals(view, _videoView) && _view == ShellView.Video) _viewBeforeVideo = ShellView.Home;
     }
 
     /// <summary>
@@ -191,6 +300,9 @@ public sealed partial class MainWindow : Window
         if (!ReferenceEquals(_videoView, view)) return;
         _videoMini = true;
         ReturnFromVideo();
+        // The restored title bar moves the tile to the content row. Resolve its
+        // new bounds before a resize or monitor check can use full-window height.
+        VideoHost.UpdateLayout();
         RestoreVideoReturnFocus();
 
         _ = MotionHelper.ShowAsync(VideoHost, MotionPreset.Page, MotionDirection.Down);
@@ -225,10 +337,12 @@ public sealed partial class MainWindow : Window
         VideoHost.IsHitTestVisible = true;
     }
 
-    internal void HideVideoView(VideoPlayerView view)
+    internal void HideVideoView(VideoPlayerView view, int pixelWidth, int pixelHeight)
     {
         if (!ReferenceEquals(_videoView, view)) return;
-        var restoreFocus = _view == ShellView.Video || HasVideoHostFocus();
+        _suspendedMini = _videoMini && _player.HasPendingVideoRecovery && _player.Snapshot.QueueEntryId is Guid entry
+            ? (entry, pixelWidth, pixelHeight) : null;
+        var restoreFocus = _suspendedMini is null && (_view == ShellView.Video || HasVideoHostFocus());
         VideoFrame.Child = null;
         _videoView = null;
         _videoMini = false;
@@ -273,6 +387,8 @@ public sealed partial class MainWindow : Window
     private static Visibility ToVisibility(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     internal void ReportError(Exception error)
     {
+        if (error is Koukei.Mpv.StreamException stream)
+            error = new InvalidOperationException(T("Network" + stream.Reason));
         // The music page already presents this failure with its own recovery action.
         if (_view == ShellView.Audio && _player.Snapshot.Audio is { Status: AudioPlaybackStatus.Failed } audio &&
             audio.ErrorMessage == error.Message) return;
@@ -307,16 +423,30 @@ public sealed partial class MainWindow : Window
             presenter.Minimize();
             return;
         }
+        await ShutDownPlayerAsync();
+    }
+
+    private async Task ShutDownPlayerAsync()
+    {
+        if (_closing) return;
         _closing = true;
+        _networkLifetime.Cancel();
+        _systemMedia.TransportChanged -= _desktopShell.Update;
+        _desktopShell.Dispose();
+        _miniAudio?.Close();
+        StopDesktopLyrics();
         SaveWindowBounds();
         SaveLocalQueue();
         _options.Changed -= PreferencesChanged;
+        AppWindow.Changed -= ArtworkWindowChanged;
+        _musicKeys.Changed -= MusicKeysChanged;
         _artworkLifetime.Cancel();
         await _requests.WaitAsync();
         try
         {
             _player.TrackSelectionFallback -= OnMissingTrack;
             _player.PlaybackQueueChanged -= QueueChanged;
+            _player.LocalFilesUnavailable -= OnLocalFilesUnavailable;
             _player.SnapshotChanged -= PlaybackSnapshotChanged;
             _options.Dispose();
             await PlayerShutdown.RunAsync(VideoPlayerView.CloseCurrentAsync, _systemMedia, _power, _audio,
@@ -325,6 +455,7 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) { App.WriteStartupDiagnostic("Player shutdown failed.", ex); }
         finally
         {
+            _player.ClearStreamSubtitles();
             _requests.Release();
             _closed = _readyToClose = true;
             DispatcherQueue.TryEnqueue(Close);

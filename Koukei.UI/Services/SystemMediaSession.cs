@@ -1,6 +1,8 @@
 using System;
-using System.Linq;
+using System.Diagnostics;
+using System.IO;
 using System.Threading.Tasks;
+using Koukei.Application.Models;
 using Koukei.Application.Playback;
 using Koukei.Audio;
 using Koukei.Video;
@@ -17,24 +19,46 @@ internal sealed class SystemMediaSession : IDisposable
     private readonly AudioPlayerSession _audio;
     private readonly DispatcherQueue _dispatcher;
     private readonly SystemMediaTransportControls _controls;
-    private Guid? _metadataId;
-    private (string Title, string? Artist, string? Album, string? Artwork)? _metadataStamp;
+    private NowPlayingDetails? _metadata;
     private readonly object _dispatchLock = new();
-    private PlaybackSnapshot? _pendingSnapshot;
     private bool _updateQueued;
-    private DateTimeOffset _lastTimeline;
+    private long _lastTimeline;
+    private Guid _lastSession;
+    private double _lastDuration;
+    private double _lastRate;
+    private bool _lastSeekable;
     private double _lastPosition;
     private MediaPlaybackStatus _lastStatus;
     private bool _disposed;
-    private byte[]? _metadataAlbumArt;
-    private InMemoryRandomAccessStream? _artworkStream;
+    private IRandomAccessStream? _artworkStream;
     private int _artworkGeneration;
 
-    public SystemMediaSession(IntPtr hwnd, DispatcherQueue dispatcher, PlaybackCoordinator playback, AudioPlayerSession audio)
+    private bool _hideDetails;
+    internal event Action<bool, bool, bool, bool>? TransportChanged;
+    internal void ShellTransport(int command)
     {
+        Dispatch(id => command switch
+        {
+            2 when _playback.CanPlayPrevious => _playback.PlayPreviousAsync(activationIntent: PlayerActivationIntent.BackgroundContinuation),
+            3 => _playback.SetPausedAsync(_controls.PlaybackStatus == MediaPlaybackStatus.Playing, id),
+            4 when _playback.CanPlayNext => _playback.PlayNextAsync(activationIntent: PlayerActivationIntent.BackgroundContinuation),
+            _ => Task.CompletedTask
+        });
+    }
+
+
+    public void SetPrivacy(bool hide)
+    {
+        if (_hideDetails == hide) return;
+        _hideDetails = hide;
+        QueueUpdate();
+    }
+
+    public SystemMediaSession(IntPtr hwnd, DispatcherQueue dispatcher, PlaybackCoordinator playback, AudioPlayerSession audio, bool hideDetails)
+    {
+        _hideDetails = hideDetails;
         _dispatcher = dispatcher; _playback = playback; _audio = audio;
         _controls = SystemMediaTransportControlsInterop.GetForWindow(hwnd);
-        _controls.IsPlayEnabled = _controls.IsPauseEnabled = _controls.IsStopEnabled = true;
         _controls.ButtonPressed += ButtonPressed;
         _controls.PlaybackPositionChangeRequested += PositionRequested;
         _controls.PlaybackRateChangeRequested += RateRequested;
@@ -46,13 +70,14 @@ internal sealed class SystemMediaSession : IDisposable
         Update(playback.Snapshot);
     }
 
-    private void Dispatch(Func<Task> operation)
+    private void Dispatch(Func<Guid, Task> operation)
     {
         if (_disposed) return;
+        var session = _playback.Snapshot.SessionId;
         _dispatcher.TryEnqueue(async () =>
         {
-            if (_disposed) return;
-            try { await operation(); }
+            if (_disposed || _playback.Snapshot is not { QueueEntryId: not null } state || state.SessionId != session) return;
+            try { await operation(session); }
             catch (OperationCanceledException) { }
             catch (Exception ex) { ReportError(ex); }
         });
@@ -60,111 +85,198 @@ internal sealed class SystemMediaSession : IDisposable
 
     private void ButtonPressed(SystemMediaTransportControls sender, SystemMediaTransportControlsButtonPressedEventArgs e)
     {
-        var id = _playback.Snapshot.SessionId;
-        Dispatch(() => e.Button switch
+        var button = e.Button;
+        Dispatch(id => button switch
         {
             SystemMediaTransportControlsButton.Play => _playback.SetPausedAsync(false, id),
             SystemMediaTransportControlsButton.Pause => _playback.SetPausedAsync(true, id),
             SystemMediaTransportControlsButton.Stop => _playback.StopAllAsync(),
-            SystemMediaTransportControlsButton.Previous => _playback.PlayPreviousAsync(activationIntent: PlayerActivationIntent.BackgroundContinuation),
-            SystemMediaTransportControlsButton.Next => _playback.PlayNextAsync(activationIntent: PlayerActivationIntent.BackgroundContinuation),
+            SystemMediaTransportControlsButton.Previous when _playback.CanPlayPrevious => _playback.PlayPreviousAsync(activationIntent: PlayerActivationIntent.BackgroundContinuation),
+            SystemMediaTransportControlsButton.Next when _playback.CanPlayNext => _playback.PlayNextAsync(activationIntent: PlayerActivationIntent.BackgroundContinuation),
             _ => Task.CompletedTask
         });
     }
     private void PositionRequested(SystemMediaTransportControls sender, PlaybackPositionChangeRequestedEventArgs e)
-    { var id = _playback.Snapshot.SessionId; Dispatch(() => _playback.SeekAbsoluteAsync(e.RequestedPlaybackPosition.TotalSeconds, id)); }
-    private void RateRequested(SystemMediaTransportControls sender, PlaybackRateChangeRequestedEventArgs e)
-    { var id = _playback.Snapshot.SessionId; Dispatch(() => _playback.SetSpeedAsync(e.RequestedPlaybackRate, id)); }
-    private void ShuffleRequested(SystemMediaTransportControls sender, ShuffleEnabledChangeRequestedEventArgs e)
-    { Dispatch(() => { _playback.IsShuffleEnabled = e.RequestedShuffleEnabled; return Task.CompletedTask; }); }
-    private void RepeatRequested(SystemMediaTransportControls sender, AutoRepeatModeChangeRequestedEventArgs e)
-    { Dispatch(() => { _playback.RepeatMode = e.RequestedAutoRepeatMode switch { MediaPlaybackAutoRepeatMode.Track => AudioRepeatMode.One, MediaPlaybackAutoRepeatMode.List => AudioRepeatMode.All, _ => AudioRepeatMode.Off }; return Task.CompletedTask; }); }
-    private void OptionsChanged(object? sender, EventArgs e) => SnapshotChanged(sender, new(_playback.Snapshot));
-    private void SnapshotChanged(object? sender, PlaybackSnapshotChangedEventArgs e)
     {
-        lock (_dispatchLock) { if (_disposed) return; _pendingSnapshot = e.Snapshot; if (_updateQueued) return; _updateQueued = true; }
+        var seconds = e.RequestedPlaybackPosition.TotalSeconds;
+        Dispatch(id => _playback.SeekAbsoluteAsync(Math.Max(0, seconds), id));
+    }
+
+    private void RateRequested(SystemMediaTransportControls sender, PlaybackRateChangeRequestedEventArgs e)
+    {
+        var speed = e.RequestedPlaybackRate;
+        if (speed is >= .25 and <= 4) Dispatch(id => _playback.SetSpeedAsync(speed, id));
+    }
+
+    private void ShuffleRequested(SystemMediaTransportControls sender, ShuffleEnabledChangeRequestedEventArgs e)
+    {
+        var enabled = e.RequestedShuffleEnabled;
+        Dispatch(_ => { _playback.IsShuffleEnabled = enabled; return Task.CompletedTask; });
+    }
+
+    private void RepeatRequested(SystemMediaTransportControls sender, AutoRepeatModeChangeRequestedEventArgs e)
+    {
+        var mode = e.RequestedAutoRepeatMode switch
+        {
+            MediaPlaybackAutoRepeatMode.Track => AudioRepeatMode.One,
+            MediaPlaybackAutoRepeatMode.List => AudioRepeatMode.All,
+            _ => AudioRepeatMode.Off
+        };
+        Dispatch(_ => { _playback.RepeatMode = mode; return Task.CompletedTask; });
+    }
+
+    private void OptionsChanged(object? sender, EventArgs e) => QueueUpdate();
+    private void SnapshotChanged(object? sender, PlaybackSnapshotChangedEventArgs e) => QueueUpdate();
+
+    private void QueueUpdate()
+    {
+        lock (_dispatchLock)
+        {
+            if (_disposed || _updateQueued) return;
+            _updateQueued = true;
+        }
         if (!_dispatcher.TryEnqueue(() =>
         {
-            PlaybackSnapshot? snapshot;
-            lock (_dispatchLock) { snapshot = _pendingSnapshot; _pendingSnapshot = null; _updateQueued = false; }
-            if (_disposed || snapshot is null) return;
-            try { Update(snapshot); } catch (Exception ex) { ReportError(ex); }
-        })) lock (_dispatchLock) { _pendingSnapshot = null; _updateQueued = false; }
+            lock (_dispatchLock) _updateQueued = false;
+            if (_disposed) return;
+            // Native events, queue edits and metadata can arrive on different threads.
+            // Read the latest state once on the window thread instead of replaying stale events.
+            try { Update(_playback.Snapshot); }
+            catch (Exception ex) { ReportError(ex); }
+        })) lock (_dispatchLock) _updateQueued = false;
     }
 
     private void Update(PlaybackSnapshot state)
     {
-        var item = state.CurrentItem;
+        var details = NowPlayingDetails.From(state, _audio);
+        if (_hideDetails && details is { } original)
+            details = new(original.Entry, original.Kind, "Koukei", null, null, null, null);
+        var active = details.HasValue;
         var status = state.Audio?.Status switch
         {
             AudioPlaybackStatus.Playing => MediaPlaybackStatus.Playing,
             AudioPlaybackStatus.Paused => MediaPlaybackStatus.Paused,
-            _ => state.Video?.Status switch { VideoPlaybackStatus.Playing => MediaPlaybackStatus.Playing, VideoPlaybackStatus.Paused => MediaPlaybackStatus.Paused, _ => MediaPlaybackStatus.Stopped }
-        };
-        _controls.IsEnabled = item is not null;
-        _controls.PlaybackStatus = status;
-        _controls.IsPreviousEnabled = state.CanPlayPrevious;
-        _controls.IsNextEnabled = state.CanPlayNext;
-        _controls.PlaybackRate = state.Audio?.Speed ?? state.Video?.Speed ?? 1;
-        _controls.ShuffleEnabled = _playback.IsShuffleEnabled;
-        _controls.AutoRepeatMode = _playback.RepeatMode switch { AudioRepeatMode.One => MediaPlaybackAutoRepeatMode.Track, AudioRepeatMode.All => MediaPlaybackAutoRepeatMode.List, _ => MediaPlaybackAutoRepeatMode.None };
-        var audioMetadata = state.Audio is not null && _audio.State.SessionId == state.SessionId ? _audio.Metadata : null;
-        (string Title, string? Artist, string? Album, string? Artwork)? metadata = item is null ? null :
-            (audioMetadata?.Title ?? item.Title, audioMetadata?.Artist ?? item.Artist, audioMetadata?.Album ?? item.Album, item.ThumbnailPath);
-        if (_metadataId != state.QueueEntryId || metadata != _metadataStamp || !ReferenceEquals(_metadataAlbumArt, audioMetadata?.AlbumArt))
-        {
-            var artworkGeneration = ++_artworkGeneration;
-            _metadataAlbumArt = audioMetadata?.AlbumArt;
-            _metadataId = state.QueueEntryId;
-            _metadataStamp = metadata;
-            var updater = _controls.DisplayUpdater;
-            updater.ClearAll();
-            if (item is not null)
+            AudioPlaybackStatus.Loading => MediaPlaybackStatus.Changing,
+            _ => state.Video?.Status switch
             {
-                updater.Type = state.Audio is not null ? MediaPlaybackType.Music : MediaPlaybackType.Video;
-                if (state.Audio is not null) { updater.MusicProperties.Title = metadata!.Value.Title; updater.MusicProperties.Artist = metadata.Value.Artist ?? ""; updater.MusicProperties.AlbumTitle = metadata.Value.Album ?? ""; }
-                else updater.VideoProperties.Title = item.Title;
-                if (item.ThumbnailPath is { } path && System.IO.File.Exists(path))
-                    updater.Thumbnail = RandomAccessStreamReference.CreateFromUri(new Uri(System.IO.Path.GetFullPath(path)));
+                VideoPlaybackStatus.Playing => MediaPlaybackStatus.Playing,
+                VideoPlaybackStatus.Paused => MediaPlaybackStatus.Paused,
+                VideoPlaybackStatus.Loading => MediaPlaybackStatus.Changing,
+                _ => MediaPlaybackStatus.Stopped
             }
-            updater.Update();
-            _artworkStream?.Dispose(); _artworkStream = null;
-            if (item?.ThumbnailPath is not { } thumbnail || !System.IO.File.Exists(thumbnail))
-                if (_metadataAlbumArt is { Length: > 0 } art) _ = UpdateEmbeddedArtworkAsync(art, artworkGeneration);
-            _lastTimeline = default;
-        }
-        var rawPosition = state.Audio?.Position ?? state.Video?.Position ?? 0;
-        var rawDuration = state.Audio?.Duration ?? state.Video?.Duration ?? 0;
-        var position = double.IsFinite(rawPosition) ? Math.Max(0, rawPosition) : 0;
-        var duration = double.IsFinite(rawDuration) ? Math.Max(position, rawDuration) : position;
-        var elapsed = DateTimeOffset.UtcNow - _lastTimeline;
-        var expectedPosition = _lastPosition + (_lastStatus == MediaPlaybackStatus.Playing ? elapsed.TotalSeconds * _controls.PlaybackRate : 0);
-        if (status != _lastStatus || Math.Abs(position - expectedPosition) > 1 || elapsed >= TimeSpan.FromSeconds(5))
+        };
+        var canPlay = active && status != MediaPlaybackStatus.Changing;
+        var canPause = active && status is MediaPlaybackStatus.Playing or MediaPlaybackStatus.Paused;
+        TransportChanged?.Invoke(state.CanPlayPrevious, canPlay, status == MediaPlaybackStatus.Playing, state.CanPlayNext);
+        if (_controls.IsEnabled != active) _controls.IsEnabled = active;
+        if (_controls.IsPlayEnabled != canPlay) _controls.IsPlayEnabled = canPlay;
+        if (_controls.IsPauseEnabled != canPause) _controls.IsPauseEnabled = canPause;
+        if (_controls.IsStopEnabled != active) _controls.IsStopEnabled = active;
+        if (_controls.IsPreviousEnabled != state.CanPlayPrevious) _controls.IsPreviousEnabled = state.CanPlayPrevious;
+        if (_controls.IsNextEnabled != state.CanPlayNext) _controls.IsNextEnabled = state.CanPlayNext;
+        if (_controls.PlaybackStatus != status) _controls.PlaybackStatus = status;
+        var rate = state.Audio?.Speed ?? state.Video?.Speed ?? 1;
+        if (_controls.PlaybackRate != rate) _controls.PlaybackRate = rate;
+        if (_controls.ShuffleEnabled != _playback.IsShuffleEnabled) _controls.ShuffleEnabled = _playback.IsShuffleEnabled;
+        var repeat = _playback.RepeatMode switch
         {
-            _controls.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties { StartTime = TimeSpan.Zero, MinSeekTime = TimeSpan.Zero, Position = TimeSpan.FromSeconds(position), MaxSeekTime = TimeSpan.FromSeconds(duration), EndTime = TimeSpan.FromSeconds(duration) });
-            _lastTimeline = DateTimeOffset.UtcNow; _lastPosition = position; _lastStatus = status;
-        }
+            AudioRepeatMode.One => MediaPlaybackAutoRepeatMode.Track,
+            AudioRepeatMode.All => MediaPlaybackAutoRepeatMode.List,
+            _ => MediaPlaybackAutoRepeatMode.None
+        };
+        if (_controls.AutoRepeatMode != repeat) _controls.AutoRepeatMode = repeat;
+        if (_metadata != details) UpdateMetadata(details);
+        UpdateTimeline(state, status, rate, canPause);
     }
 
-    private async Task UpdateEmbeddedArtworkAsync(byte[] art, int generation)
+    private void UpdateTimeline(PlaybackSnapshot state, MediaPlaybackStatus status, double rate, bool canControl)
     {
-        var stream = new InMemoryRandomAccessStream();
+        var rawDuration = state.Audio?.Duration ?? state.Video?.Duration ?? 0;
+        var rawPosition = state.Audio?.Position ?? state.Video?.Position ?? 0;
+        var duration = double.IsFinite(rawDuration) ? Math.Max(0, rawDuration) : 0;
+        var position = double.IsFinite(rawPosition) ? Math.Clamp(rawPosition, 0, duration) : 0;
+        var seekable = canControl && duration > 0 && (state.Audio?.IsSeekable ?? state.Video?.IsSeekable ?? false);
+        var elapsed = Stopwatch.GetElapsedTime(_lastTimeline).TotalSeconds;
+        var playing = _lastStatus == MediaPlaybackStatus.Playing;
+        var expected = _lastPosition + (playing ? elapsed * _lastRate : 0);
+        // Let Windows advance a playing clock. A paused clock must also receive sub-second seeks.
+        if (_lastTimeline != 0 && state.SessionId == _lastSession && status == _lastStatus &&
+            rate == _lastRate && seekable == _lastSeekable && duration == _lastDuration &&
+            (playing ? elapsed < 5 && Math.Abs(position - expected) < .35 : position == _lastPosition)) return;
+
+        var end = TimeSpan.FromSeconds(duration);
+        _controls.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
+        {
+            StartTime = TimeSpan.Zero, MinSeekTime = TimeSpan.Zero, Position = TimeSpan.FromSeconds(position),
+            MaxSeekTime = seekable ? end : TimeSpan.Zero, EndTime = end
+        });
+        _lastTimeline = Stopwatch.GetTimestamp();
+        _lastSession = state.SessionId;
+        _lastPosition = position;
+        _lastDuration = duration;
+        _lastStatus = status;
+        _lastRate = rate;
+        _lastSeekable = seekable;
+    }
+
+    private void UpdateMetadata(NowPlayingDetails? details)
+    {
+        var generation = ++_artworkGeneration;
+        var updater = _controls.DisplayUpdater;
+        updater.ClearAll();
+        if (details is { } item)
+        {
+            if (item.Kind == MediaLibraryItemKind.Audio)
+            {
+                updater.Type = MediaPlaybackType.Music;
+                updater.MusicProperties.Title = item.Title;
+                updater.MusicProperties.Artist = item.Artist ?? string.Empty;
+                updater.MusicProperties.AlbumTitle = item.Album ?? string.Empty;
+            }
+            else
+            {
+                updater.Type = MediaPlaybackType.Video;
+                updater.VideoProperties.Title = item.Title;
+            }
+        }
+        updater.Update();
+        _metadata = details;
+        _lastTimeline = 0;
+        _artworkStream?.Dispose();
+        _artworkStream = null;
+        if (details is { } media) _ = UpdateArtworkAsync(media, generation);
+    }
+
+    private async Task UpdateArtworkAsync(NowPlayingDetails media, int generation)
+    {
+        IRandomAccessStream? stream = null;
         try
         {
-            using (var writer = new DataWriter(stream))
+            if (media.ThumbnailPath is { } path && File.Exists(path))
             {
-                writer.WriteBytes(art);
-                await writer.StoreAsync();
-                writer.DetachStream();
+                var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(Path.GetFullPath(path));
+                stream = await file.OpenReadAsync();
             }
-            if (_disposed || generation != _artworkGeneration) return;
-            stream.Seek(0);
+            else if (media.AlbumArt is { Length: > 0 } bytes)
+            {
+                // Windows opens a clone of the published stream outside this process.
+                stream = new InMemoryRandomAccessStream();
+                using var writer = new DataWriter(stream.GetOutputStreamAt(0));
+                writer.WriteBytes(bytes);
+                await writer.StoreAsync();
+                stream.Seek(0);
+            }
+            if (stream is null || _disposed || generation != _artworkGeneration) return;
             _controls.DisplayUpdater.Thumbnail = RandomAccessStreamReference.CreateFromStream(stream);
             _controls.DisplayUpdater.Update();
             _artworkStream = stream;
         }
-        catch (Exception ex) { if (!_disposed) ReportError(ex); }
-        finally { if (!ReferenceEquals(_artworkStream, stream)) stream.Dispose(); }
+        catch (Exception ex)
+        {
+            if (!_disposed && generation == _artworkGeneration)
+                App.WriteStartupDiagnostic("System media artwork unavailable.", ex);
+        }
+        finally { if (!ReferenceEquals(_artworkStream, stream)) stream?.Dispose(); }
     }
 
     public void Dispose()

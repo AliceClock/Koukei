@@ -46,6 +46,9 @@ try {
     foreach ($notice in @('LICENSES.md', 'RUNTIME.md', 'runtime.sha256', 'corresponding-source.tar.xz', 'corresponding-source.tar.xz.sha256', 'sources.lock.tsv', 'build-environment.txt', 'toolchain-packages.tsv')) {
         if ($names -notcontains "libmpv-notices/$notice") { throw "Native libmpv distribution notice is missing: $notice" }
     }
+    if ($names -notcontains 'libmpv-notices/licenses/harfbuzz/src/ms-use/COPYING') {
+        throw 'HarfBuzz ms-use license is missing from the package.'
+    }
     foreach ($component in @('mpv', 'ffmpeg')) {
         if (-not ($names -match "^libmpv-notices/licenses/$component/[^/]+")) {
             throw "Native libmpv component licenses are missing: $component"

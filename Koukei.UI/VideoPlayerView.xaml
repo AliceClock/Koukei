@@ -109,7 +109,7 @@
                     Height="{StaticResource KoukeiTransportPlayButtonSize}"
                     HorizontalAlignment="Center"
                     AutomationProperties.AccessibilityView="Raw"
-                    Source="ms-appx:///Assets/Koukei-icon.svg" />
+                    Source="ms-appx:///Assets/Koukei-icon-dark.svg" />
                 <TextBlock
                     x:Uid="PlayerWindow_Brand"
                     HorizontalAlignment="Center"
@@ -188,8 +188,9 @@
                     <RowDefinition x:Name="ControlsRow" Height="Auto" MinHeight="{StaticResource KoukeiPrimaryPlaybackTargetSize}" />
                 </Grid.RowDefinitions>
 
+                <StackPanel Grid.Row="0">
+                <controls:NetworkStrip x:Name="VideoNetwork" />
                 <Grid
-                    Grid.Row="0"
                     MinHeight="{StaticResource KoukeiControlTargetSize}"
                     ColumnSpacing="{StaticResource KoukeiSpace12}"
                     VerticalAlignment="Center">
@@ -230,6 +231,7 @@
                         Text="0:00"
                         TextAlignment="Right" />
                 </Grid>
+                </StackPanel>
 
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
@@ -572,6 +574,59 @@
                             x:Uid="PlayerWindow_SubtitleTrackButton"
                             Style="{StaticResource PlayerIconButtonStyle}"
                             Click="SubtitleTrackButton_Click">
+                            <FlyoutBase.AttachedFlyout>
+                                <Flyout x:Name="TranscriptFlyout" Placement="TopEdgeAlignedRight"
+                                        FlyoutPresenterStyle="{StaticResource PlayerFlyoutStyle}"
+                                        Opened="Transcript_Opened" Closed="Transcript_Closed">
+                                    <Grid x:Name="TranscriptPanel" RequestedTheme="Dark" RowSpacing="8">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="TranscriptTrack" x:Uid="TranscriptTrack" HorizontalAlignment="Stretch"
+                                                      SelectionChanged="TranscriptTrack_SelectionChanged">
+                                                <ComboBoxItem x:Uid="TranscriptPrimary" />
+                                                <ComboBoxItem x:Name="SecondaryLineTrack" x:Uid="TranscriptSecondary" />
+                                            </ComboBox>
+                                            <Button x:Name="TranscriptRefresh" x:Uid="TranscriptRefresh" Style="{StaticResource PlayerIconButtonStyle}" Click="TranscriptAction_Click" Grid.Column="1"><FontIcon Glyph="&#xE72C;" FontSize="16" /></Button>
+                                        </Grid>
+                                        <TextBox Grid.Row="1" x:Name="TranscriptSearch" x:Uid="TranscriptSearch"
+                                                 TextChanged="TranscriptSearch_TextChanged" />
+                                        <ListView Grid.Row="2" x:Name="TranscriptList" x:Uid="TranscriptList" SelectionMode="Single"
+                                                  ItemContainerStyle="{StaticResource KoukeiQueueRowStyle}"
+                                                  IsItemClickEnabled="True" ItemClick="Transcript_ItemClick">
+                                            <ListView.ItemTemplate>
+                                                <DataTemplate x:DataType="local:TranscriptLine">
+                                                    <StackPanel Padding="8" Spacing="4">
+                                                        <TextBlock Text="{x:Bind Time}" Style="{StaticResource KoukeiTimeCodeTextStyle}"
+                                                                   Foreground="{ThemeResource KoukeiTextSecondaryBrush}" />
+                                                        <TextBlock Text="{x:Bind Text}" Style="{StaticResource KoukeiBodyTextStyle}"
+                                                                   TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ListView.ItemTemplate>
+                                        </ListView>
+                                        <StackPanel Grid.Row="3" Spacing="4">
+                                            <TextBlock x:Name="TranscriptStatus" TextWrapping="Wrap" MaxLines="2"
+                                                       AutomationProperties.LiveSetting="Polite" Style="{StaticResource KoukeiCaptionTextStyle}" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
+                                                <Button x:Name="TranscriptPrevious" x:Uid="TranscriptPrevious" Style="{StaticResource PlayerIconButtonStyle}" Click="TranscriptAction_Click"><FontIcon Glyph="&#xE892;" FontSize="16" /></Button>
+                                                <Button x:Name="TranscriptNext" x:Uid="TranscriptNext" Style="{StaticResource PlayerIconButtonStyle}" Click="TranscriptAction_Click"><FontIcon Glyph="&#xE893;" FontSize="16" /></Button>
+                                                <Button x:Name="TranscriptRepeat" x:Uid="TranscriptRepeat" Style="{StaticResource PlayerIconButtonStyle}" Click="TranscriptAction_Click"><FontIcon Glyph="&#xE8ED;" FontSize="16" /></Button>
+                                                <Button x:Name="TranscriptCopy" x:Uid="TranscriptCopy" Style="{StaticResource PlayerIconButtonStyle}" Click="TranscriptAction_Click"><FontIcon Glyph="&#xE8C8;" FontSize="16" /></Button>
+                                                <Button x:Name="TranscriptExport" x:Uid="TranscriptExport" Style="{StaticResource PlayerIconButtonStyle}" Click="TranscriptAction_Click"><FontIcon Glyph="&#xE74E;" FontSize="16" /></Button>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                </Flyout>
+                            </FlyoutBase.AttachedFlyout>
                             <FontIcon
                                 FontSize="{StaticResource KoukeiTransportGlyphSize}"
                                 Glyph="&#xED1E;" />
@@ -631,6 +686,7 @@
                                             x:Name="MoreSubtitleTrackItem"
                                             x:Uid="PlayerWindow_MoreSubtitleTrack"
                                             Click="MoreSubtitleTrackItem_Click" />
+                                        <MenuFlyoutItem x:Name="MoreTranscriptItem" x:Uid="VideoTranscript" Click="Transcript_Click" />
                                         <MenuFlyoutItem x:Uid="VideoOptions_Menu" Click="VideoOptions_Click" />
                                     </MenuFlyoutSubItem>
                                     <MenuFlyoutSubItem x:Name="MorePlaybackGroup" x:Uid="PlayerWindow_PlaybackGroup">
@@ -679,22 +735,36 @@
                                             Click="ForwardButton_Click" />
                                     </MenuFlyoutSubItem>
                                     <MenuFlyoutSubItem x:Uid="VideoNavigate">
+                                        <MenuFlyoutItem x:Name="UndoJumpItem" x:Uid="VideoUndoJump" Click="UndoJump_Click" />
                                         <MenuFlyoutItem x:Name="JumpTimeItem" x:Uid="VideoJump" Click="JumpTime_Click"/>
                                         <MenuFlyoutSubItem x:Name="ChapterMenu" x:Uid="VideoChapters"/>
+                                        <MenuFlyoutSubItem x:Name="BookmarkMenu" x:Uid="VideoBookmarks"/>
+                                        <MenuFlyoutItem x:Name="SkipPartsItem" x:Uid="VideoSkipParts" Click="SkipParts_Click"/>
                                         <MenuFlyoutItem x:Name="FrameBackItem" x:Uid="VideoPreviousFrame" Click="Frame_Click"/>
                                         <MenuFlyoutItem x:Name="FrameForwardItem" x:Uid="VideoNextFrame" Click="Frame_Click"/>
                                         <MenuFlyoutSeparator/>
                                         <MenuFlyoutItem x:Name="LoopStartItem" x:Uid="VideoStartLoop" Click="Loop_Click"/>
                                         <MenuFlyoutItem x:Name="LoopEndItem" x:Uid="VideoEndLoop" Click="Loop_Click"/>
+                                        <MenuFlyoutItem x:Name="LoopRangeItem" x:Uid="VideoLoopRange" Click="JumpTime_Click"/>
                                         <MenuFlyoutItem x:Name="LoopCancelItem" x:Uid="VideoCancelLoop" Click="Loop_Click"/>
                                     </MenuFlyoutSubItem>
                                     <MenuFlyoutSubItem x:Name="MoreWindowGroup" x:Uid="PlayerWindow_WindowGroup">
+                                        <MenuFlyoutSubItem x:Name="PictureStreamsMenu" x:Uid="VideoStreams" Visibility="Collapsed"/>
                                         <MenuFlyoutSubItem x:Name="AspectMenu" x:Uid="VideoAspect"/>
+                                        <MenuFlyoutItem x:Name="TransformItem" x:Uid="VideoTransformMenu" Click="Transform_Click"/>
                                         <MenuFlyoutItem x:Uid="VideoPicture" Click="Picture_Click" />
-                                        <MenuFlyoutItem
-                                            x:Name="MoreScreenshotItem"
-                                            x:Uid="PlayerWindow_MoreScreenshot"
-                                            Click="ScreenshotButton_Click" />
+                                        <MenuFlyoutItem x:Name="ResetFileTracksItem" x:Uid="VideoResetFileTracks" Click="ResetFileTracks_Click" />
+                                        <MenuFlyoutSubItem x:Uid="PlayerWindow_MoreScreenshot">
+                                            <MenuFlyoutItem x:Name="MoreScreenshotItem" x:Uid="VideoCaptureClean" Click="ScreenshotButton_Click" />
+                                            <MenuFlyoutItem x:Name="SaveHdrItem" x:Uid="VideoCaptureHdr" Tag="Hdr" Visibility="Collapsed" Click="ScreenshotButton_Click" />
+                                            <MenuFlyoutItem x:Name="SaveSubtitlesItem" x:Uid="VideoCaptureSubtitles" Tag="Subtitles" Click="ScreenshotButton_Click" />
+                                            <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem x:Name="CopyCleanItem" x:Uid="VideoCopyClean" Tag="Copy" Click="ScreenshotButton_Click" />
+                                            <MenuFlyoutItem x:Uid="VideoCopySubtitles" Tag="CopySubtitles" Click="ScreenshotButton_Click" />
+                                            <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem x:Uid="VideoSaveAs" Tag="SaveAs" Click="ScreenshotButton_Click" />
+                                            <MenuFlyoutItem x:Uid="VideoSaveAsSubtitles" Tag="SaveAsSubtitles" Click="ScreenshotButton_Click" />
+                                        </MenuFlyoutSubItem>
                                         <MenuFlyoutItem
                                             x:Name="MoreMediaInfoItem"
                                             x:Uid="PlayerWindow_MoreMediaInfo"
@@ -711,7 +781,7 @@
                                     </MenuFlyoutSubItem>
                                     <MenuFlyoutSeparator />
                                     <MenuFlyoutItem
-                                        x:Uid="PlayerWindow_ContextClose"
+                                        x:Name="CloseShortcutItem" x:Uid="PlayerWindow_ContextClose"
                                         Click="CloseMenuItem_Click" />
                                 </MenuFlyout>
                             </Button.Flyout>
@@ -759,7 +829,7 @@
                                 Glyph="&#xE714;" />
                             <Image
                                 x:Name="SeekPreviewImage"
-                                Stretch="UniformToFill" />
+                                Stretch="Uniform" />
                             <ProgressRing
                                 x:Name="SeekPreviewLoadingIndicator"
                                 Width="24"
@@ -828,9 +898,7 @@
                             x:Name="VideoOptionsScroll"
                             Grid.Row="1"
                             HorizontalScrollBarVisibility="Disabled"
-                            VerticalScrollBarVisibility="Auto">
-                            <controls:VideoPlaybackOptionsControl x:Name="VideoOptions" ShowSynchronization="True" />
-                        </ScrollViewer>
+                            VerticalScrollBarVisibility="Auto" />
                     </Grid>
                 </Flyout>
             </FlyoutBase.AttachedFlyout>
@@ -885,6 +953,33 @@
             VerticalAlignment="Center"
             IsActive="False"
             Visibility="Collapsed" />
+        <Border x:Name="SubtitleCenterGuide" Width="2" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                Margin="0,52,0,12" Background="{ThemeResource KoukeiAccentBrush}"
+                Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+        <Grid x:Name="SubtitlePlacementLayer" Visibility="Collapsed" Background="Transparent" Margin="8,52,8,8"
+              SizeChanged="PlacementLayerResized">
+            <Grid x:Name="PrimaryHandle" SizeChanged="PlacementLayerResized" Style="{StaticResource PlayerSurfaceStyle}" CornerRadius="{ThemeResource KoukeiButtonRadius}" MinHeight="40"
+                  HorizontalAlignment="Left" VerticalAlignment="Top" Padding="12,4" MaxWidth="160">
+                <Grid.RenderTransform><TranslateTransform /></Grid.RenderTransform>
+                <TextBlock x:Name="PrimaryHandleText" Foreground="{ThemeResource KoukeiTextPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"
+                           Style="{StaticResource KoukeiButtonLabelTextStyle}" />
+            </Grid>
+            <Grid x:Name="SecondaryHandle" SizeChanged="PlacementLayerResized" Style="{StaticResource PlayerSurfaceStyle}" CornerRadius="{ThemeResource KoukeiButtonRadius}" MinHeight="40"
+                  HorizontalAlignment="Right" VerticalAlignment="Top" Padding="12,4" MaxWidth="160">
+                <Grid.RenderTransform><TranslateTransform /></Grid.RenderTransform>
+                <TextBlock x:Name="SecondaryHandleText" Foreground="{ThemeResource KoukeiTextPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"
+                           Style="{StaticResource KoukeiButtonLabelTextStyle}" />
+            </Grid>
+            <Button x:Name="FinishPlacement" Click="FinishPlacementClicked" HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom" Style="{StaticResource KoukeiPrimaryButtonStyle}"
+                    AutomationProperties.AutomationId="FinishSubtitlePlacement" />
+        </Grid>
+        <Grid x:Name="PlacementBadge" Style="{StaticResource PlayerSurfaceStyle}" CornerRadius="{ThemeResource KoukeiButtonRadius}" Visibility="Collapsed"
+              Margin="12" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="320"
+              Padding="12,8" IsHitTestVisible="False">
+            <TextBlock x:Name="PlacementMessage" Foreground="{ThemeResource KoukeiTextPrimaryBrush}" Style="{StaticResource KoukeiButtonLabelTextStyle}"
+                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+        </Grid>
         <Grid x:Name="PlayerFeedback" Margin="{StaticResource KoukeiPagePadding}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" MinHeight="{StaticResource KoukeiVideoTitleBarHeight}" />
@@ -1120,7 +1215,8 @@
                                     <MenuFlyoutSeparator />
                                     <MenuFlyoutItem x:Name="MiniMenuPlayPause" x:Uid="PlayerWindow_MiniMenuPlayPause" Click="MiniPlayPause_Click" />
                                     <MenuFlyoutItem x:Name="MiniMenuRetry" x:Uid="PlayerWindow_MiniMenuRetry" Click="MiniPlayPause_Click" Visibility="Collapsed" />
-                                    <MenuFlyoutItem x:Uid="PlayerWindow_MiniMenuExpand" Click="MiniExpand_Click" />
+                                    <MenuFlyoutItem x:Name="MiniLoopCancelItem" x:Uid="VideoCancelLoop" Click="Loop_Click" Visibility="Collapsed" />
+                                    <MenuFlyoutItem x:Name="MiniExpandItem" x:Uid="PlayerWindow_MiniMenuExpand" Click="MiniExpand_Click" />
                                     <MenuFlyoutItem x:Uid="PlayerWindow_MiniMenuVolume" Click="MiniVolumeButton_Click" />
                                     <MenuFlyoutSubItem x:Uid="PlayerWindow_MiniMenuPosition">
                                         <MenuFlyoutItem x:Uid="PlayerWindow_MiniCornerTopLeft" Tag="TopLeft" Click="MiniCorner_Click" />
@@ -1134,7 +1230,7 @@
                                         <MenuFlyoutItem x:Uid="PlayerWindow_MiniSizeLarge" Tag="{StaticResource KoukeiMiniVideoWidthLarge}" Click="MiniSize_Click" />
                                     </MenuFlyoutSubItem>
                                     <MenuFlyoutSeparator />
-                                    <MenuFlyoutItem x:Uid="PlayerWindow_MiniMenuClose" Click="MiniClose_Click" />
+                                    <MenuFlyoutItem x:Name="MiniCloseItem" x:Uid="PlayerWindow_MiniMenuClose" Click="MiniClose_Click" />
                                 </MenuFlyout>
                             </Button.Flyout>
                             <FontIcon x:Name="MiniMoreIcon" FontSize="{StaticResource KoukeiTransportGlyphSize}" Glyph="&#xE712;" />

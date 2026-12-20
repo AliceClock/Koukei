@@ -11,6 +11,9 @@ public sealed class VideoThumbnailService(
         thumbnailGenerator ?? throw new ArgumentNullException(nameof(thumbnailGenerator));
     private readonly MpvSeekPreviewThumbnailGenerator _seekPreviewGenerator = new();
 
+    internal Task<string?> CreatePosterAsync(string file, string path, SdrMapping mapping, CancellationToken token) =>
+        _thumbnailGenerator.CreateAsync(file, path, null, LibraryThumbnailMaximumDimension, mapping, token);
+
     public Task<string?> CreateVideoThumbnailAsync(
         string filePath,
         string outputPath,

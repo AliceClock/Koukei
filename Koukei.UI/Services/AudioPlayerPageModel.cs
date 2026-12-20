@@ -8,117 +8,210 @@ using Koukei.Application.Models;
 
 namespace Koukei.UI.Services;
 
-/// <summary>File-scoped library and lyrics operations. No playback clock or engine ownership.</summary>
+/// <summary>Track-scoped lyrics and calibration. The playback clock belongs to the session.</summary>
 internal sealed class AudioPlayerPageModel(AudioLyricsPreferenceStore preferences) : IDisposable
 {
     private CancellationTokenSource? _load;
-    private CancellationTokenSource? _lyricsLoad;
-    private long _generation;
-    private bool _saving;
     private string? _embeddedLyrics;
     private string? _linkedLyricsPath;
+    private bool _savingTiming, _changingSource;
     public event EventHandler? Changed;
     public string? Path { get; private set; }
+    public CueTrack? Cue { get; private set; }
+    public string? SidecarPath { get; private set; }
+    public bool HasEmbedded => !string.IsNullOrWhiteSpace(_embeddedLyrics);
     public AudioLyricsPreferences Preferences { get; private set; } = new();
     public AudioLyricsDocument Lyrics { get; private set; } = AudioLyricsDocument.Empty;
     public bool IsLoading { get; private set; }
-    public bool IsSaving => _saving;
+    public bool IsSaving => _savingTiming || _changingSource;
     public string? ErrorKey { get; private set; }
     public string? ErrorDetail { get; private set; }
-    public long Generation => _generation;
+    public long Generation { get; private set; }
 
-    public async Task LoadAsync(string? audioPath, string? embeddedLyrics, string? linkedLyricsPath)
+    public Task LoadAsync(string? audioPath, string? embeddedLyrics, string? linkedLyricsPath, CueTrack? cue = null)
     {
-        _load?.Cancel();
-        _lyricsLoad?.Cancel();
-        using var cancellation = new CancellationTokenSource();
-        _load = cancellation;
-        var generation = ++_generation;
+        Generation++;
         Path = audioPath;
+        Cue = cue;
         _embeddedLyrics = embeddedLyrics;
         _linkedLyricsPath = linkedLyricsPath;
-        Preferences = new(); Lyrics = AudioLyricsDocument.Empty;
-        ErrorKey = ErrorDetail = null;
+        _changingSource = _savingTiming = false;
+        Preferences = new();
+        Lyrics = AudioLyricsDocument.Empty;
+        SidecarPath = null;
+        return ReadAsync(readPreferences: true);
+    }
+
+    // Gapless transitions can publish a title before the embedded tags arrive.
+    public Task UpdateEmbeddedAsync(string? lyrics)
+    {
+        if (_embeddedLyrics == lyrics) return Task.CompletedTask;
+        _embeddedLyrics = lyrics;
+        return !IsLoading && !_changingSource && SidecarPath is null && Preferences.PreferredLyricsPath is null &&
+            Preferences.Source != AudioLyricsSource.Sidecar ? ReloadAsync() : Task.CompletedTask;
+    }
+
+    public Task ReloadAsync() => ReadAsync(readPreferences: false);
+
+    private async Task ReadAsync(bool readPreferences)
+    {
+        _load?.Cancel();
+        using var cancellation = new CancellationTokenSource();
+        _load = cancellation;
+        var token = cancellation.Token;
         IsLoading = Path is not null;
+        ErrorKey = ErrorDetail = null;
         Changed?.Invoke(this, EventArgs.Empty);
-        if (Path is null) { IsLoading = false; _load = null; return; }
         try
         {
-            var value = await preferences.GetAsync(Path, cancellation.Token);
-            if (generation != _generation) return;
-            Preferences = value;
-            await ReloadAsync();
+            if (Path is null) return;
+            if (readPreferences)
+            {
+                try
+                {
+                    var value = await preferences.GetAsync(Path, Cue, token);
+                    token.ThrowIfCancellationRequested();
+                    Preferences = value;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
+                {
+                    // Damaged preferences should not hide a usable automatic source.
+                    Fail("PreferencesReadError", ex);
+                }
+            }
+            var result = await ResolveAsync(Preferences, token);
+            token.ThrowIfCancellationRequested();
+            (Lyrics, SidecarPath) = result;
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception ex) { if (generation == _generation) Fail("PreferencesReadError", ex); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { if (!token.IsCancellationRequested) ReadFailed(ex); }
         finally
         {
-            if (generation == _generation) { IsLoading = false; Changed?.Invoke(this, EventArgs.Empty); }
-            if (ReferenceEquals(_load, cancellation)) _load = null;
+            if (_load == cancellation)
+            {
+                _load = null;
+                IsLoading = false;
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 
-    public async Task ReloadAsync()
+    private async Task<(AudioLyricsDocument Document, string? Path)> ResolveAsync(AudioLyricsPreferences value,
+        CancellationToken token, string? overridePath = null, AudioLyricsEncoding encoding = AudioLyricsEncoding.Auto)
     {
-        if (Path is null) return;
-        _lyricsLoad?.Cancel();
-        using var cancellation = new CancellationTokenSource();
-        _lyricsLoad = cancellation;
-        var generation = _generation;
-        IsLoading = true; ErrorKey = ErrorDetail = null;
+        var path = Path!;
+        var cue = Cue;
+        var linked = _linkedLyricsPath;
+        var source = value.PreferredLyricsPath is not null ? AudioLyricsSource.Sidecar : value.Source;
+        Task<AudioLyricsEncoding> GetEncoding(string file, CancellationToken ct) =>
+            string.Equals(file, overridePath, StringComparison.OrdinalIgnoreCase)
+                ? Task.FromResult(encoding) : preferences.GetEncodingAsync(file, ct);
+        while (true)
+        {
+            var embedded = _embeddedLyrics;
+            var result = await Task.Run(() => TrackLyrics.LoadAsync(path, cue, embedded, linked, source,
+                value.PreferredLyricsPath, AudioLyricsEncoding.Auto, token, GetEncoding), token);
+            token.ThrowIfCancellationRequested();
+            if (result.Path is not null || embedded == _embeddedLyrics) return result;
+        }
+    }
+
+    public async Task ChangeSourceAsync(AudioLyricsPreferences value, long generation,
+        string? encodingPath = null, AudioLyricsEncoding encoding = AudioLyricsEncoding.Auto)
+    {
+        if (generation != Generation || Path is null || IsLoading || IsSaving) return;
+        _changingSource = true;
+        Changed?.Invoke(this, EventArgs.Empty);
+        var saving = false;
+        try
+        {
+            var result = await ResolveAsync(value, CancellationToken.None, encodingPath, encoding);
+            if (generation != Generation) return;
+            if (value.Source == AudioLyricsSource.Embedded && result.Document.Lines.Count == 0)
+                throw new InvalidDataException();
+            if (encodingPath != null && !string.Equals(result.Path, encodingPath, StringComparison.OrdinalIgnoreCase))
+            {
+                // Optional companions normally fail silently. An explicit encoding change must validate them.
+                if (!result.Document.IsSynchronized || !new[] { ".zh.lrc", ".romaji.lrc", ".roma.lrc" }.Any(ext =>
+                        string.Equals(encodingPath, System.IO.Path.ChangeExtension(result.Path ?? Path, ext), StringComparison.OrdinalIgnoreCase)) ||
+                    !(await AudioLyricsLoader.LoadSelectedAsync(encodingPath, encoding)).IsSynchronized)
+                    throw new InvalidDataException();
+                if (generation != Generation) return;
+            }
+            var embedded = _embeddedLyrics;
+            saving = true;
+            if (encodingPath == null) await preferences.SaveAsync(Path, value, Cue);
+            else await preferences.SaveEncodingAsync(encodingPath, encoding);
+            if (generation != Generation) return;
+            Preferences = value;
+            (Lyrics, SidecarPath) = result;
+            ErrorKey = ErrorDetail = null;
+            if (SidecarPath is null && embedded != _embeddedLyrics) await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            if (generation != Generation) return;
+            if (saving) Fail("LyricsSaveError", ex);
+            else ReadFailed(ex);
+        }
+        finally
+        {
+            if (generation == Generation)
+            {
+                _changingSource = false;
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+        }
+    }
+
+    // Apply keyboard nudges immediately. Only the latest pending correction needs another disk write.
+    public async Task SetTimingAsync(int offsetMilliseconds, double rate)
+    {
+        if (Path is null || IsLoading || _changingSource || !Lyrics.IsSynchronized) return;
+        var generation = Generation;
+        var saved = Preferences;
+        Preferences = saved with { OffsetMilliseconds = offsetMilliseconds, Rate = rate };
+        if (_savingTiming) { Changed?.Invoke(this, EventArgs.Empty); return; }
+        _savingTiming = true;
+        ErrorKey = ErrorDetail = null;
         Changed?.Invoke(this, EventArgs.Empty);
         try
         {
-            var document = Preferences.PreferredLyricsPath is { } selected
-                ? await AudioLyricsLoader.LoadSelectedAsync(selected, cancellation.Token)
-                : await AudioLyricsLoader.LoadAsync(Path, _embeddedLyrics, _linkedLyricsPath, cancellation.Token);
-            if (generation != _generation || cancellation.IsCancellationRequested) return;
-            Lyrics = document;
+            while (generation == Generation && Preferences != saved)
+            {
+                var next = Preferences;
+                await preferences.SaveAsync(Path, next, Cue);
+                saved = next;
+            }
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (generation == _generation && !cancellation.IsCancellationRequested)
+            if (generation == Generation)
             {
-                Lyrics = AudioLyricsDocument.Empty;
-                Fail(ex is FileNotFoundException or DirectoryNotFoundException ? "LyricsMissing" : "LyricsReadError", ex);
+                Preferences = saved;
+                Fail("LyricsSaveError", ex);
             }
         }
         finally
         {
-            if (ReferenceEquals(_lyricsLoad, cancellation))
-            { _lyricsLoad = null; IsLoading = false; Changed?.Invoke(this, EventArgs.Empty); }
+            if (generation == Generation)
+            {
+                _savingTiming = false;
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 
-    public async Task SaveAsync(AudioLyricsPreferences value, long generation)
-    {
-        if (generation != _generation || Path is null || _saving) return;
-        var path = Path;
-        _saving = true;
-        Changed?.Invoke(this, EventArgs.Empty);
-        try
-        {
-            if (value.PreferredLyricsPath is { } selected && selected != Preferences.PreferredLyricsPath)
-                await AudioLyricsLoader.LoadSelectedAsync(selected);
-            if (generation != _generation) return;
-            await preferences.SaveAsync(path, value);
-            if (generation != _generation) return;
-            var sourceChanged = value.PreferredLyricsPath != Preferences.PreferredLyricsPath;
-            Preferences = value;
-            ErrorKey = ErrorDetail = null;
-            if (sourceChanged) await ReloadAsync();
-        }
-        catch (Exception ex) { if (generation == _generation) Fail("LyricsSaveError", ex); }
-        finally { _saving = false; Changed?.Invoke(this, EventArgs.Empty); }
-    }
+    private void ReadFailed(Exception error) =>
+        Fail(error is FileNotFoundException or DirectoryNotFoundException ? "LyricsMissing" : "LyricsReadError", error);
 
     private void Fail(string key, Exception error) { ErrorKey = key; ErrorDetail = error.Message; }
+
     public void Dispose()
     {
-        _generation++;
-        _load?.Cancel(); _lyricsLoad?.Cancel();
-        _load = _lyricsLoad = null;
+        Generation++;
+        _load?.Cancel();
+        _load = null;
         Changed = null;
     }
 }

@@ -35,6 +35,7 @@ public sealed class MpvAudioMetadataService : IAudioMetadataService
             .Select(static stream => stream.AttachedPicture)
             .FirstOrDefault(static picture => picture is { Length: > 0 });
 
+        var dsdRate = DsdAudio.SourceRate(audio.CodecName, audio.SampleRate);
         return new AudioFileMetadata(
             mediaInfo.FilePath,
             GetTag(mediaInfo.Tags, "title")
@@ -47,8 +48,8 @@ public sealed class MpvAudioMetadataService : IAudioMetadataService
             mediaInfo.ContainerFormat,
             audio.CodecName,
             audio.ChannelCount,
-            audio.SampleRate,
-            audio.BitsPerSample,
+            dsdRate ?? audio.SampleRate,
+            dsdRate.HasValue ? 1 : audio.BitsPerSample,
             audio.BitRate ?? mediaInfo.BitRate,
             albumArt,
             GetLyricsTag(audio.Tags) ?? GetLyricsTag(mediaInfo.Tags));

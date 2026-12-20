@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Koukei.Application" />
+    <InternalsVisibleTo Include="Koukei" />
+    <InternalsVisibleTo Include="Koukei.UI" />
     <InternalsVisibleTo Include="Koukei.Application.Tests" />
     <ProjectReference Include="..\Koukei.Mpv\Koukei.Mpv.csproj" />
   </ItemGroup>

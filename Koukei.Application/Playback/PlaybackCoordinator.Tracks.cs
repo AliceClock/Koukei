@@ -7,11 +7,49 @@ public sealed partial class PlaybackCoordinator
 {
     private readonly IVideoPreferences? _videoPreferences;
 
+    private VideoPreferences ReadSeries(PlaybackQueueEntry item) =>
+        item.RequestId is null && Options.TrackSelection.RememberSeries && _videoPreferences != null &&
+        LocalMediaFiles.SeriesKey(item.FilePath) is { } key ? _videoPreferences.Read(key) : new();
+
+    private void RememberSeries(Guid session, VideoTrackType type, VideoTrackInfo? track, VideoTrackInfo? secondary = null)
+    {
+        if (!Options.TrackSelection.RememberSeries || _videoPreferences == null) return;
+        PlaybackQueueEntry? item;
+        lock (_queueLock) item = _activeVideoSessionId == session ? _queue.Current : null;
+        if (item is not { RequestId: null, Network: null } || LocalMediaFiles.SeriesKey(item.FilePath) is not { } key) return;
+        var previous = _videoPreferences.Read(key);
+        var hint = track == null ? null : TrackLanguage.Identity(track, item.FilePath);
+        _videoPreferences.Save(key, type == VideoTrackType.Audio
+            ? previous with { SeriesAudio = hint }
+            : previous with { SeriesSubtitle = hint, SubtitlesOff = track == null,
+                SeriesSecondary = secondary == null ? null : TrackLanguage.Identity(secondary, item.FilePath) });
+    }
+
+    private string? CurrentVideoKey(Guid session)
+    {
+        lock (_queueLock)
+            return session != Guid.Empty && session == _activeVideoSessionId ? _queue.Current?.FilePath : null;
+    }
+
+    internal VideoPreferences SubtitlePositions(Guid session) =>
+        CurrentVideoKey(session) is { } file ? _videoPreferences?.Read(file) ?? new() : new();
+
+    internal void RememberSubtitlePosition(Guid session, bool secondary, int? position, int? horizontal = null, bool keepVertical = false)
+    {
+        if (_videoPreferences == null || CurrentVideoKey(session) is not { } file) return;
+        var previous = _videoPreferences.Read(file);
+        var next = secondary
+            ? previous with { SecondaryPosition = position ?? 0, SecondaryHorizontal = horizontal ?? previous.SecondaryHorizontal }
+            : previous with { PrimaryPosition = keepVertical ? previous.PrimaryPosition : position,
+                PrimaryHorizontal = horizontal ?? previous.PrimaryHorizontal };
+        if (previous != next) _videoPreferences.Save(file, next);
+    }
+
     private void RememberVideo(Guid sessionId, Func<VideoPreferences, VideoPreferences> change)
     {
         PlaybackQueueEntry? item;
         lock (_queueLock) item = _activeVideoSessionId == sessionId ? _queue.Current : null;
-        if (item is not { RequestId: null } || _videoPreferences is null) return;
+        if (item is not { RequestId: null, Network: null } || _videoPreferences is null) return;
         _videoPreferences.Save(item.FilePath, change(_videoPreferences.Read(item.FilePath)));
     }
 
@@ -32,23 +70,114 @@ public sealed partial class PlaybackCoordinator
             }
             else
             {
-                if (external is not null) await _videoPlaybackService.AddSubtitleTrackAsync(external, select: true, token);
+                if (track is null && external is null && _videoPlaybackService is IVideoTools tools)
+                {
+                    var state = await _videoPlaybackService.GetPlaybackStateAsync(token);
+                    await tools.SetSubtitlesAsync(sessionId, new(null, null, state.SubtitleDelay, 0, 0), token);
+                }
+                else if (external is not null) await _videoPlaybackService.AddSubtitleTrackAsync(external, select: true, token);
                 else await _videoPlaybackService.SelectSubtitleTrackAsync(track?.Id, token);
                 RememberVideo(sessionId, prefs => prefs with
                 {
                     SubtitleIndex = path is null ? track?.FfIndex : null, SubtitlePath = path,
-                    SubtitlesOff = track is null && external is null
+                    SubtitlesOff = track is null && external is null,
+                    SecondaryIndex = track is null && external is null ? null : prefs.SecondaryIndex,
+                    SecondaryPath = track is null && external is null ? null : prefs.SecondaryPath
                 });
             }
+            if (external != null && Options.TrackSelection.RememberSeries)
+                track = (await _videoPlaybackService.GetTracksAsync(token)).FirstOrDefault(t =>
+                    t.Type == type && t.ExternalPath is { } path && IsSameMediaPath(path, external))
+                    ?? new(0, type, null, null, null, true, ExternalPath: external);
+            RememberSeries(sessionId, type, track);
         }
         finally { _playbackGate.Release(); }
+    }
+
+    public Task ConfigureSubtitlesAsync(Guid session, SubtitlePair pair, string? external = null,
+        CancellationToken token = default) => ControlCurrentAsync(session, async snapshot =>
+    {
+        if (snapshot.Video == null || _videoPlaybackService is not IVideoTools tools) return;
+        var tracks = await _videoPlaybackService.GetTracksAsync(token);
+        if (external != null)
+        {
+            var added = FindSubtitle(tracks, null, external);
+            if (added == null)
+            {
+                await _videoPlaybackService.AddSubtitleTrackAsync(external, select: false, token);
+                tracks = await _videoPlaybackService.GetTracksAsync(token);
+                added = FindSubtitle(tracks, null, external);
+            }
+            if (added == null || added.Id == pair.Primary) throw new InvalidOperationException("Invalid secondary subtitle.");
+            pair = pair with { Secondary = added.Id };
+        }
+        var primary = tracks.Single(t => t.Type == VideoTrackType.Subtitle && t.Id == pair.Primary);
+        var secondary = tracks.SingleOrDefault(t => t.Type == VideoTrackType.Subtitle && t.Id == pair.Secondary);
+        if (pair.Secondary != null && secondary == null) throw new InvalidOperationException("Subtitle no longer available.");
+        await tools.SetSubtitlesAsync(session, pair, token);
+        RememberVideo(session, prefs => prefs with
+        {
+            SubtitlesOff = false, SubtitleIndex = primary.ExternalPath == null ? primary.FfIndex : null,
+            SubtitlePath = primary.ExternalPath, SubtitleDelay = pair.PrimaryDelay,
+            SecondaryIndex = secondary?.ExternalPath == null ? secondary?.FfIndex : null,
+            SecondaryPath = secondary?.ExternalPath, SecondaryDelay = pair.SecondaryDelay,
+            SecondaryPosition = pair.SecondaryPosition
+        });
+        RememberSeries(session, VideoTrackType.Subtitle, primary, secondary);
+    }, token);
+
+    private static VideoTrackInfo? FindSubtitle(IReadOnlyList<VideoTrackInfo> tracks, int? index, string? path) =>
+        tracks.FirstOrDefault(t => t.Type == VideoTrackType.Subtitle && (path != null
+            ? t.ExternalPath != null && IsSameMediaPath(t.ExternalPath, path)
+            : index.HasValue && t.ExternalPath == null && t.FfIndex == index));
+
+    private async Task RestoreSecondaryAsync(PlaybackQueueEntry item, VideoPreferences prefs, RecoverySnapshot? recovery,
+        CancellationToken token)
+    {
+        if (_videoPlaybackService is not IVideoTools tools) return;
+        var saved = recovery?.Tracks.FirstOrDefault(t => t.IsSecondary);
+        if (recovery != null && saved == null) return;
+        var path = saved == null ? prefs.SecondaryPath : saved.ExternalPath;
+        var index = saved == null ? prefs.SecondaryIndex : saved.FfIndex;
+        if (path == null && index == null && prefs.SeriesSecondary == null) return;
+        try
+        {
+            var tracks = await _videoPlaybackService.GetTracksAsync(token);
+            var primary = tracks.FirstOrDefault(t => t.Type == VideoTrackType.Subtitle && t.IsSelected && !t.IsSecondary);
+            if (primary == null) return;
+            var secondary = FindSubtitle(tracks, index, path);
+            if (path == null && index == null && prefs.SeriesSecondary != null)
+            {
+                secondary = TrackLanguage.Select(tracks.Where(t => t.Id != primary.Id), VideoTrackType.Subtitle,
+                    Options, item.FilePath, prefs.SeriesSecondary, matchOnly: true);
+                if (secondary == null) return;
+            }
+            if (secondary == null && path != null && File.Exists(path))
+            {
+                await _videoPlaybackService.AddSubtitleTrackAsync(path, select: false, token);
+                secondary = FindSubtitle(await _videoPlaybackService.GetTracksAsync(token), null, path);
+            }
+            if (secondary != null && secondary.Id != primary.Id)
+            {
+                await tools.SetSubtitlesAsync(_videoPlaybackService.SessionId, new(primary.Id, secondary.Id,
+                    primary.SubtitleDelay, saved?.SubtitleDelay ?? prefs.SecondaryDelay,
+                    saved?.SubtitlePosition ?? prefs.SecondaryPosition), token);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Debug.WriteLine($"Secondary subtitle unavailable: {ex.Message}");
+        }
+        RaiseTrackSelectionFallback(item, TrackSelectionFallbackKind.Subtitle);
     }
 
     private async Task<bool> TryLoadLinkedSubtitleAsync(
         PlaybackQueueEntry item,
         CancellationToken cancellationToken)
     {
-        var automaticSubtitlePaths = Options.AutoSubtitles ? VideoSubtitleSidecar.FindMatches(item.FilePath) : [];
+        var automaticSubtitlePaths = item.Network == null && Options.AutoSubtitles
+            ? VideoSubtitleSidecar.FindMatches(item.FilePath, Options.TrackSelection.ScanFolders) : [];
         var preferredLoaded = false;
         var availableSubtitlePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var subtitlePath in automaticSubtitlePaths)
@@ -119,13 +248,12 @@ public sealed partial class PlaybackCoordinator
     /// default selection and playback remains uninterrupted.
     /// </summary>
     private async Task ApplyRequestedTrackSelectionAsync(
-        PlaybackQueueEntry item, bool attached, string? audioPath, CancellationToken cancellationToken)
+        PlaybackQueueEntry item, bool attached, VideoPreferences prefs, CancellationToken cancellationToken)
     {
         var options = Options;
+        var audioPath = prefs.AudioPath;
         var explicitSubtitle = item.PreferredSubtitleFfIndex is not null || !string.IsNullOrEmpty(item.PreferredAttachmentPath);
-        var off = item.DisableSubtitles || (!explicitSubtitle && options.SubtitleMode == 2);
-        if (!explicitSubtitle && !off && item.PreferredAudioFfIndex is null && audioPath is null &&
-            string.IsNullOrEmpty(options.AudioLanguage) && options.SubtitleMode != 1) return;
+        var off = item.DisableSubtitles || (!explicitSubtitle && options.SubtitleMode == 2 && prefs.SeriesSubtitle == null);
 
         try
         {
@@ -138,9 +266,12 @@ public sealed partial class PlaybackCoordinator
             else
             {
                 var audio = item.PreferredAudioFfIndex is { } ai
-                    ? tracks.FirstOrDefault(t => t.Type == VideoTrackType.Audio && t.FfIndex == ai)
-                    : TrackLanguage.Find(tracks, VideoTrackType.Audio, options.AudioLanguage);
-                if (audio is not null) await _videoPlaybackService.SelectAudioTrackAsync(audio.Id, cancellationToken);
+                    ? tracks.FirstOrDefault(t => t.Type == VideoTrackType.Audio && t.ExternalPath == null && t.FfIndex == ai)
+                    : TrackLanguage.Select(tracks, VideoTrackType.Audio, options, item.FilePath, prefs.SeriesAudio);
+                if (audio is not null)
+                {
+                    if (!audio.IsSelected) await _videoPlaybackService.SelectAudioTrackAsync(audio.Id, cancellationToken);
+                }
                 else if (item.PreferredAudioFfIndex is not null) RaiseTrackSelectionFallback(item, TrackSelectionFallbackKind.Audio);
             }
 
@@ -152,13 +283,20 @@ public sealed partial class PlaybackCoordinator
             var subtitles = tracks.Where(t => t.Type == VideoTrackType.Subtitle).ToArray();
             // Only allow the last external track fallback after that exact file loaded successfully.
             var subtitle = item.PreferredSubtitleFfIndex is { } si
-                ? subtitles.FirstOrDefault(t => t.FfIndex == si)
+                ? FindSubtitle(subtitles, si, null)
                 : explicitSubtitle
                     ? subtitles.FirstOrDefault(t => t.ExternalPath is { } path && IsSameMediaPath(path, item.PreferredAttachmentPath!))
                         ?? (attached ? subtitles.LastOrDefault(t => t.ExternalPath is null && t.FfIndex is null) : null)
-                    : options.SubtitleMode == 1 ? TrackLanguage.Find(subtitles, VideoTrackType.Subtitle, options.SubtitleLanguage) : null;
-            if (subtitle is not null) await _videoPlaybackService.SelectSubtitleTrackAsync(subtitle.Id, cancellationToken);
+                    : TrackLanguage.Select(subtitles, VideoTrackType.Subtitle, options, item.FilePath, prefs.SeriesSubtitle,
+                        matchOnly: options.SubtitleMode == 2);
+            if (subtitle is not null)
+            {
+                if (!subtitle.IsSelected || subtitle.IsSecondary)
+                    await _videoPlaybackService.SelectSubtitleTrackAsync(subtitle.Id, cancellationToken);
+            }
             else if (explicitSubtitle) RaiseTrackSelectionFallback(item, TrackSelectionFallbackKind.Subtitle);
+            else if ((options.SubtitleMode == 2 || !options.TrackSelection.ForcedFallback) && subtitles.Any(t => t.IsSelected))
+                await _videoPlaybackService.SelectSubtitleTrackAsync(null, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

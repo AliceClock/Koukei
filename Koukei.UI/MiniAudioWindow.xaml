@@ -1,0 +1,101 @@
+<Window
+    x:Class="Koukei.UI.MiniAudioWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Koukei.UI.Controls"
+    xmlns:helpers="using:Koukei.UI.Helpers">
+    <Window.SystemBackdrop><MicaBackdrop /></Window.SystemBackdrop>
+    <Grid x:Name="Root" Background="{ThemeResource KoukeiCanvasBrush}" PreviewKeyDown="Root_PreviewKeyDown">
+        <Border x:Name="CanvasFallback" Background="{ThemeResource KoukeiCanvasFallbackBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
+        <Grid x:Name="Body" VerticalAlignment="Top" Padding="{StaticResource KoukeiMiniAudioPadding}" SizeChanged="Body_SizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid x:Name="Identity" ColumnSpacing="{StaticResource KoukeiSpace12}" Margin="0,0,8,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Width="{StaticResource KoukeiMiniPlayerArtworkSize}" Height="{StaticResource KoukeiMiniPlayerArtworkSize}"
+                            VerticalAlignment="Center" CornerRadius="{StaticResource KoukeiRadiusControl}"
+                            helpers:RoundedClip.CornerRadius="{StaticResource KoukeiRadiusControl}">
+                        <controls:ArtworkPlaceholder x:Name="Cover" CornerRadius="{StaticResource KoukeiRadiusControl}"
+                                                     AutomationProperties.AccessibilityView="Raw"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource KoukeiSpace4}">
+                        <TextBlock x:Name="Track" Style="{StaticResource KoukeiCurrentTitleTextStyle}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                        <TextBlock x:Name="Artist" Style="{StaticResource KoukeiReadingTextStyle}" Foreground="{ThemeResource KoukeiTextSecondaryBrush}"
+                                   TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                    </StackPanel>
+                </Grid>
+                <Button x:Name="QuickMenu" Grid.Column="1" Style="{StaticResource KoukeiIconButtonStyle}" Click="QuickMenu_Click"
+                        AutomationProperties.AutomationId="MiniAudioMenu">
+                    <FontIcon Glyph="&#xE712;"/>
+                </Button>
+                <ToggleButton x:Name="Pin" Grid.Column="2" Style="{StaticResource KoukeiToggleIconButtonStyle}" Click="Pin_Click"
+                              AutomationProperties.AutomationId="MiniAudioPin">
+                    <FontIcon x:Name="PinIcon" Glyph="&#xE718;"/>
+                </ToggleButton>
+                <Button x:Name="Expand" Grid.Column="3" Style="{StaticResource KoukeiIconButtonStyle}" Click="Expand_Click"
+                        AutomationProperties.AutomationId="MiniAudioExpand">
+                    <FontIcon Glyph="&#xE8A7;"/>
+                </Button>
+                <Button x:Name="Dismiss" Grid.Column="4" Style="{StaticResource KoukeiIconButtonStyle}" Click="Dismiss_Click"
+                        AutomationProperties.AutomationId="MiniAudioClose">
+                    <FontIcon Glyph="&#xE711;"/>
+                </Button>
+            </Grid>
+            <Grid Grid.Row="1" ColumnSpacing="{StaticResource KoukeiSpace12}">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="Elapsed" Style="{StaticResource KoukeiTimeCodeTextStyle}" VerticalAlignment="Center"/>
+                <controls:PlayerSeekBar x:Name="Timeline" Grid.Column="1" ProgressBrush="{ThemeResource KoukeiTimelineProgressBrush}"
+                    AutomationProperties.AutomationId="MiniAudioSeek" SeekStarted="Seek_Started" SeekCompleted="Seek_Completed"
+                    SeekCanceled="Seek_Canceled" ValueChanged="Seek_ValueChanged"/>
+                <TextBlock x:Name="Total" Grid.Column="2" Style="{StaticResource KoukeiTimeCodeTextStyle}" VerticalAlignment="Center"
+                           SizeChanged="Total_SizeChanged"/>
+            </Grid>
+            <Grid Grid.Row="2">
+                <ToggleButton x:Name="Lyrics" HorizontalAlignment="Left" Style="{StaticResource KoukeiToggleIconButtonStyle}"
+                              AutomationProperties.AutomationId="MiniAudioDesktopLyrics" Click="Lyrics_Click">
+                    <FontIcon Glyph="&#xE8BD;"/>
+                </ToggleButton>
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource KoukeiSpace12}" HorizontalAlignment="Center">
+                    <Button x:Name="Previous" Style="{StaticResource KoukeiIconButtonStyle}" Click="Previous_Click"
+                            AutomationProperties.AutomationId="MiniAudioPrevious">
+                        <FontIcon Glyph="&#xF8AC;"/>
+                    </Button>
+                    <Button x:Name="Play" Style="{StaticResource KoukeiPrimaryPlaybackButtonStyle}" Click="Play_Click"
+                            AutomationProperties.AutomationId="MiniAudioPlay">
+                        <FontIcon x:Name="PlayGlyph" Glyph="&#xF5B0;" FontSize="{StaticResource KoukeiTransportGlyphSize}"/>
+                    </Button>
+                    <Button x:Name="Next" Style="{StaticResource KoukeiIconButtonStyle}" Click="Next_Click"
+                            AutomationProperties.AutomationId="MiniAudioNext">
+                        <FontIcon Glyph="&#xF8AD;"/>
+                    </Button>
+                </StackPanel>
+                <Button x:Name="Volume" HorizontalAlignment="Right" Style="{StaticResource KoukeiIconButtonStyle}"
+                        AutomationProperties.AutomationId="MiniAudioVolume">
+                    <FontIcon x:Name="VolumeGlyph" Glyph="&#xE767;"/>
+                    <Button.Flyout>
+                        <Flyout FlyoutPresenterStyle="{StaticResource KoukeiFloatingPresenterStyle}">
+                            <Grid Width="{StaticResource KoukeiAudioVolumeFlyoutWidth}" ColumnSpacing="{StaticResource KoukeiSpace8}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Button x:Name="Mute" Click="Mute_Click" Style="{StaticResource KoukeiIconButtonStyle}">
+                                    <FontIcon x:Name="MuteGlyph" Glyph="&#xE767;"/>
+                                </Button>
+                                <Slider x:Name="VolumeSlider" Grid.Column="1" Maximum="100" ValueChanged="Volume_Changed"/>
+                            </Grid>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using System;
 using System.Diagnostics;
 using System.Threading;
@@ -87,7 +88,7 @@ public sealed partial class VideoPlayerView
                     if (NativeWindowEffects.IsForegroundWindow(_hwnd))
                     {
                         NativeWindowEffects.StopTaskbarFlash(_hwnd);
-                        FocusPlayerSurface();
+                        FocusAfterActivation();
                     }
                     continue;
                 }
@@ -96,7 +97,7 @@ public sealed partial class VideoPlayerView
                 // the video is still loading, the late request must leave the tile in place.
                 if (!windowShowRequested)
                 {
-                    if (!_isMiniMode)
+                    if (!_isMiniMode && !_isFullScreen && !_isPictureInPicture)
                     {
                         AttachToHost();
                     }
@@ -107,7 +108,7 @@ public sealed partial class VideoPlayerView
                 if (NativeWindowEffects.IsForegroundWindow(_hwnd))
                 {
                     NativeWindowEffects.StopTaskbarFlash(_hwnd);
-                    FocusPlayerSurface();
+                    FocusAfterActivation();
                     continue;
                 }
 
@@ -119,7 +120,7 @@ public sealed partial class VideoPlayerView
                 if (NativeWindowEffects.BringToFront(_hwnd))
                 {
                     NativeWindowEffects.StopTaskbarFlash(_hwnd);
-                    FocusPlayerSurface();
+                    FocusAfterActivation();
                 }
             }
 
@@ -133,7 +134,7 @@ public sealed partial class VideoPlayerView
             if (NativeWindowEffects.IsForegroundWindow(_hwnd))
             {
                 NativeWindowEffects.StopTaskbarFlash(_hwnd);
-                FocusPlayerSurface();
+                FocusAfterActivation();
             }
             else
             {
@@ -182,40 +183,96 @@ public sealed partial class VideoPlayerView
         await ExecutePlaybackCommandAsync(() => _player.SetAlwaysOnTopAsync(!_isAlwaysOnTop));
     }
 
-    private void PlayerWindow_Activated(object sender, WindowActivatedEventArgs args)
+    private void FocusAfterActivation()
     {
-        _isWindowActive = args.WindowActivationState != WindowActivationState.Deactivated;
+        // A late activation or foreground retry must not undo a keyboard navigation.
+        if (!HasActivePlayerInteraction && !Host.IsRestoringKeyboardFocus) FocusPlayerSurface();
+    }
+
+    private void PlayerWindow_Activated(object sender, WindowActivatedEventArgs args) =>
+        HandleWindowActivation(args.WindowActivationState);
+
+    private void HandleWindowActivation(WindowActivationState state)
+    {
+        _isWindowActive = state != WindowActivationState.Deactivated;
+        if (!_isWindowActive) CancelVideoClick();
+        UpdatePlaybackCursor();
         if (_isWindowActive)
         {
+            if (_minimizedForDisplayLoss) DispatcherQueue.TryEnqueue(RefreshRestoredInput);
+            ScheduleDisplayUpdate();
             var isForegroundRequestPending =
                 _foregroundActivationCancellation is not null;
             NativeWindowEffects.StopTaskbarFlash(_hwnd);
             NotifyPlayerInteraction();
             if (isForegroundRequestPending ||
-                args.WindowActivationState == WindowActivationState.CodeActivated)
+                state == WindowActivationState.CodeActivated)
             {
-                FocusPlayerSurface();
+                FocusAfterActivation();
             }
         }
         else
         {
             _isPointerOverControlBar = false;
             _isPointerOverTitleBarDragRegion = false;
-            HidePlayerChrome(cancelAutoHide: true);
+            SetPlayerChromeVisible(false);
         }
     }
 
     private async Task SetFullScreenAsync(bool isFullScreen)
     {
+        var video = _player as MpvVideoPlaybackService;
+        var session = _player.SessionId;
+        MpvVideoPlaybackService.DisplayPause? hold = null;
         try
         {
-            await _player.SetFullscreenAsync(isFullScreen);
+            // A full-screen presenter can synchronously block the old HDR output
+            // across several frame intervals. Keep the transport intent intact.
+            if (video?.ColorStatus.Hdr10 == true && _isFullScreen != isFullScreen && !_playbackState.IsPaused)
+                hold = await video.PauseForDisplayLossAsync(session);
+            if (_isClosing || _isClosed || _player.SessionId != session) return;
+            try { await _player.SetFullscreenAsync(isFullScreen); }
+            catch (Exception ex) { Debug.WriteLine($"Could not sync fullscreen state with mpv: {ex.Message}"); }
+            if (_isClosing || _isClosed || _player.SessionId != session) return;
+            if (isFullScreen && hold is { IsCurrent: true })
+            {
+                // Give the four independently animated overlays composition
+                // visuals during resize, before the first full-screen fade.
+                ElementCompositionPreview.GetElementVisual(ControlBar);
+                ElementCompositionPreview.GetElementVisual(TitleBarChrome);
+                ElementCompositionPreview.GetElementVisual(ChromeTopFade);
+                ElementCompositionPreview.GetElementVisual(ChromeBottomFade);
+            }
+            ApplyFullScreen(isFullScreen);
+            if (hold is { IsCurrent: true }) await WaitForPresenterFrameAsync(video!, hold);
         }
-        catch (Exception ex)
+        catch (Exception ex) { App.WriteStartupDiagnostic("Video presenter change failed.", ex); }
+        finally
         {
-            Debug.WriteLine($"Could not sync fullscreen state with mpv: {ex.Message}");
+            if (hold is { IsCurrent: true })
+                await ExecutePlaybackCommandAsync(hold.ResumeAsync);
         }
-        ApplyFullScreen(isFullScreen);
+    }
+
+    private async Task WaitForPresenterFrameAsync(MpvVideoPlaybackService video, MpvVideoPlaybackService.DisplayPause hold)
+    {
+        // A present queued before ResizeBuffers can finish on the old surface.
+        // Only count a redraw after the matching XAML resize batch has settled.
+        var deadline = Environment.TickCount64 + 250;
+        long? before = null;
+        while (hold.IsCurrent && !_isClosing && !_isClosed && Environment.TickCount64 < deadline)
+        {
+            if (_isCompositionResizeWorkerRunning || !IsCurrentVideoOutput(_boundVideoOutput) ||
+                !IsSamePixelSize(_lastCompositionPixelSize, GetCompositionPixelSize()))
+                before = null;
+            else if (before == null)
+            {
+                before = video.PresentedFrames;
+                if (!await hold.RedrawAsync()) return;
+            }
+            else if (video.PresentedFrames > before) return;
+            await Task.Delay(5);
+        }
     }
 
     private void PlayerWindow_WindowStateChanged(object? sender, VideoWindowStateChangedEventArgs args)
@@ -260,10 +317,11 @@ public sealed partial class VideoPlayerView
 
         if (isFullScreen && _isPictureInPicture)
         {
-            ExitPictureInPictureMode();
+            RestoreDesktopVideo();
         }
 
         _isFullScreen = isFullScreen;
+        UpdatePlaybackCursor();
         if (isFullScreen)
         {
             _fullScreenRestoreBounds = new RectInt32(
@@ -286,6 +344,9 @@ public sealed partial class VideoPlayerView
         ResizePlayerSurface();
         UpdateFullScreenButton(isFullScreen);
         FocusPlayerSurface();
+        // A presenter change is an interaction. Don't let the timer from
+        // startup fade the controls while the new presentation is settling.
+        if (isFullScreen) SchedulePlayerChromeAutoHide();
     }
 
     private void ApplyAlwaysOnTop(bool isAlwaysOnTop)
@@ -296,7 +357,7 @@ public sealed partial class VideoPlayerView
         }
 
         _isAlwaysOnTop = isAlwaysOnTop;
-        NativeWindowEffects.SetTopMost(_hwnd, isAlwaysOnTop);
+        if (!_usesD3D11Composition) NativeWindowEffects.SetTopMost(_hwnd, isAlwaysOnTop);
         if (isAlwaysOnTop)
         {
             EnterPictureInPictureMode();
@@ -365,7 +426,9 @@ public sealed partial class VideoPlayerView
         }
 
         var workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        AppWindow.MoveAndResize(GetPictureInPictureBounds(workArea));
+        var bounds = GetPictureInPictureBounds(workArea);
+        if (_usesD3D11Composition) MoveToDesktop(bounds);
+        else AppWindow.MoveAndResize(bounds);
         ResizePlayerSurface();
         FocusPlayerSurface();
     }
@@ -430,6 +493,12 @@ public sealed partial class VideoPlayerView
         }
 
         _isPictureInPicture = false;
+        if (_desktopVideo != null)
+        {
+            ReturnToMainWindow();
+            _restoreBounds = null;
+            if (_isClosed || _isClosing) return;
+        }
         if (_restoreBounds is { } restoreBounds)
         {
             ApplyTransparentTitleBarPresenter();
@@ -443,7 +512,7 @@ public sealed partial class VideoPlayerView
 
     private void ApplyTransparentTitleBarPresenter()
     {
-        if (!_isAttached || _isMiniMode)
+        if (!_isAttached || _isMiniMode || _isFullScreen)
         {
             return;
         }
@@ -463,7 +532,8 @@ public sealed partial class VideoPlayerView
 
     private void ApplyTransparentTitleBar()
     {
-        Host.UseTitleBar(TitleBarDragRegion);
+        if (_desktopVideo is { } desktop) desktop.SetTitleBar(TitleBarDragRegion);
+        else Host.UseTitleBar(TitleBarDragRegion);
         ApplyTitleBarButtonVisibility(_isPlayerChromeVisible);
     }
 
@@ -473,7 +543,10 @@ public sealed partial class VideoPlayerView
     /// </summary>
     private void ApplyTitleBarButtonVisibility(bool isVisible)
     {
-        if (!_isAttached || _isMiniMode || _playerPalette is not { } palette || !AppWindowTitleBar.IsCustomizationSupported())
+        // FullScreen has no caption buttons. The overlapped presenter restores
+        // their current palette when leaving full screen.
+        if (!_isAttached || _isMiniMode || _isFullScreen || _playerPalette is not { } palette ||
+            !AppWindowTitleBar.IsCustomizationSupported())
         {
             return;
         }
@@ -492,7 +565,13 @@ public sealed partial class VideoPlayerView
 
     private void PlayerWindow_AppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
+        CheckMinimizedState();
         PlaybackVisibilityChanged?.Invoke(this, EventArgs.Empty);
+        if (args.DidPositionChange || args.DidSizeChange || args.DidPresenterChange || args.DidVisibilityChange)
+        {
+            if (_minimizedForDisplayLoss) DispatcherQueue.TryEnqueue(RefreshRestoredInput);
+            ScheduleDisplayUpdate();
+        }
         if (args.DidSizeChange)
         {
             ResizePlayerSurface();

@@ -24,8 +24,14 @@ public sealed partial class VideoPlayerView : UserControl
     // In-window playback: the main window hosts this view and lends it the window-level services a
     // separate player window used to own (title, caption buttons, presenters, foreground).
     private static MainWindow Host => App.MainWindow ?? throw new InvalidOperationException("The main window is not available.");
-    private AppWindow AppWindow => Host.AppWindow;
+    private AppWindow AppWindow => (_desktopVideo ?? Host).AppWindow;
     private string Title { get; set; } = string.Empty;
+
+    internal static void ShowStreamFailure(Guid session, string message)
+    {
+        if (s_current is { } view && view._playbackState.SessionId == session && view.HasPlaybackFailure)
+            view.ShowPlaybackFailure(message);
+    }
 
     internal static bool ReportPlaybackError(Exception error)
     {
@@ -36,8 +42,8 @@ public sealed partial class VideoPlayerView : UserControl
 
     internal static event EventHandler? PlaybackVisibilityChanged;
     internal static bool IsVideoVisible => s_current is { _isClosed: false, _isClosing: false, _isAttached: true } view &&
-        App.MainWindow is { } host && host.IsShowingVideo(view) &&
-        host.AppWindow.IsVisible && host.AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        App.MainWindow is { } host && (view._desktopVideo != null || host.IsShowingVideo(view)) &&
+        view.AppWindow.IsVisible && view.AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
     private static readonly SemaphoreSlim s_videoOperationGate = new(1, 1);
 
     private readonly IVideoPlaybackService _player;
@@ -74,6 +80,7 @@ public sealed partial class VideoPlayerView : UserControl
         PlaybackCoordinator playbackCoordinator)
     {
         InitializeComponent();
+        VideoNetwork.GoLive += () => Host.ReturnToLive();
 
         _player = player;
         _thumbnailService = thumbnailService;
@@ -89,7 +96,17 @@ public sealed partial class VideoPlayerView : UserControl
         _player.PlaybackClosed += PlayerWindow_PlaybackClosed;
         _usesD3D11Composition = UseD3D11CompositionVideoOutput();
         _hwnd = WindowNative.GetWindowHandle(Host);
-        RootPanel.KeyDown += PlayerWindow_RootPanelKeyDown;
+        // The host may already be active when this view subscribes to Activated.
+        _isWindowActive = NativeWindowEffects.IsForegroundWindow(_hwnd);
+        _playerChromeTimer = DispatcherQueue.CreateTimer();
+        _playerChromeTimer.IsRepeating = false;
+        _playerChromeTimer.Interval = PlayerChromeAutoHideDelay;
+        _playerChromeTimer.Tick += PlayerChromeTimer_Tick;
+        // A pointer press can focus the UserControl itself. Its content grid
+        // only receives keys originating at the grid or below it.
+        _shortcutDispatcher = new(_shortcuts);
+        _shortcuts.Changed += ShortcutsChanged;
+        KeyDown += PlayerWindow_KeyDown;
         HookVideoVolumeSliderInput();
         _pauseBadgeTimer = DispatcherQueue.CreateTimer();
         _pauseBadgeTimer.Interval = TimeSpan.FromMilliseconds(480);
@@ -111,6 +128,7 @@ public sealed partial class VideoPlayerView : UserControl
         Title = GetPlayerResourceString("PlayerWindow_DefaultTitle", "Koukei Player");
         ApplyPlayerPalette();
         InitializePlayerAccessibility();
+        RefreshShortcutHints();
         ThemeHelper.ThemeChanged += PlayerWindow_ThemeChanged;
         SubscribeSystemAppearanceEvents();
         UpdateControlBarLayout(1120, 700);
@@ -119,6 +137,7 @@ public sealed partial class VideoPlayerView : UserControl
         Host.Activated += PlayerWindow_Activated;
         RefreshPlaybackQueue();
         _isPlaybackUiReady = true;
+        AttachVideoPreferences();
     }
 
     private void PlayerWindow_ThemeChanged(object? sender, AppThemeChangedEventArgs args) =>
@@ -225,10 +244,14 @@ public sealed partial class VideoPlayerView : UserControl
         UpdatePictureInPictureAccessibility(false);
     }
 
-    private static void SetPlayerElementDescription(FrameworkElement element, string description)
+    private void SetPlayerElementDescription(FrameworkElement element, string description, bool refreshHint = false)
     {
+        if (!refreshHint && AutomationProperties.GetName(element) == description &&
+            ToolTipService.GetToolTip(element) != null) return;
         AutomationProperties.SetName(element, description);
-        ToolTipService.SetToolTip(element, description);
+        var hint = AutomationProperties.GetAcceleratorKey(element);
+        ToolTipService.SetToolTip(element, string.IsNullOrEmpty(hint) ? description :
+            string.Format(_resourceLoader.GetString("ShortcutHint"), description, hint));
     }
 
     private string GetPlayerResourceString(string key, string fallback)

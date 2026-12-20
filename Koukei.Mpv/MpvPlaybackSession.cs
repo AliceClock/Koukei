@@ -19,6 +19,7 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
     private readonly MpvDiagnostics _diagnostics = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly MpvHandle _handle;
+    private DsdStreamProtocol? _dsd;
     private readonly Task _eventLoop;
     private long _nextCommand;
     private bool _closing;
@@ -40,7 +41,9 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
         {
             foreach (var option in options) Check(MpvNative.MpvSetOptionString(_handle, option.Key, option.Value));
             Check(MpvNative.MpvInitialize(_handle));
-            Check(MpvNative.MpvRequestLogMessages(_handle, "warn"));
+            // Native failure text can include complete signed URLs.
+            if (!options.TryGetValue("msg-level", out var messages) || messages != "all=no")
+                Check(MpvNative.MpvRequestLogMessages(_handle, "warn"));
             ulong observation = 0;
             foreach (var property in _observedProperties)
                 Check(MpvNative.MpvObserveProperty(_handle, ++observation, property, MpvFormat.String));
@@ -51,6 +54,15 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
     }
 
     public string? Read(string property) => _properties.TryGetValue(property, out var value) ? value : null;
+
+    internal void Register(DsdAlbum album)
+    {
+        lock (_nativeGate)
+        {
+            ObjectDisposedException.ThrowIf(_closing, this);
+            (_dsd ??= new DsdStreamProtocol(_handle)).Add(album);
+        }
+    }
 
     public async Task CommandAsync(CancellationToken cancellationToken = default, params string[] arguments)
     {
@@ -72,6 +84,12 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
                 lock (_nativeGate)
                     if (!_closing) MpvNative.MpvAbortAsyncCommand(_handle, id);
         }
+    }
+
+    internal void AdjustBuffer(NetworkStatus network, double position)
+    {
+        lock (_nativeGate)
+            if (!_closing) network.AdjustBuffer(_handle, position);
     }
 
     internal void RefreshProperties(ReadOnlySpan<string> names)
@@ -155,7 +173,12 @@ public sealed class MpvPlaybackSession : IMpvPlaybackSession
         _lifetime.Cancel();
         MpvNative.MpvWakeup(_handle);
         try { await _eventLoop.ConfigureAwait(false); }
-        finally { await Task.Run(() => MpvNative.MpvTerminateDestroy(_handle)).ConfigureAwait(false); _lifetime.Dispose(); }
+        finally
+        {
+            await Task.Run(() => MpvNative.MpvTerminateDestroy(_handle)).ConfigureAwait(false);
+            _dsd?.Dispose();
+            _lifetime.Dispose();
+        }
     }
     private static void Check(MpvError error)
     {

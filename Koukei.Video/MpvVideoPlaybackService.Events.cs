@@ -24,8 +24,23 @@ public sealed partial class MpvVideoPlaybackService
     private const ulong AudioDelayObservationId = 15;
     private const ulong SubtitleDelayObservationId = 16;
 
+    private const ulong CaptionObservation = 30;
+    private const ulong NetworkObservation = 100;
+    private long _networkUpdatedAt;
+
+    private string? NetworkProperty(string key)
+    {
+        // Cache properties are numbers and flags, not string-valued mpv nodes.
+        var pointer = MpvNative.MpvGetPropertyStringPointer(_handle, key);
+        if (pointer == IntPtr.Zero) return null;
+        try { return Marshal.PtrToStringUTF8(pointer); }
+        finally { MpvNative.MpvFree(pointer); }
+    }
+
     private void ObserveWindowStateProperties()
     {
+        for (var i = 0; i < NetworkMedia.Properties.Length; i++)
+            _ = MpvNative.MpvObserveProperty(_handle, NetworkObservation + (ulong)i, NetworkMedia.Properties[i], MpvFormat.None);
         _ = MpvNative.MpvObserveProperty(_handle, FullscreenObservationId, "fullscreen", MpvFormat.Flag);
         _ = MpvNative.MpvObserveProperty(_handle, AlwaysOnTopObservationId, "ontop", MpvFormat.Flag);
         _ = MpvNative.MpvObserveProperty(_handle, PauseObservationId, "pause", MpvFormat.Flag);
@@ -41,8 +56,17 @@ public sealed partial class MpvVideoPlaybackService
         _ = MpvNative.MpvObserveProperty(_handle, HardwareDecodingObservationId, "hwdec", MpvFormat.String);
         _ = MpvNative.MpvObserveProperty(_handle, ActiveDecoderObservationId, "hwdec-current", MpvFormat.String);
         _ = MpvNative.MpvObserveProperty(_handle, AudioDelayObservationId, "audio-delay", MpvFormat.Double);
+        foreach (var name in new[] { "sub-text", "secondary-sub-text", "sid", "secondary-sid", "osd-dimensions" })
+            _ = MpvNative.MpvObserveProperty(_handle, CaptionObservation, name, MpvFormat.None);
         _ = MpvNative.MpvObserveProperty(_handle, SubtitleDelayObservationId, "sub-delay", MpvFormat.Double);
     }
+
+    private volatile NvidiaVideoBoost? _videoBoost;
+
+    private VideoGpuLoad ReadGpuLoad(MpvHandle handle) =>
+        _renderer != null && TryGetVideoDimensions(handle, "video-params/w", "video-params/h", out var width, out var height)
+            && TryGetPropertyDouble(handle, "container-fps", out var fps)
+            ? new(width, height, fps) : default;
 
     private void StartEventLoop()
     {
@@ -54,16 +78,30 @@ public sealed partial class MpvVideoPlaybackService
 
         _eventLoopTask = Task.Run(() =>
         {
+            // This loop ends before the renderer is disposed, including error
+            // and cancellation paths. Keep all device requests on this thread.
+            using var boost = _videoBoost = new NvidiaVideoBoost();
+            VideoGpuLoad load = default;
             try
             {
                 while (!token.IsCancellationRequested)
                 {
+                    bool needsSdr = false;
                     lock (_outputLifetimeLock)
                     {
                         if (!_outputClosing && handle.Handle == _handle.Handle)
                         {
                             _renderer?.ThrowIfFailed();
+                            needsSdr = _renderer is { RequiresSdrFallback: true };
                         }
+                    }
+                    // Color changes can publish a new chain and take the lifetime lock.
+                    if (needsSdr) RecoverRejectedColorSpace(handle);
+                    if (_renderer is { } output && (load != default || boost.Active))
+                    {
+                        VideoPlaybackState state;
+                        lock (_playbackStateLock) state = _playbackState;
+                        boost.Update(output, load.NeedsBoost(state, _renderOptions.Preset, _displayPause != null));
                     }
                     var eventPointer = MpvNative.MpvWaitEvent(handle, 0.25);
                     if (eventPointer == IntPtr.Zero)
@@ -73,6 +111,9 @@ public sealed partial class MpvVideoPlaybackService
 
                     if (token.IsCancellationRequested || sessionId != _sessionId) break;
                     var mpvEvent = Marshal.PtrToStructure<MpvEvent>(eventPointer);
+                    if (mpvEvent.EventId is MpvEventId.StartFile or MpvEventId.EndFile) load = default;
+                    if (mpvEvent.EventId is MpvEventId.FileLoaded or MpvEventId.VideoReconfig or
+                        MpvEventId.PlaybackRestart or MpvEventId.QueueOverflow) load = ReadGpuLoad(handle);
                     if (mpvEvent.EventId == MpvEventId.LogMessage) { _diagnostics.Record(mpvEvent.Data); continue; }
                     if (mpvEvent.EventId == MpvEventId.QueueOverflow)
                     {
@@ -85,6 +126,14 @@ public sealed partial class MpvVideoPlaybackService
                         commandCompletion.TrySetResult(mpvEvent.Error);
                     }
 
+                    if (mpvEvent.EventId is MpvEventId.Seek or MpvEventId.PlaybackRestart)
+                        ObserveSeek(handle, mpvEvent.EventId);
+                    if (mpvEvent.EventId == MpvEventId.PlaybackRestart)
+                    {
+                        if (ColorStatus.Source == VideoTransfer.Unknown) RefreshVideoSignal(handle, final: true);
+                        if (_displayPause is { } hold) hold.PlaybackReady = true;
+                    }
+
                     if (mpvEvent.EventId == MpvEventId.PropertyChange)
                     {
                         HandleObservedPropertyChange(mpvEvent);
@@ -92,6 +141,7 @@ public sealed partial class MpvVideoPlaybackService
 
                     if (mpvEvent.EventId == MpvEventId.StartFile)
                     {
+                        BeginColorTransition();
                         MarkNativeFileLoadStarted();
                         _isInitialVideoSizePending = true;
                         _hasRaisedPlaybackEndedForCurrentFile = false;
@@ -102,7 +152,7 @@ public sealed partial class MpvVideoPlaybackService
                         TryGetPropertyString(handle, "path", out var loadedFilePath) &&
                         !string.IsNullOrWhiteSpace(loadedFilePath))
                     {
-                        _currentFilePath = loadedFilePath;
+                        _currentFilePath = _network?.Key ?? loadedFilePath;
                     }
 
                     if (mpvEvent.EventId == MpvEventId.FileLoaded && _isInitialVideoSizePending)
@@ -112,7 +162,9 @@ public sealed partial class MpvVideoPlaybackService
 
                     if (mpvEvent.EventId == MpvEventId.FileLoaded)
                     {
+                        RefreshVideoSignal(handle);
                         MarkCurrentFileLoaded();
+                        QueueCaptionRefresh();
                         UpdateChapters(ReadChapters(handle));
                     }
 
@@ -125,6 +177,7 @@ public sealed partial class MpvVideoPlaybackService
 
                         if (_playbackMode == MpvPlaybackMode.D3D11Composition)
                         {
+                            RefreshVideoSignal(handle);
                             TryNotifyDisplaySwapChainChanged(handle);
                         }
                         else
@@ -135,6 +188,8 @@ public sealed partial class MpvVideoPlaybackService
 
                     if (mpvEvent.EventId == MpvEventId.EndFile)
                     {
+                        EndColorTransition();
+                        ResetSeek();
                         HandleEndFile(mpvEvent);
                     }
 
@@ -188,16 +243,17 @@ public sealed partial class MpvVideoPlaybackService
             Volume = TryGetPropertyDouble(handle, "volume", out var volume) ? volume : state.Volume,
             Speed = TryGetPropertyDouble(handle, "speed", out var speed) ? speed : state.Speed,
             IsMuted = TryGetPropertyFlag(handle, "mute", out var mute) && mute,
-            IsPaused = TryGetPropertyFlag(handle, "pause", out var pause) && pause,
+            IsPaused = UserPaused(handle, state.IsPaused),
             AudioDelay = TryGetPropertyDouble(handle, "audio-delay", out var audioDelay) ? audioDelay : state.AudioDelay,
             SubtitleDelay = TryGetPropertyDouble(handle, "sub-delay", out var subtitleDelay) ? subtitleDelay : state.SubtitleDelay,
             ActiveHardwareDecoder = TryGetPropertyString(handle, "hwdec-current", out var decoder) ? decoder : state.ActiveHardwareDecoder
         });
         RefreshPlaylistStateFromNative();
         UpdateChapters(ReadChapters(handle));
+        RefreshVideoSignal(handle);
         TryNotifyDisplaySwapChainChanged(handle);
         if (TryGetPropertyInt64(handle, "track-list/count", out var tracks) && tracks > 0 &&
-            TryGetPropertyString(handle, "path", out var path) && path == _currentFilePath) MarkCurrentFileLoaded();
+            TryGetPropertyString(handle, "path", out var path) && (_network != null || path == _currentFilePath)) MarkCurrentFileLoaded();
         if (TryGetPropertyFlag(handle, "eof-reached", out var eof) && eof) RaisePlaybackEndedOnce();
     }
     private void PublishClosed(VideoPlaybackState state)
@@ -262,6 +318,27 @@ public sealed partial class MpvVideoPlaybackService
 
     private void HandleObservedPropertyChange(MpvEvent mpvEvent)
     {
+        if (mpvEvent.ReplyUserdata == CaptionObservation)
+        {
+            QueueCaptionRefresh();
+            return;
+        }
+        if (mpvEvent.ReplyUserdata >= NetworkObservation &&
+            mpvEvent.ReplyUserdata < NetworkObservation + (ulong)NetworkMedia.Properties.Length)
+        {
+            if (_network is not { } source || !_isCurrentFileLoaded) return;
+            var now = Environment.TickCount64;
+            if (mpvEvent.ReplyUserdata != NetworkObservation && now - _networkUpdatedAt < 200) return;
+            _networkUpdatedAt = now;
+            TryGetPropertyDouble(_handle, "duration", out var duration);
+            var network = source.Read(NetworkProperty, duration);
+            VideoPlaybackState prior;
+            lock (_playbackStateLock) prior = _playbackState;
+            if (network.NeedsBufferUpdate(prior.Network, prior.Position)) network.AdjustBuffer(_handle, prior.Position);
+            var seekable = TryGetPropertyFlag(_handle, "seekable", out var flag) && flag;
+            UpdatePlaybackState(state => state with { Network = network, IsSeekable = seekable });
+            return;
+        }
         if (mpvEvent.Data == IntPtr.Zero)
         {
             return;
@@ -310,8 +387,9 @@ public sealed partial class MpvVideoPlaybackService
             case PauseObservationId:
                 if (TryReadFlag(eventProperty, out var isPaused))
                 {
-                    UpdatePlaybackState(state => state with { IsPaused = isPaused, Status = state.Status is VideoPlaybackStatus.Playing or VideoPlaybackStatus.Paused
-                        ? isPaused ? VideoPlaybackStatus.Paused : VideoPlaybackStatus.Playing : state.Status });
+                    // The queued event can predate a newer pause/resume command.
+                    if (_displayPause == null)
+                        PublishPause(TryGetPropertyFlag(_handle, "pause", out var currentPause) ? currentPause : isPaused);
                 }
 
                 break;
@@ -390,6 +468,14 @@ public sealed partial class MpvVideoPlaybackService
         }
 
         _hasRaisedPlaybackEndedForCurrentFile = true;
+        VideoPlaybackState last;
+        lock (_playbackStateLock) last = _playbackState;
+        if (_network != null && last.Network?.IsInterrupted(last.Position, last.Duration) == true)
+        {
+            UpdatePlaybackState(state => state with { Status = VideoPlaybackStatus.Failed, IsPaused = true,
+                IsSeekable = false, ErrorMessage = "Stream interrupted." });
+            return;
+        }
         UpdatePlaybackState(state => state with { Status = VideoPlaybackStatus.Stopped });
         RaiseEventSafely(
             PlaybackEnded,
@@ -402,6 +488,7 @@ public sealed partial class MpvVideoPlaybackService
         UpdatePlaybackState(state => state with
         {
             IsPaused = _startPaused,
+            Network = _network?.Connecting,
             Status = VideoPlaybackStatus.Loading,
             Position = 0,
             Duration = 0,
@@ -418,6 +505,7 @@ public sealed partial class MpvVideoPlaybackService
         UpdatePlaybackState(state => state with
         {
             Position = 0,
+            Network = _network?.Connecting,
             Status = VideoPlaybackStatus.Loading,
             Duration = 0,
             IsSeekable = false,
@@ -431,6 +519,9 @@ public sealed partial class MpvVideoPlaybackService
         lock (_playbackStateLock)
         {
             updatedState = update(_playbackState) with { SessionId = _sessionId };
+            if (_network == null && updatedState.Network != null) updatedState = updatedState with { Network = null };
+            if (_network != null && (updatedState.Duration <= 0 || updatedState.Network?.Live == true))
+                updatedState = updatedState with { IsSeekable = false };
             if (updatedState == _playbackState)
             {
                 return;
